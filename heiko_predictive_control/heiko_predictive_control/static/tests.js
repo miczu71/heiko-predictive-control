@@ -53,7 +53,8 @@ function daysList(arms, mark) {
   }).join("")}</ol>`;
 }
 const dayCount = k => Object.keys(k.arms_by_day || {}).length;
-const planSize = k => k.schedule.length || !dayCount(k) ? `${k.schedule.length} kroków` : `${dayCount(k)} dób`;
+const plural = (n, one, few, many) => `${n} ${n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many}`;
+const planSize = k => k.schedule.length || !dayCount(k) ? plural(k.schedule.length, "krok", "kroki", "kroków") : plural(dayCount(k), "doba", "doby", "dób");
 function planDetails(k) {
   const n = k.schedule.length || dayCount(k);
   if (!n) return "";
@@ -74,6 +75,16 @@ function renderActive(t) {
       <span class="decision-status" role="status"></span></div></article>`);
 }
 
+// Dopisek odznaki „wykonany”. Test z samą nakładką nic nie zapisuje, więc zamiast „zapisy 0/0” podaje lepszy wariant.
+function passedNote(key, p) {
+  const parts = [];
+  if (p.verdict) parts.push(`werdykt ${esc(p.verdict)}`);
+  if (key === "bezwladnosc") parts.push(p.identified ? "model zidentyfikowany" : "model niezidentyfikowany");
+  if (p.writes) parts.push(`zapisy ${p.confirmed}/${p.writes} potwierdzone`);
+  else if (p.winner) parts.push(`lepszy wariant ${esc(p.winner)}`);
+  return parts.map(x => ` · ${x}`).join("");
+}
+
 function renderKinds() {
   put("tests-kinds", data.kinds.map(k => {
     const p = k.passed, label = p ? "Powtórz" : "Start";
@@ -83,7 +94,7 @@ function renderKinds() {
     <details><summary>Kiedy test się przerwie</summary><ul class="effects">${(k.abort_conditions || data.abort_conditions).map(c => `<li>${esc(c)}</li>`).join("")}</ul></details>`;
     return `<div class="lens-col"><article class="proposal test-kind${p ? " passed" : ""}" data-kind="${esc(k.key)}">
     <h3>${esc(k.title)}</h3>
-    ${p ? `<p><span class="badge ok">wykonany ${when(p.ended)} · ${p.verdict ? `werdykt ${esc(p.verdict)} · ` : ""}${k.key === "bezwladnosc" ? (p.identified ? "model zidentyfikowany · " : "model niezidentyfikowany · ") : ""}zapisy ${p.confirmed}/${p.writes} potwierdzone</span></p>
+    ${p ? `<p><span class="badge ok">wykonany ${when(p.ended)}${passedNote(k.key, p)}</span></p>
     <details><summary>Szczegóły</summary>${body}</details>` : body}
     <div class="actions def-actions"><button type="button" class="link" data-def-copy="${esc(k.key)}">Kopiuj</button>${builtin.has(k.key) ? "" : `<button type="button" class="link" data-def-edit="${esc(k.key)}">Edytuj</button><button type="button" class="link danger" data-def-del="${esc(k.key)}">Usuń</button>`}</div>
     <div class="actions">${k.blocked

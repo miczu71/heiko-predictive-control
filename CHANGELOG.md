@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.28.6 — Odznaka „wykonany” i liczebniki w zakładce Testy
+- **Poprawka:** zaliczony test z samą nakładką pokazuje lepszy wariant zamiast „zapisy 0/0 potwierdzone”.
+- **Poprawka:** odmiana w harmonogramie i przycisku Start: „1 doba”, „4 doby”, „5 dób”; tak samo kroki.
+- Bez migracji bazy.
+
 ## 0.28.5 — Prawdziwe teksty testów bez zapisu do pompy
 - **Poprawka:** karta testu z nakładką (np. „Ogon grzania A/B”) pokazywała w „Kiedy test się przerwie” warunki testu krzywej. Teraz mówi, że przerywa go przycisk „Przerwij” albo błąd obliczenia wyniku; zimny pokój, ręczna zmiana nastaw i restart add-onu go nie przerywają.
 - **Poprawka:** panel testu w toku nie pokazuje dla takiego testu wartości wyjściowej ani zleconej, a przycisk to „Przerwij test”.
