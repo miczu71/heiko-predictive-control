@@ -67,6 +67,13 @@ P0_ABORT_CONDITIONS = (
     "restart add-onu w trakcie testu — powrót do wartości wyjściowej",
 )
 
+OVERLAY_ABORT_CONDITIONS = (                       # test bez `writes`: kończy go tylko to (`_tick_overlay`)
+    "przycisk „Przerwij” — test się kończy, wracają ustawienia z Opcji",
+    "błąd obliczenia wyniku na koniec — test oznaczony jako przerwany",
+    "zimny pokój, ręczna zmiana nastaw i restart add-onu nie przerywają testu; zabezpieczenia włączonych trybów "
+    "działają jak zwykle",
+)
+
 SINGLE_TARGETS = {"slot52": "backup_start_delay", "dhw": "dhw_setpoint"}   # cel testu → klucz katalogu encji
 TARGET_PARAM = {"curve": "curve_shift", "slot52": "slot52", "dhw": "dhw"}  # cel testu → nazwa nastawy w `PUMP_PARAMS`
 TARGET_WHAT = {"curve": "przesunięcia", "p0": "nastawy P0", "slot52": "opóźnienia AH (slot 52)", "dhw": "nastawy CWU"}
@@ -401,11 +408,12 @@ def overview(conn, settings: dict, now: datetime, get_state, get_numeric, is_wor
                                          _after_missing(conn, defn), feed, single, g13_state)
         key = defn.get("key")
         kind = KINDS.get(key)
-        p0_test = target == "p0"
+        conditions = (OVERLAY_ABORT_CONDITIONS if not engine.has_writes(defn)   # `target` None to też błędne `writes`
+                      else P0_ABORT_CONDITIONS if target == "p0" else _abort_conditions(target))
         kinds.append({"key": key, "title": defn.get("title"), "description": defn.get("description", ""),
                       "measure": kind.measure if kind else engine.describe_measure(defn),
                       "schedule": schedule, "arms_by_day": arms, "blocked": blocked, "passed": engine.passed(conn, defn),
-                      "abort_conditions": P0_ABORT_CONDITIONS if p0_test else _abort_conditions(target)})
+                      "abort_conditions": conditions})
     kinds.sort(key=lambda k: k["passed"] is not None)          # wykonane na koniec (sortowanie stabilne)
     history = conn.execute("SELECT * FROM tests ORDER BY id DESC LIMIT 20").fetchall()
     writes = conn.execute("SELECT * FROM pump_writes ORDER BY id DESC LIMIT 30").fetchall()

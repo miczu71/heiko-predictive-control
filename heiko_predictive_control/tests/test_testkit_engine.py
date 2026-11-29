@@ -563,7 +563,9 @@ def test_overview_lists_every_definition_with_legacy_card_shape(conn):
     for card in data["kinds"]:
         assert {"key", "title", "description", "measure", "schedule", "blocked", "passed", "abort_conditions"} <= set(card)
     pre = data["kinds"][4]
-    assert pre["schedule"] == [] and pre["measure"] and pre["abort_conditions"] == ex.ABORT_CONDITIONS
+    assert pre["schedule"] == [] and pre["measure"] and pre["abort_conditions"] == ex.OVERLAY_ABORT_CONDITIONS
+    overlay_text = " ".join(pre["abort_conditions"])
+    assert "nie przerywają" in overlay_text and "powrót do wartości wyjściowej" not in overlay_text
     assert data["kinds"][0]["measure"] == ex.KINDS["zapis"].measure
     assert data["kinds"][2]["abort_conditions"] == ex.P0_ABORT_CONDITIONS
 

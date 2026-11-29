@@ -63,12 +63,14 @@ function planDetails(k) {
 function renderActive(t) {
   if (!t) { put("tests-active", ""); return; }
   const kind = data.kinds.find(k => k.key === t.kind);
+  const overlay = t.target === null;       // sama nakładka: nic nie zlecono w pompie, więc nie ma czego przywracać
+  const back = val(t.baseline, t.baseline_stop, t.target);
   const waiting = t.pending_since ? ` · czekam na potwierdzenie z pompy (zapis ${when(t.pending_since)}, limit ${data.confirm_min} min)` : "";
   put("tests-active", `<article class="test-active" aria-live="polite">
     <header><span class="badge kind-test">w toku</span><strong>${esc(kind ? kind.title : t.kind)}</strong></header>
-    <p class="sub">Start ${when(t.started)} · wartość wyjściowa ${val(t.baseline, t.baseline_stop, t.target)} · teraz zlecone ${val(t.expected, t.expected_stop, t.target)}${waiting}</p>
+    <p class="sub">Start ${when(t.started)}${overlay ? "" : ` · wartość wyjściowa ${back} · teraz zlecone ${val(t.expected, t.expected_stop, t.target)}${waiting}`}</p>
     ${t.schedule.length ? stepsList(t.schedule, t.step) : daysList(t.arms_by_day, true)}
-    <div class="actions"><button type="button" class="danger" data-abort>Przerwij i przywróć ${val(t.baseline, t.baseline_stop, t.target)}</button>
+    <div class="actions"><button type="button" class="danger" data-abort>${overlay ? "Przerwij test" : `Przerwij i przywróć ${back}`}</button>
       <span class="decision-status" role="status"></span></div></article>`);
 }
 
