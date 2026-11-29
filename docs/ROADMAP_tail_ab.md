@@ -4,6 +4,8 @@ Szczegóły i kontrakt wykonawcy: `PLAN_tail_ab_E1.md`.
 
 - [x] E1 — nakładka `tail_cut_enabled`, miary `kwh_hdd`/`room_day`/`tail_cuts`, definicja `ogon_ab` (tylko repo, bez wydania). Rollback: `git revert` commita E1.
 - [x] E2 — wydanie 0.27.0 (2026-11-28, po zakończeniu testu P0). Rollback: wersja 0.26.0 z Supervisora.
+- [x] E3 — 0.28.4 (2026-11-29, `PLAN_0_28_4.md`): odliczanie odporne na krótki błąd odczytu, plan dób w zakładce Testy, ostrzeżenie o dobach A bez cięcia. Rollback: wersja 0.28.3.
+- [ ] Punkt kontrolny po 1. dobie A nowego testu: `tail_cut_state` i `pump_writes` w bazie (tylko odczyt) — czy odliczanie przeżyło timeouty i czy było cięcie.
 
 ## Handoff po E1 (2026-11-26)
 - Zrobione: kod i testy w `main` (bez pusha, bez wydania). Wersja na żywo nadal 0.26.0.
@@ -12,7 +14,9 @@ Szczegóły i kontrakt wykonawcy: `PLAN_tail_ab_E1.md`.
 - Wznowienie w niedzielę 2026-11-29: bramka „żaden test nie trwa”, potem E2 wg `PLAN_tail_ab_E1.md`.
 
 ## Po E2 — otwarte (z review, nieblokujące)
-- Werdykt `ogon_ab` nie sprawdza, czy w dobach A coś odcięto; doby z awarią liczą się jak zwykłe.
+- Doby A bez cięcia (od 0.28.4 tylko ostrzeżenie) i doby z awarią liczą się do werdyktu jak zwykłe.
+- Panel testu z nakładką pokazuje „wartość wyjściowa 0°C” i „Przerwij i przywróć 0°C”, choć test nie dotyka przesunięcia (review 0.28.4).
+- `Harmonogram (N dób)`: brak odmiany dla 1–4 dób (testy własne).
 - `kwh_hdd` to średnia dobowych ilorazów (ciepła doba waży mocno); brak progu pokrycia danych dla doby.
 - Definicja nie wymaga `pump_energy_entity`; `writes` + `tail_cut_enabled` przechodzi walidację, choć nie działa.
 - Brak testu end-to-end `ogon_ab`.

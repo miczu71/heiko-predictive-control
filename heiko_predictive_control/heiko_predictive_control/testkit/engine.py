@@ -268,7 +268,21 @@ def result(conn, settings: dict, test, now: datetime) -> dict:
         return base
     arms = json.loads(_field(test, "arms_json") or "{}")
     ctx = Ctx(conn, settings, now, test, day_kwh=ex._day_kwh)
-    return {**base, **measures.evaluate(defn, ctx, arm_days_from_plan(arms, day_window(defn)))}
+    out = {**base, **measures.evaluate(defn, ctx, arm_days_from_plan(arms, day_window(defn)))}
+    warnings = _idle_tail_warnings(defn, out["arms"])
+    return {**out, "warnings": warnings} if warnings else out
+
+
+def _idle_tail_warnings(defn: dict, arms: dict) -> list[str]:
+    """Wariant z włączonym odcinaniem ogona, w którym były doby bez żadnego cięcia — informacja, werdykt bez zmian."""
+    warnings = []
+    for arm, data in sorted(arms.items()):
+        overrides = ((defn.get("arms") or {}).get(arm) or {}).get("overrides") or {}
+        per_day = (data["measures"].get("tail_cuts") or {}).get("per_day") or []
+        idle = [date.fromisoformat(d).strftime("%d.%m") for d in sorted(p["day"] for p in per_day if p["value"] == 0)]
+        if overrides.get("tail_cut_enabled") and idle:
+            warnings.append(f"Wariant {arm}: {len(idle)} z {len(per_day)} dób bez odcięcia ogona ({', '.join(idle)})")
+    return warnings
 
 
 def passed(conn, defn: dict, rows=None) -> dict | None:
@@ -313,5 +327,6 @@ def done_message(defn: dict, test, result: dict) -> str:
     if primary in ("excitation", "writes_confirmed"):
         return f"Test „{title}” zakończony. Wynik w zakładce Testy."
     verdict = result.get("verdict") if isinstance(result.get("verdict"), dict) else {}
+    warning = "".join(f" Uwaga: {w}." for w in result.get("warnings") or [])
     return (f"Test „{title}” zakończony: {verdict.get('winner') or 'brak rozstrzygnięcia'} "
-            f"(pewność {verdict.get('confidence') or 'brak'}). Wynik w zakładce Testy.")
+            f"(pewność {verdict.get('confidence') or 'brak'}). Wynik w zakładce Testy.{warning}")

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.4 — Odcinanie ogona nie gubi odliczania, plan dób testu w zakładce Testy
+- **Poprawka:** pojedynczy nieudany odczyt z HA nie zeruje już odliczania ogona. Przy niepełnych danych add-on nie tnie; przerwa dłuższa niż 15 min nadal zaczyna odliczanie od nowa, a znany powód (nie grzeje, tryb inny niż Auto, zimny pokój) zeruje je od razu.
+- **Poprawka:** testy bez zapisu do pompy (np. „Ogon grzania A/B”) pokazują harmonogram dób z wariantami na karcie i w panelu testu w toku; przycisk Start podaje liczbę dób.
+- **Nowe:** wynik i powiadomienie po teście ostrzegają, ile dób z włączonym odcinaniem przeszło bez żadnego cięcia. Werdykt liczony jak dotąd.
+- Bez migracji bazy.
+
 ## 0.28.3 — Wyłącznik „Sterowanie aktywne (Heiko)” obejmuje Doradcę, prawdziwe opisy zapisów
 - **Zmiana:** przy wyłączonym „Sterowanie aktywne (Heiko)” zatwierdzenie slotu 52 w Doradcy nie zapisuje do pompy; propozycja czeka, a Doradca mówi dlaczego.
 - **Poprawki tekstów:** karta pompy na Pulpicie pokazuje „steruje” albo „tylko obserwacja” według wyłącznika; kafel „Zapisy do pompy” wymienia włączony tryb urlopowy i odcinanie ogona; Opcje (Heiko, Doradca, Urlop) opisują faktyczne zapisy i zakres nastawy CWU (25–60 °C).

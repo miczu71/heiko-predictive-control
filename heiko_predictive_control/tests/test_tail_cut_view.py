@@ -83,3 +83,10 @@ def test_liczniki_cięc_dzis_7_dni_lacznie(conn):
     assert (v["cuts_today"], v["cuts_7d"], v["cuts_total"]) == (2, 3, 5)
     assert v["last_cut"] == "2026-11-09T09:30:00"
     assert v["last"] == {"ts": cuts[-1], "reason": "odcięto ogon"}
+
+
+def test_tail_minutes_znika_po_dluzszej_przerwie_w_danych(conn):
+    put(conn, tail_since=iso(timedelta(minutes=-60)), tail_seen=iso(timedelta(minutes=-16)))
+    assert tail_cut_view.build(conn, ON, T0)["tail_minutes"] is None
+    put(conn, tail_since=iso(timedelta(minutes=-60)), tail_seen=iso(timedelta(minutes=-15)))
+    assert tail_cut_view.build(conn, ON, T0)["tail_minutes"] == 60

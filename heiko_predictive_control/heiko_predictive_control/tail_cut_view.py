@@ -35,7 +35,7 @@ def build(conn, settings: dict, now: datetime) -> dict:
     week_start = today - timedelta(days=WEEK_DAYS - 1)
     since = st.get("tail_since")
     tail_minutes = None
-    if since:
+    if since and not tail_cut.stale(st, now):
         tail_minutes = max(0, int((now - datetime.fromisoformat(since)).total_seconds() // 60))
     return {
         "status": status, "status_label": STATUS_LABELS[status],

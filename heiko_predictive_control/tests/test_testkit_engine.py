@@ -911,3 +911,48 @@ def test_restart_while_waiting_for_dhw_log(conn, monkeypatch, confirmed, status)
     end = engine.end_at(engine.frozen_def(_test(conn)), json.loads(_test(conn)["arms_json"]))
     ex.recover_on_start(conn, SETTINGS, end + timedelta(minutes=10), writer=pump.writer, notify=pump.notify)
     assert _test(conn)["status"] == status
+
+
+# ── ogon_ab: plan dób w UI i ostrzeżenie o dobach A bez cięcia ──────────────────────────────────────────────
+
+def test_overlay_test_exposes_arms_by_day_in_card_and_active(conn):
+    pump = Pump()
+    card = next(k for k in ex.overview(conn, SETTINGS, T0, pump.get_state, pump.get_numeric, workday)["kinds"]
+                if k["key"] == "ogon_ab")
+    assert card["schedule"] == [] and len(card["arms_by_day"]) == 14
+    assert _start(conn, pump, "ogon_ab")["ok"]
+    data = ex.overview(conn, SETTINGS, T0, pump.get_state, pump.get_numeric, workday)
+    assert data["active"]["arms_by_day"] == json.loads(_test(conn)["arms_json"])
+    assert data["history"][0]["arms_by_day"] == data["active"]["arms_by_day"]
+
+
+def _tail_cut_at(conn, day):
+    conn.execute("INSERT INTO pump_writes (ts, entity_id, old, new, ok, confirmed_at) VALUES (?, ?, 4, ?, 1, ?)",
+                 (f"{day}T03:00:00", ex.MODE_WRITE_ID, ex.MODE_CODES["dhw"], f"{day}T03:01:00"))
+    conn.commit()
+
+
+def _tail_result(conn, cut_days):
+    assert _start(conn, Pump(), "ogon_ab")["ok"]
+    arms = json.loads(_test(conn)["arms_json"])
+    a_days = sorted(d for d, arm in arms.items() if arm == "A")
+    for day in a_days[:cut_days]:
+        _tail_cut_at(conn, day)
+    row = _test(conn)
+    end = engine.end_at(engine.frozen_def(row), arms) + timedelta(days=1)
+    return engine.result(conn, SETTINGS, row, end), a_days, row
+
+
+def test_tail_result_warns_about_a_days_without_cut(conn):
+    result, a_days, row = _tail_result(conn, cut_days=5)
+    assert len(a_days) == 7
+    last_two = ", ".join(date.fromisoformat(d).strftime("%d.%m") for d in a_days[5:])
+    assert result["warnings"] == [f"Wariant A: 2 z 7 dób bez odcięcia ogona ({last_two})"]
+    message = engine.done_message(engine.frozen_def(row), row, result)
+    assert message.endswith(f"Uwaga: {result['warnings'][0]}.")
+
+
+def test_tail_result_without_warning_when_every_a_day_cut(conn):
+    result, _, row = _tail_result(conn, cut_days=7)
+    assert "warnings" not in result
+    assert "Uwaga" not in engine.done_message(engine.frozen_def(row), row, result)

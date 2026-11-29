@@ -293,6 +293,55 @@ def test_unconfirmed_auto_keeps_forced_one_alert_and_retries(conn):
     assert pump.mode == 4 and state(conn)["forced"] is False and state(conn)["alerted"] is False
 
 
+def _ticks(conn, pump, first, last, room_c=21.5):
+    return [go(conn, pump, at(m), room_c=room_c) for m in range(first, last + 1)]
+
+
+@pytest.mark.parametrize("missing", ["work", "tc", "setpoint", "mode", "room"])
+def test_single_read_error_keeps_countdown(conn, monkeypatch, missing):
+    """Pojedynczy timeout odczytu nie zeruje odliczania (29.11.2026: trzy takie w nocy i zero cięć)."""
+    monkeypatch.setattr(tail_cut, "MAX_GAP_MIN", 15)
+    pump = Pump()
+    _ticks(conn, pump, 0, 9)
+    if missing == "room":
+        conn.execute("DELETE FROM cycles")
+        go(conn, pump, at(10), room_c=None)
+    else:
+        good = getattr(pump, missing)
+        setattr(pump, missing, None)
+        go(conn, pump, at(10))
+        setattr(pump, missing, good)
+    assert pump.calls == [] and state(conn)["tail_since"] == at(0).isoformat()
+    _ticks(conn, pump, 11, 45)
+    assert pump.calls == ["dhw"]
+
+
+def test_read_error_longer_than_gap_restarts_countdown(conn, monkeypatch):
+    monkeypatch.setattr(tail_cut, "MAX_GAP_MIN", 15)
+    pump = Pump()
+    _ticks(conn, pump, 0, 9)
+    pump.work = None
+    _ticks(conn, pump, 10, 30)
+    pump.work = 2
+    _ticks(conn, pump, 31, 45)
+    assert pump.calls == [] and state(conn)["tail_since"] == at(31).isoformat()
+
+
+@pytest.mark.parametrize("reason", ["standby", "tryb", "pokój"])
+def test_known_disqualifier_clears_countdown_despite_other_read_error(conn, monkeypatch, reason):
+    """Znany powód zerowania działa, nawet gdy w tym samym ticku inny odczyt się nie udał."""
+    monkeypatch.setattr(tail_cut, "MAX_GAP_MIN", 15)
+    pump = Pump()
+    _ticks(conn, pump, 0, 9)
+    pump.setpoint = None
+    if reason == "standby":
+        pump.work = 0
+    elif reason == "tryb":
+        pump.mode = 3
+    go(conn, pump, at(10), room_c=19.0 if reason == "pokój" else 21.5)
+    assert state(conn)["tail_since"] is None
+
+
 def test_unread_value_means_no_write(conn):
     for kwargs in ({"tc": None}, {"setpoint": None}, {"work": None}, {"mode": None}):
         pump = Pump(**kwargs)

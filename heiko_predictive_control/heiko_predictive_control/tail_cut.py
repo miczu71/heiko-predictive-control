@@ -2,7 +2,8 @@
 przekroczy nastawę + `tail_margin_k` (domyślnie 0), odliczamy `tail_delay_min` (domyślnie 120) i na chwilę przełączamy tryb
 pompy z Auto na CWU (`dhw`), by skończyć cykl grzania; po `tail_dhw_hold_min` wracamy do Auto. Odliczanie (0.22.1) startuje
 przy pierwszym przekroczeniu progu i NIE zeruje się, gdy Tc chwilowo spadnie (pompa robi piłę Tc ~55 min, sprężarka nie
-staje) — jak stara automatyzacja Pompa_fix; zeruje je wyjście z grzania, tryb inny niż Auto, niski pokój, brak danych.
+staje) — jak stara automatyzacja Pompa_fix; zeruje je wyjście z grzania, tryb inny niż Auto, niski pokój albo przerwa w
+danych dłuższa niż `MAX_GAP_MIN` (pojedynczy nieudany odczyt tylko wstrzymuje decyzję).
 
 Moduł sam nie wywołuje usług HA: tryb zapisuje wyłącznie `experiments._write_mode` (allowlista `dhw`/`auto`). Potwierdzenie
 zapisu to odczyt `raw_value` sensora `mode_setting` (nie `experiments._confirm_writes`), więc wiersz `pump_writes` zawsze
@@ -36,6 +37,12 @@ MAX_GAP_MIN = 15                  # dłuższa przerwa między tickami (restart, 
 
 def active(settings: dict) -> bool:
     return bool(settings.get("tail_cut_enabled", False)) and bool(settings.get("heiko_enabled"))
+
+
+def stale(st: dict, now: datetime) -> bool:
+    """Czy odliczanie jest martwe: ostatni komplet danych starszy niż `MAX_GAP_MIN` (też dla kafla)."""
+    seen = st.get("tail_seen") or st.get("tail_since")
+    return bool(seen) and now - datetime.fromisoformat(seen) > timedelta(minutes=MAX_GAP_MIN)
 
 
 def _mode_entity(settings: dict) -> str:
@@ -132,14 +139,14 @@ def _run(conn, settings, now, st, get_state, get_numeric, writer, notify, sleep)
     setpoint = get_numeric(settings.get("heiko_water_setpoint_entity") or DEFAULT_WATER_TARGET_ENTITY)
     mode = _raw(get_state, _mode_entity(settings))
     room = _min_room(conn, now)
+    if (work not in (None, HEATING_CODE) or mode not in (None, AUTO_CODE)
+            or (room is not None and room < _num(settings, "tail_min_room_c", 20.5))):
+        st["tail_since"] = None                        # znany powód zeruje, nawet gdy inny odczyt się nie udał
+        return None
     if None in (work, tc, setpoint, mode, room):
-        st["tail_since"] = None
-        return None
-    if not (work == HEATING_CODE and mode == AUTO_CODE and room >= _num(settings, "tail_min_room_c", 20.5)):
-        st["tail_since"] = None
-        return None
+        return None                                    # bez cięcia; po przerwie > MAX_GAP_MIN odliczanie ruszy od nowa
     since_iso = st.get("tail_since")
-    if since_iso and now - datetime.fromisoformat(st.get("tail_seen") or since_iso) > timedelta(minutes=MAX_GAP_MIN):
+    if since_iso and stale(st, now):
         since_iso = st["tail_since"] = None            # stary znacznik po przerwie w tickach — liczymy od nowa
     if not since_iso and tc <= setpoint + _num(settings, "tail_margin_k", 0):
         return None                                    # próg jeszcze nieprzekroczony; po starcie odliczania spadek Tc go nie zeruje

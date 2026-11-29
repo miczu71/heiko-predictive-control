@@ -323,6 +323,7 @@ def _last_writes(conn, test) -> list:
 def _as_dict(conn, row) -> dict:
     d = dict(row)
     d["schedule"] = json.loads(d["schedule"])
+    d["arms_by_day"] = json.loads(d.get("arms_json") or "{}")     # test z nakładką nie ma kroków, tylko doby wariantów
     d["result"] = json.loads(d["result"]) if d["result"] else None
     d["expected"] = _expected(row)
     d["target"] = _target(row)                         # curve | p0 | slot52 | dhw | None — jednostka wartości w UI
@@ -396,14 +397,14 @@ def overview(conn, settings: dict, now: datetime, get_state, get_numeric, is_wor
     for defn in engine.list_defs(conn):
         target = engine.writes_target(defn)[0]
         single = _read_single(target, settings, get_numeric) if target in SINGLE_TARGETS else None
-        schedule, _, blocked = _plan_def(defn, settings, now, shift, curve_on, running, is_workday, p0,
+        schedule, arms, blocked = _plan_def(defn, settings, now, shift, curve_on, running, is_workday, p0,
                                          _after_missing(conn, defn), feed, single, g13_state)
         key = defn.get("key")
         kind = KINDS.get(key)
         p0_test = target == "p0"
         kinds.append({"key": key, "title": defn.get("title"), "description": defn.get("description", ""),
                       "measure": kind.measure if kind else engine.describe_measure(defn),
-                      "schedule": schedule, "blocked": blocked, "passed": engine.passed(conn, defn),
+                      "schedule": schedule, "arms_by_day": arms, "blocked": blocked, "passed": engine.passed(conn, defn),
                       "abort_conditions": P0_ABORT_CONDITIONS if p0_test else _abort_conditions(target)})
     kinds.sort(key=lambda k: k["passed"] is not None)          # wykonane na koniec (sortowanie stabilne)
     history = conn.execute("SELECT * FROM tests ORDER BY id DESC LIMIT 20").fetchall()

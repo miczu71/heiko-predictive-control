@@ -29,7 +29,7 @@ function armsTable(r) {
   const note = v ? (v.winner ? `lepszy wariant ${esc(v.winner)} (Δ ${nf(v.gain)}), pewność ${esc(v.confidence)}` : `bez rozstrzygnięcia: ${esc(v.reason)}`) : "";
   return `<table class="day-table arms-table"><thead><tr><th>Wariant</th><th>Doby</th>${names.map(n => `<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>` +
     arms.map(a => `<tr${v && v.winner === a ? ' class="winner"' : ""}><th scope="row">${esc(a)}</th><td>${r.arms[a].days}</td>${names.map(n => `<td>${mval(r.arms[a].measures[n])}</td>`).join("")}</tr>`).join("") +
-    `</tbody></table>${note ? `<p class="sub">${note}</p>` : ""}`;
+    `</tbody></table>${note ? `<p class="sub">${note}</p>` : ""}${(r.warnings || []).map(w => `<p class="sub">Uwaga: ${esc(w)}</p>`).join("")}`;
 }
 const STATUS = { "w_toku": "w toku", "zakończony": "zakończony", "przerwany": "przerwany" };
 let data = null;
@@ -42,6 +42,24 @@ function stepsList(schedule, done) {
   }).join("")}</ol>`;
 }
 
+// Test z nakładką nie zapisuje do pompy (brak kroków) — harmonogramem są doby wariantów. `mark` wyróżnia minione i dzisiejszą.
+function daysList(arms, mark) {
+  const today = new Date().toLocaleDateString("sv-SE");   // RRRR-MM-DD w czasie lokalnym
+  const days = Object.entries(arms || {}).sort();
+  const next = (days.find(([d]) => d >= today) || [])[0];   // dziś, a gdy dziś nie ma w planie — najbliższa doba
+  return `<ol class="steps arms-days">${days.map(([d, a]) => {
+    const cls = !mark ? "" : d < today ? " done" : d === next ? " next" : "";
+    return `<li class="step${cls}"><time>${new Date(d + "T12:00:00").toLocaleDateString("pl-PL", { weekday: "short", day: "numeric", month: "numeric" })}</time><span>${esc(a)}</span></li>`;
+  }).join("")}</ol>`;
+}
+const dayCount = k => Object.keys(k.arms_by_day || {}).length;
+const planSize = k => k.schedule.length || !dayCount(k) ? `${k.schedule.length} kroków` : `${dayCount(k)} dób`;
+function planDetails(k) {
+  const n = k.schedule.length || dayCount(k);
+  if (!n) return "";
+  return `<details${!k.passed && n <= 4 ? " open" : ""}><summary>Harmonogram (${planSize(k)})</summary>${k.schedule.length ? stepsList(k.schedule) : daysList(k.arms_by_day)}</details>`;
+}
+
 function renderActive(t) {
   if (!t) { put("tests-active", ""); return; }
   const kind = data.kinds.find(k => k.key === t.kind);
@@ -49,7 +67,7 @@ function renderActive(t) {
   put("tests-active", `<article class="test-active" aria-live="polite">
     <header><span class="badge kind-test">w toku</span><strong>${esc(kind ? kind.title : t.kind)}</strong></header>
     <p class="sub">Start ${when(t.started)} · wartość wyjściowa ${val(t.baseline, t.baseline_stop, t.target)} · teraz zlecone ${val(t.expected, t.expected_stop, t.target)}${waiting}</p>
-    ${stepsList(t.schedule, t.step)}
+    ${t.schedule.length ? stepsList(t.schedule, t.step) : daysList(t.arms_by_day, true)}
     <div class="actions"><button type="button" class="danger" data-abort>Przerwij i przywróć ${val(t.baseline, t.baseline_stop, t.target)}</button>
       <span class="decision-status" role="status"></span></div></article>`);
 }
@@ -59,7 +77,7 @@ function renderKinds() {
     const p = k.passed, label = p ? "Powtórz" : "Start";
     const body = `<p>${esc(k.description)}</p>
     <p class="sub">Wynik: ${esc(k.measure)}</p>
-    ${k.schedule.length ? `<details${!p && k.schedule.length <= 4 ? " open" : ""}><summary>Harmonogram (${k.schedule.length} kroków)</summary>${stepsList(k.schedule)}</details>` : ""}
+    ${planDetails(k)}
     <details><summary>Kiedy test się przerwie</summary><ul class="effects">${(k.abort_conditions || data.abort_conditions).map(c => `<li>${esc(c)}</li>`).join("")}</ul></details>`;
     return `<div class="lens-col"><article class="proposal test-kind${p ? " passed" : ""}" data-kind="${esc(k.key)}">
     <h3>${esc(k.title)}</h3>
@@ -138,7 +156,7 @@ document.addEventListener("click", async ev => {
     if (!start.dataset.armed) {               // pierwsze kliknięcie uzbraja, drugie startuje
       const kind = data.kinds.find(k => k.key === start.dataset.start);
       start.dataset.armed = "1";
-      start.textContent = `Potwierdź start (${kind.schedule.length} kroków)`;
+      start.textContent = `Potwierdź start (${planSize(kind)})`;
       status.textContent = "Kliknij ponownie w ciągu 8 s.";
       setTimeout(() => { if (start.isConnected) { delete start.dataset.armed; start.textContent = start.dataset.label; status.textContent = ""; } }, 8000);
       return;
@@ -176,11 +194,11 @@ function renderPreview(res) {
     put("def-preview", ""); $("def-save").disabled = true; return;
   }
   const p = res.preview || {};
-  const days = Object.entries(p.arms_by_day || {});
+  const days = dayCount(p);
   setStatus(p.blocked ? `Definicja poprawna, ale start zablokowany: ${esc(p.blocked)}` : "Definicja poprawna.", p.blocked ? "" : "good");
   $("def-save").disabled = false;
-  put("def-preview", `${days.length ? `<h4>Doby wariantów (najbliższe 14 dni)</h4><ol class="steps arms-days">${days.map(([d, a]) => `<li class="step"><time>${new Date(d + "T12:00:00").toLocaleDateString("pl-PL", { weekday: "short", day: "numeric", month: "numeric" })}</time><span>${esc(a)}</span></li>`).join("")}</ol>` : ""}
-    ${p.schedule && p.schedule.length ? `<h4>Zapisy do pompy (${p.schedule.length})</h4>${stepsList(p.schedule)}` : `<p class="sub">Test nie zapisuje do pompy${days.length ? " — tylko nakłada opcje add-onu na dobę wariantu" : ""}.</p>`}
+  put("def-preview", `${days ? `<h4>Doby wariantów (najbliższe 14 dni)</h4>${daysList(p.arms_by_day)}` : ""}
+    ${p.schedule && p.schedule.length ? `<h4>Zapisy do pompy (${p.schedule.length})</h4>${stepsList(p.schedule)}` : `<p class="sub">Test nie zapisuje do pompy${days ? " — tylko nakłada opcje add-onu na dobę wariantu" : ""}.</p>`}
     ${p.end_at ? `<p class="sub">Koniec testu: ${when(p.end_at)}</p>` : ""}`);
 }
 
