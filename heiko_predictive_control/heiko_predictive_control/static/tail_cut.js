@@ -5,6 +5,7 @@ const badge = document.getElementById("tail-cut-badge");
 const summary = document.getElementById("tail-cut-summary");
 if (!body || !badge || !summary) return;
 const esc = HPC.esc;
+let current = null, loadedAt = 0, shown = "";
 const BADGE = { off: "", blocked: "warn", holding: "warn", pause: "", watching: "ok" };
 
 function hm(iso) { return iso.slice(11, 16); }
@@ -15,16 +16,32 @@ function stateLine(d) {
   if (d.status === "blocked") return "Główny wyłącznik „Sterowanie aktywne (Heiko)” jest wyłączony — ogon nie jest odcinany.";
   if (d.status === "holding") return `Trzymam CWU${d.last_cut ? " od " + esc(hm(d.last_cut)) : ""}, powrót do Auto po ${esc(d.hold_min)} min.`;
   if (d.status === "pause") return d.pause_until ? `Przerwa do ${esc(hm(d.pause_until))}.` : "Przerwa po odcięciu.";
-  return d.tail_minutes != null
-    ? `Odliczanie ${esc(d.tail_minutes)} min (próg ${esc(d.delay_min)} min).`
-    : "Czekam na ogon.";
+  if (d.cut_in_s != null) return countdown(d);
+  return d.tail_minutes != null ? "Odliczanie wstrzymane: brak świeżego odczytu z pompy lub czujników." : "Czekam na ogon.";
+}
+
+function countdown(d) {
+  const passed = (Date.now() - loadedAt) / 1000;
+  const left = Math.ceil((d.cut_in_s - passed) / 60);
+  const head = left > 0
+    ? `Do odcięcia zostało <strong>${esc(left)} min</strong> (ok. ${esc(hm(d.cut_eta))}) — trwa ${esc(Math.max(0, d.delay_min - left))} z ${esc(d.delay_min)} min.`
+    : "Odcięcie w najbliższej minucie.";
+  return `${head} Tylko jeśli pompa nadal grzeje, a pokoje są powyżej progu.`;
+}
+
+// Przepisanie tylko przy zmianie: pole ma aria-live, czytnik nie powinien powtarzać tego samego.
+function showState() {
+  const html = stateLine(current);
+  if (html !== shown) summary.innerHTML = shown = html;
 }
 
 function render(d) {
   badge.textContent = d.status_label;
   badge.className = "badge" + (BADGE[d.status] ? " " + BADGE[d.status] : "");
   const last = d.last_cut ? dm(d.last_cut) : "brak";
-  summary.innerHTML = stateLine(d);
+  current = d;
+  loadedAt = Date.now();
+  showState();
   body.innerHTML = `<table class="day-table"><thead><tr><th></th><th>Odcięcia</th></tr></thead>
     <tbody><tr><th scope="row">Dziś</th><td>${esc(d.cuts_today)}</td></tr>
     <tr><th scope="row">7 dni</th><td>${esc(d.cuts_7d)}</td></tr>
@@ -36,6 +53,8 @@ async function load() {
   try { render(await HPC.getJSON("/api/tail_cut")); }
   catch (e) {
     console.error(e);
+    current = null;
+    shown = "";
     badge.textContent = "błąd";
     summary.textContent = "Nie udało się wczytać stanu ogona grzania.";
     body.innerHTML = "";
@@ -43,4 +62,7 @@ async function load() {
 }
 load();
 setInterval(() => { if (!document.hidden) load(); }, 60000);
+// Nie liczymy z danych starszych niż 90 s (ukryta karta); po powrocie od razu pobieramy świeże.
+setInterval(() => { if (!document.hidden && current && Date.now() - loadedAt < 90000) showState(); }, 15000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 })();

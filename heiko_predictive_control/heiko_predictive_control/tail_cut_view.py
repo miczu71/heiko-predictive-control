@@ -7,6 +7,7 @@ from . import db as dbm
 from . import tail_cut
 
 WEEK_DAYS = 7
+FRESH_MIN = 3                    # starszy `tail_seen` = ticki bez odczytu, nie obiecujemy godziny odcięcia
 STATUS_LABELS = {"off": "wyłączony", "blocked": "wstrzymany: sterowanie Heiko wyłączone", "holding": "trzyma CWU",
                  "pause": "przerwa po odcięciu", "watching": "czuwa"}
 
@@ -37,14 +38,22 @@ def build(conn, settings: dict, now: datetime) -> dict:
     tail_minutes = None
     if since and not tail_cut.stale(st, now):
         tail_minutes = max(0, int((now - datetime.fromisoformat(since)).total_seconds() // 60))
+    delay_min = tail_cut._num(settings, "tail_delay_min", 120)
+    cut_eta = cut_in_s = None
+    seen = st.get("tail_seen")
+    fresh = not seen or now - datetime.fromisoformat(seen) <= timedelta(minutes=FRESH_MIN)
+    if status == "watching" and tail_minutes is not None and fresh:
+        eta = datetime.fromisoformat(since) + timedelta(minutes=delay_min)
+        cut_eta = eta.isoformat(timespec="seconds")
+        cut_in_s = max(0, int((eta - now).total_seconds()))   # sekundy: licznik w przeglądarce bez stref czasowych
     return {
         "status": status, "status_label": STATUS_LABELS[status],
         "margin_k": tail_cut._num(settings, "tail_margin_k", 0),
-        "delay_min": tail_cut._num(settings, "tail_delay_min", 120),
+        "delay_min": delay_min,
         "hold_min": tail_cut._num(settings, "tail_dhw_hold_min", 2),
         "min_room_c": tail_cut._num(settings, "tail_min_room_c", 20.5),
         "pause_min": tail_cut._num(settings, "tail_min_pause_min", 30),
-        "tail_minutes": tail_minutes,
+        "tail_minutes": tail_minutes, "cut_eta": cut_eta, "cut_in_s": cut_in_s,
         "cuts_today": sum(1 for c in cuts if _cut_date(c) == today),
         "cuts_7d": sum(1 for c in cuts if _cut_date(c) >= week_start),
         "cuts_total": len(cuts),

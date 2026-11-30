@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.28.7 — Odliczanie do odcięcia ogona i zwijany kafel „Doba”
+- Kafel „Ogon grzania” pokazuje, ile minut zostało do odcięcia i o której godzinie.
+- Kafel „Doba: koszt ogrzewania” jest zwijany, domyślnie zwinięty.
+- Tylko widok: sterowanie, testy i baza bez zmian.
+
 ## 0.28.6 — Odznaka „wykonany” i liczebniki w zakładce Testy
 - **Poprawka:** zaliczony test z samą nakładką pokazuje lepszy wariant zamiast „zapisy 0/0 potwierdzone”.
 - **Poprawka:** odmiana w harmonogramie i przycisku Start: „1 doba”, „4 doby”, „5 dób”; tak samo kroki.

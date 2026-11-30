@@ -90,3 +90,29 @@ def test_tail_minutes_znika_po_dluzszej_przerwie_w_danych(conn):
     assert tail_cut_view.build(conn, ON, T0)["tail_minutes"] is None
     put(conn, tail_since=iso(timedelta(minutes=-60)), tail_seen=iso(timedelta(minutes=-15)))
     assert tail_cut_view.build(conn, ON, T0)["tail_minutes"] == 60
+
+
+def test_czas_do_odciecia_przy_odliczaniu(conn):
+    put(conn, tail_since=iso(timedelta(minutes=-12)), tail_seen=iso(timedelta()))
+    v = tail_cut_view.build(conn, ON, T0)
+    assert v["cut_eta"] == iso(timedelta(minutes=108)) and v["cut_in_s"] == 108 * 60
+
+
+def test_czas_do_odciecia_nie_schodzi_ponizej_zera(conn):
+    put(conn, tail_since=iso(timedelta(minutes=-121)), tail_seen=iso(timedelta()))
+    assert tail_cut_view.build(conn, ON, T0)["cut_in_s"] == 0
+
+
+def test_brak_czasu_do_odciecia_bez_odliczania(conn):
+    v = tail_cut_view.build(conn, ON, T0)
+    assert v["cut_eta"] is None and v["cut_in_s"] is None
+    put(conn, tail_since=iso(timedelta(minutes=-60)), tail_seen=iso(timedelta(minutes=-16)))
+    assert tail_cut_view.build(conn, ON, T0)["cut_eta"] is None          # stary znacznik
+    put(conn, tail_since=iso(timedelta(minutes=-12)))
+    assert tail_cut_view.build(conn, {}, T0)["cut_eta"] is None          # tryb wyłączony
+
+
+def test_brak_czasu_do_odciecia_gdy_ticki_bez_odczytu(conn):
+    put(conn, tail_since=iso(timedelta(minutes=-60)), tail_seen=iso(timedelta(minutes=-4)))
+    v = tail_cut_view.build(conn, ON, T0)
+    assert v["tail_minutes"] == 60 and v["cut_eta"] is None and v["cut_in_s"] is None

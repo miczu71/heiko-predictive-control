@@ -491,9 +491,11 @@ img { max-width: 100%; }
 :root { --zone-cheap: #2e7d4f; --zone-mid: #d9a21b; --zone-expensive: #b3261e; --zone-other: var(--muted); --src-pv: #1f5f8b; }
 @media (prefers-color-scheme: dark) { :root { --zone-cheap: #79c99a; --zone-mid: #f0be50; --zone-expensive: #ff8f86; --src-pv: #7fb8e6; } }
 .day-tile { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 14px 16px; margin-bottom: 20px; }
-.day-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
-.day-head h2 { font-size: 16px; margin: 0; }
-.day-head .range-switch { margin: 0; }
+.day-fold .range-switch { margin: 0; }
+.day-fold summary { cursor: pointer; padding: 2px 0; }
+.day-fold summary h2 { display: inline; font-size: 16px; margin: 0 0 0 4px; }
+.day-fold summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.day-fold[open] summary { margin-bottom: 8px; }
 .day-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; margin-top: 8px; }
 .day-table th, .day-table td { white-space: nowrap; padding: 6px 6px; border-bottom: 1px solid var(--line); text-align: right; }
 .day-table th:first-child, .day-table td:first-child { text-align: left; font-weight: 500; }
