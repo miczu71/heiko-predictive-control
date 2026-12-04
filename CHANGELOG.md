@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.8 — Klima poddasza moduluje zamiast taktować
+- **Poprawka:** w utrzymaniu add-on nie wyłącza już klimy przy cel+0,5°C. Zostaje włączona, a jej moc reguluje nastawa (offset + 2 × odchyłka pokoju od celu). Wyłączenie tylko awaryjnie, powyżej cel+1,2°C.
+- Offset uczy się wolniej, tylko przy odchyłce do 0,7°C (słońce i wietrzenie go nie rozstrajają) i nie schodzi poniżej 0; 10 minut na rozruch liczone od włączenia grzania.
+- Nastawa zmienia się dopiero przy wyraźnej różnicy, żeby szum czujnika nie przełączał jej co cykl.
+- Bez migracji bazy.
+
 ## 0.28.7 — Odliczanie do odcięcia ogona i zwijany kafel „Doba”
 - Kafel „Ogon grzania” pokazuje, ile minut zostało do odcięcia i o której godzinie.
 - Kafel „Doba: koszt ogrzewania” jest zwijany, domyślnie zwinięty.

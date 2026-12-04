@@ -20,7 +20,8 @@ wielu integracji tamtej konfiguracji).
   domu, mierzy udział energii w szczycie i pilnuje komfortu (powiadomienie).
 - **B — AC poddasze:** komfort w oknie pracy (domyślnie 8:00-16:00 dni robocze), koszt
   drugorzędny. **Steruje od 0.4.0:** przejmuje wyłączony klimatyzator, dogrzewa z
-  wyprzedzeniem liczonym z uczonego tempa, utrzymuje temperaturę korygując offset nastawy,
+  wyprzedzeniem liczonym z uczonego tempa, utrzymuje temperaturę nie wyłączając klimy: reguluje jej moc nastawą (offset + odchyłka od celu,
+  off dopiero powyżej cel+1,2°C),
   odpuszcza po ręcznej zmianie, pauzuje przy otwartym oknie i na urlop/święta lub gdy włączony
   jest ręczny przełącznik pauzy `attic_pause_entity` oraz wyłącza AC, gdy czujnik obecności
   pokazuje pustkę dłużej niż próg (szczegóły: `CHANGELOG.md`).

@@ -6,7 +6,8 @@ i fazę. Wywołujący (cycle.run_attic_cycle) sam woła usługi HA i zapisuje st
 Zasady (patrz docs planu Etapu 2):
 - add-on przejmuje AC tylko wtedy, gdy jest WYŁĄCZONE (włączone przez człowieka
   = ręczne użycie, nie dotykamy);
-- AC reguluje samo, add-on koryguje offset nastawy względem termometru pokoju;
+- AC reguluje samo i zostaje włączone, add-on steruje jego mocą przez nastawę
+  (offset + człon proporcjonalny do odchyłki termometru pokoju); off tylko awaryjnie;
 - ręczna zmiana AC w oknie pracy = odpuszczamy do końca dnia;
 - otwarte okno dłużej niż 2 min = pauza; drzwi nie wpływają na sterowanie;
 - urlop albo ręczny przełącznik pauzy = dzień nieaktywny (faza „wstrzymane");
@@ -22,24 +23,27 @@ from .profiles import AtticProfiles
 
 AC_MIN_C = 16.0
 AC_MAX_C = 30.0
-OFFSET_MIN_C = -1.0
+OFFSET_MIN_C = 0.0           # czujnik w AC zawyża; ujemny offset potrafił zatrzymać grzanie poniżej celu
 OFFSET_MAX_C = 4.0
 OFFSET_START_C = 1.5
 HEAT_RATE_START = 4.0
 HEAT_RATE_MIN, HEAT_RATE_MAX = 1.0, 10.0
 HEAT_RATE_ALPHA = 0.3
-OFFSET_GAIN = 0.3
+OFFSET_GAIN = 0.1            # na cykl 5 min
+OFFSET_LEARN_MAX_ERR_C = 0.7 # większa odchyłka to zakłócenie (słońce, wietrzenie), nie błąd offsetu
 OFFSET_DEADBAND_C = 0.2
 PREHEAT_BOOST_C = 2.0        # nadwyżka nastawy podczas dogrzewania (jak stare 28°C)
 REACHED_BELOW_C = 0.3        # T >= cel - 0,3 => dogrzane
 FAR_BELOW_C = 1.0            # T < cel - 1,0 => wracamy do dogrzewania
-TOO_WARM_ABOVE_C = 0.5       # T > cel + 0,5 => AC off (nadal przejęte)
+TOO_WARM_ABOVE_C = 1.2       # T > cel + 1,2 => awaryjne AC off (nadal przejęte)
+MODULATION_GAIN = 2.0        # w utrzymaniu: °C nastawy na °C odchyłki pokoju od celu
 MARGIN_MIN = {"komfort": 20, "ekonomia": 10}
 OWN_WRITE_GRACE_S = 120      # tyle czekamy z oceną „ręcznej zmiany” po własnym zapisie
 WINDOW_OPEN_PAUSE_S = 120
 REGULATION_MIN_GAP_S = 240   # najwyżej ~1 zapis regulacyjny na cykl 5 min
-OFFSET_SETTLE_S = 600        # offset uczymy dopiero, gdy AC zdążyło zareagować
+OFFSET_SETTLE_S = 600        # offset uczymy dopiero tyle po włączeniu grzania
 MANUAL_SETPOINT_TOLERANCE_C = 0.5
+SETPOINT_HYSTERESIS_C = 0.4  # surowa nastawa musi tyle odbiec od zadanej, by szum nie przełączał jej co cykl
 
 OFF = {"service": "turn_off", "data": {}}
 
@@ -64,7 +68,7 @@ class AtticState:
     owned: bool = False
     owned_day: str | None = None
     mode: str = "dogrzewanie"            # 'dogrzewanie' | 'utrzymanie'
-    last_cmd: dict | None = None         # {"hvac": 'heat'|'off', "temp": float|None, "ts": iso}
+    last_cmd: dict | None = None         # {"hvac": 'heat'|'off', "temp": float|None, "ts": iso, "since": iso}
     override_date: str | None = None
     offset_c: float = OFFSET_START_C
     heat_rate_c_h: float = HEAT_RATE_START
@@ -114,9 +118,18 @@ def _round_half(value: float) -> float:
     return round(value * 2) / 2
 
 
-def _setpoint(target: float, offset: float, mode: str) -> float:
-    raw = target + offset + (PREHEAT_BOOST_C if mode == "dogrzewanie" else 0.0)
-    return _clamp(_round_half(raw), AC_MIN_C, AC_MAX_C)
+def _raw_setpoint(target: float, offset: float, mode: str, temp: float | None) -> float:
+    offset = max(offset, OFFSET_MIN_C)    # stan sprzed 0.28.8 mógł zapisać wartość ujemną
+    raw = target + offset
+    if mode == "dogrzewanie":
+        raw += PREHEAT_BOOST_C
+    elif temp is not None:
+        raw += MODULATION_GAIN * (target - temp)
+    return _clamp(raw, AC_MIN_C, AC_MAX_C)
+
+
+def _setpoint(target: float, offset: float, mode: str, temp: float | None) -> float:
+    return _round_half(_raw_setpoint(target, offset, mode, temp))
 
 
 def _lead_minutes(temp: float | None, target: float, rate: float, margin: int,
@@ -142,8 +155,16 @@ def _cmd_heat(setpoint: float) -> dict:
             "data": {"temperature": setpoint, "hvac_mode": "heat"}}
 
 
+def _since(last_cmd: dict) -> str:
+    """Ostatnia zmiana trybu; stan sprzed 0.28.8 nie ma "since"."""
+    return last_cmd.get("since", last_cmd["ts"])
+
+
 def _record(st: AtticState, now: datetime, hvac: str, temp: float | None) -> None:
-    st.last_cmd = {"hvac": hvac, "temp": temp, "ts": now.isoformat()}
+    prev = st.last_cmd
+    # "since" = ostatnia zmiana trybu; same korekty nastawy go nie przesuwają
+    since = _since(prev) if prev and prev["hvac"] == hvac else now.isoformat()
+    st.last_cmd = {"hvac": hvac, "temp": temp, "ts": now.isoformat(), "since": since}
 
 
 def _learn_rate(st: AtticState, temp: float, now: datetime) -> None:
@@ -272,7 +293,7 @@ def decide(inp: AtticInputs, state: AtticState, s: dict, enabled: bool) -> Decis
         st.mode = "dogrzewanie" if (t is None or t < target - FAR_BELOW_C) else "utrzymanie"
         st.preheat = ({"ts": now.isoformat(), "temp": t}
                       if st.mode == "dogrzewanie" and t is not None else None)
-        sp = _setpoint(target, st.offset_c, st.mode)
+        sp = _setpoint(target, st.offset_c, st.mode, t)
         _record(st, now, "heat", sp)
         first_today = st.last_takeover_day != today
         st.last_takeover_day = today
@@ -306,6 +327,8 @@ def decide(inp: AtticInputs, state: AtticState, s: dict, enabled: bool) -> Decis
 
     resume = st.paused_by_window
     st.paused_by_window = False
+    if resume and lc:
+        lc = st.last_cmd = {**lc, "since": now.isoformat()}    # rozruch po pauzie liczymy od nowa
     last_hvac = "off" if resume else (lc["hvac"] if lc else "heat")
 
     if t is not None:
@@ -318,19 +341,18 @@ def decide(inp: AtticInputs, state: AtticState, s: dict, enabled: bool) -> Decis
 
     if t is None:
         hvac = "heat" if (resume or last_hvac == "heat") else "off"
-    elif last_hvac == "heat":
-        hvac = "off" if t > target + TOO_WARM_ABOVE_C else "heat"
-    elif resume:
+    elif resume or last_hvac == "heat":
         hvac = "off" if t > target + TOO_WARM_ABOVE_C else "heat"
     else:
         hvac = "heat" if t < target - REACHED_BELOW_C else "off"
 
     elapsed = (now - datetime.fromisoformat(lc["ts"])).total_seconds() if lc else 1e9
 
+    settled = not lc or (now - datetime.fromisoformat(_since(lc))).total_seconds() >= OFFSET_SETTLE_S
     if (hvac == "heat" and last_hvac == "heat" and st.mode == "utrzymanie"
-            and t is not None and elapsed >= OFFSET_SETTLE_S):
+            and t is not None and settled):
         err = target - t
-        if abs(err) > OFFSET_DEADBAND_C:
+        if OFFSET_DEADBAND_C < abs(err) <= OFFSET_LEARN_MAX_ERR_C:
             st.offset_c = round(_clamp(st.offset_c + OFFSET_GAIN * err,
                                        OFFSET_MIN_C, OFFSET_MAX_C), 4)
 
@@ -342,9 +364,11 @@ def decide(inp: AtticInputs, state: AtticState, s: dict, enabled: bool) -> Decis
             _record(st, now, "off", None)
         return result([], "utrzymanie", planned_start)
 
-    sp = _setpoint(target, st.offset_c, st.mode)
+    sp = _setpoint(target, st.offset_c, st.mode, t)    # bez odczytu pokoju: neutralna cel + offset
     needs_write = (not ac_on or inp.ac_state != "heat" or inp.ac_setpoint_c is None
-                   or abs(inp.ac_setpoint_c - sp) >= MANUAL_SETPOINT_TOLERANCE_C)
+                   or (abs(inp.ac_setpoint_c - sp) >= MANUAL_SETPOINT_TOLERANCE_C
+                       and abs(inp.ac_setpoint_c - _raw_setpoint(target, st.offset_c, st.mode, t))
+                       >= SETPOINT_HYSTERESIS_C))
     if needs_write and (resume or elapsed >= REGULATION_MIN_GAP_S):
         _record(st, now, "heat", sp)
         return result([_cmd_heat(sp)], st.mode, planned_start)

@@ -79,7 +79,7 @@ def test_takeover_starts_preheat():
 
 def test_takeover_barely_below_target_goes_straight_to_maintenance():
     d = decide(inp(at(9, 0), temp=21.5), AtticState(), SETTINGS, enabled=True)
-    assert cmds(d) == [("set_temperature", {"temperature": 23.5, "hvac_mode": "heat"})]
+    assert cmds(d) == [("set_temperature", {"temperature": 24.5, "hvac_mode": "heat"})]
     assert d.state.mode == "utrzymanie"
 
 
@@ -107,7 +107,7 @@ def test_preheat_to_maintenance_learns_rate_and_lowers_setpoint():
     assert d.state.preheat is None
     # 5,8°C w 1,5 h = 3,87 °C/h -> EWMA 0,7*4,0 + 0,3*3,87
     assert abs(d.state.heat_rate_c_h - 3.96) < 0.01
-    assert cmds(d) == [("set_temperature", {"temperature": 23.5, "hvac_mode": "heat"})]
+    assert cmds(d) == [("set_temperature", {"temperature": 24.0, "hvac_mode": "heat"})]
 
 
 def test_rate_not_learned_from_tiny_rise():
@@ -130,14 +130,14 @@ def test_maintenance_falls_back_to_preheat_when_far_below():
 def test_offset_rises_when_room_below_target():
     d = decide(inp(at(9, 30), temp=21.4, ac="heat", sp=23.5), owned_state(),
                SETTINGS, enabled=True)
-    assert abs(d.state.offset_c - 1.68) < 0.001
-    assert d.commands == []          # 23,68 -> 23,5, brak realnej różnicy
+    assert abs(d.state.offset_c - 1.56) < 0.001
+    assert cmds(d) == [("set_temperature", {"temperature": 25.0, "hvac_mode": "heat"})]  # 22 + 1,68 + 2*0,6
 
 
 def test_offset_falls_when_room_above_target():
     d = decide(inp(at(9, 30), temp=22.4, ac="heat", sp=23.5), owned_state(),
                SETTINGS, enabled=True)
-    assert abs(d.state.offset_c - 1.38) < 0.001
+    assert abs(d.state.offset_c - 1.46) < 0.001
 
 
 def test_offset_deadband():
@@ -156,33 +156,42 @@ def test_offset_clamped():
     d = decide(inp(at(9, 30), temp=21.5, ac="heat", sp=23.5), owned_state(offset_c=3.95),
                SETTINGS, enabled=True)
     assert d.state.offset_c <= 4.0
-    d = decide(inp(at(9, 30), temp=24.0, ac="heat", sp=23.5), owned_state(offset_c=-0.95),
+    d = decide(inp(at(9, 30), temp=22.5, ac="heat", sp=23.5), owned_state(offset_c=0.02),
                SETTINGS, enabled=True)
-    assert d.state.offset_c >= -1.0
+    assert d.state.offset_c >= 0.0
 
 
 def test_protective_off_when_too_warm():
-    d = decide(inp(at(11, 0), temp=22.8, ac="heat", sp=23.5), owned_state(),
+    d = decide(inp(at(11, 0), temp=23.3, ac="heat", sp=23.5), owned_state(),
                SETTINGS, enabled=True)
     assert cmds(d) == [("turn_off", {})]
     assert d.state.owned is True
     assert d.state.last_cmd["hvac"] == "off"
 
 
-def test_protective_off_above_target_plus_half_degree():
+def test_slightly_too_warm_lowers_setpoint_instead_of_off():
     d = decide(inp(at(11, 0), temp=22.6, ac="heat", sp=23.5), owned_state(), SETTINGS, enabled=True)
-    assert cmds(d) == [("turn_off", {})]
+    # offset 1,5 - 0,1*0,6 = 1,44; 22 + 1,44 - 2*0,6 = 22,24 -> 22,0
+    assert cmds(d) == [("set_temperature", {"temperature": 22.0, "hvac_mode": "heat"})]
 
 
-def test_no_protective_off_within_half_degree_above_target():
-    d = decide(inp(at(11, 0), temp=22.4, ac="heat", sp=23.5), owned_state(), SETTINGS, enabled=True)
-    assert ("turn_off", {}) not in cmds(d)
+def test_offset_learns_between_frequent_setpoint_writes():
+    d = decide(inp(at(9, 30), temp=21.4, ac="heat", sp=23.5), owned_state(), SETTINGS, enabled=True)
+    d2 = decide(inp(at(9, 35), temp=21.4, ac="heat", sp=25.0), d.state, SETTINGS, enabled=True)
+    assert d2.state.offset_c > d.state.offset_c
+
+
+def test_offset_waits_again_after_hvac_restart():
+    st = owned_state(hvac="off", temp=None)
+    d = decide(inp(at(12, 0), temp=21.6, ac="off", sp=23.5), st, SETTINGS, enabled=True)
+    d2 = decide(inp(at(12, 5), temp=21.4, ac="heat", sp=24.5), d.state, SETTINGS, enabled=True)
+    assert d2.state.offset_c == d.state.offset_c
 
 
 def test_resumes_heating_after_protective_off():
     st = owned_state(hvac="off", temp=None)
     d = decide(inp(at(12, 0), temp=21.6, ac="off", sp=23.5), st, SETTINGS, enabled=True)
-    assert cmds(d) == [("set_temperature", {"temperature": 23.5, "hvac_mode": "heat"})]
+    assert cmds(d) == [("set_temperature", {"temperature": 24.5, "hvac_mode": "heat"})]
     d = decide(inp(at(12, 0), temp=21.8, ac="off", sp=23.5), st, SETTINGS, enabled=True)
     assert d.commands == []
 
@@ -460,7 +469,7 @@ def test_briefly_open_window_does_not_pause():
     d = decide(inp(at(10, 0), temp=21.4, ac="heat", sp=23.5,
                    window_since=at(9, 59)), owned_state(), SETTINGS, enabled=True)
     assert d.phase != "pauza_okno"
-    assert d.commands == []
+    assert ("turn_off", {}) not in cmds(d)
 
 
 def test_paused_ac_not_seen_as_manual_override_and_resumes():
@@ -549,6 +558,52 @@ def test_morning_simulation_reaches_target_and_holds_it_until_16():
     assert reached_at_8 >= 21.5
     assert min(temps) >= 21.4 and max(temps) <= 23.0
     assert ac_state == "off" and st.owned is False
+
+
+def test_maintenance_modulates_without_cycling():
+    # obiekt z diagnozy 04.12: do 4,6°C/h przy pełnej mocy, AC moduluje dopiero 1°C pod nastawą (T+0,3)
+    temp, ac_state, ac_sp = 21.5, "heat", 23.5
+    st = owned_state(ts=at(7, 0), offset_c=1.775)
+    s = dict(SETTINGS, attic_comfort_target_c=21.5)
+    now = at(8, 0)
+    offs, temps = 0, []
+    while now < at(16, 0):
+        d = decide(inp(now, temp=round(temp, 2), ac=ac_state, sp=ac_sp), st, s, enabled=True)
+        st = d.state
+        for c in d.commands:
+            if c["service"] == "turn_off":
+                ac_state, offs = "off", offs + 1
+            else:
+                ac_state, ac_sp = "heat", c["data"]["temperature"]
+        power = min(1.0, max(0.0, ac_sp - (temp + 0.3))) if ac_state == "heat" else 0.0
+        temp += 4.6 * power / 12 - 0.8 / 12
+        temps.append(temp)
+        now += timedelta(minutes=5)
+    assert offs == 0
+    assert min(temps) >= 21.0 and max(temps) <= 22.0
+
+
+def test_large_excursion_does_not_wind_up_offset():
+    d = decide(inp(at(9, 30), temp=23.0, ac="heat", sp=21.0), owned_state(), SETTINGS, enabled=True)
+    assert d.state.offset_c == 1.5
+
+
+def test_stored_negative_offset_cannot_stall_preheat():
+    d = decide(inp(at(7, 0), temp=17.0), AtticState(offset_c=-1.0), SETTINGS, enabled=True)
+    assert cmds(d) == [("set_temperature", {"temperature": 24.0, "hvac_mode": "heat"})]
+
+
+def test_noise_at_rounding_boundary_does_not_rewrite_setpoint():
+    # surowa nastawa 22 + 1,5 + 2*0,15 = 23,8: zaokrągla się do 24,0, ale od 23,5 dzieli ją tylko 0,3
+    d = decide(inp(at(9, 30), temp=21.85, ac="heat", sp=23.5), owned_state(), SETTINGS, enabled=True)
+    assert d.commands == []
+
+
+def test_window_resume_restarts_settle_time():
+    st = owned_state(ts=at(7, 0), paused_by_window=True)
+    d = decide(inp(at(10, 0), temp=21.4, ac="heat", sp=25.0), st, SETTINGS, enabled=True)
+    d2 = decide(inp(at(10, 5), temp=21.4, ac="heat", sp=25.0), d.state, SETTINGS, enabled=True)
+    assert d2.state.offset_c == d.state.offset_c
 
 
 # ── 0.23.0: nieznany dzień roboczy i klima włączona w oknie przez kogoś innego ──
