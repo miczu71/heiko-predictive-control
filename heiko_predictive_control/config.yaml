@@ -1,5 +1,5 @@
 name: Heiko Predictive Control
-version: "0.28.8"
+version: "0.28.9"
 slug: heiko_predictive_control
 description: >-
   Predykcyjne sterowanie pompą ciepła Heiko (podłogówka) i klimatyzacją
@@ -20,7 +20,7 @@ map:
   - homeassistant_config:ro
 ingress: true
 ingress_port: 8101
-panel_icon: mdi:radiator
+panel_icon: fav:heat-pump
 options:
   # Układ domu na pulpicie — plik JSON w konfiguracji HA (brak = przykładowy dom)
   house_layout_file: "/homeassistant/heiko_predictive/house.json"

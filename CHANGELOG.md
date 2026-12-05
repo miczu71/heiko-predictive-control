@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.9 — Nowa ikona w pasku bocznym
+
+- Ikona w pasku bocznym HA: `fav:heat-pump` zamiast `mdi:radiator`. Wymaga własnego zestawu ikon `fav:` w Home Assistant; bez niego pozycja menu nie ma ikony.
+
 ## 0.28.8 — Klima poddasza moduluje zamiast taktować
 - **Poprawka:** w utrzymaniu add-on nie wyłącza już klimy przy cel+0,5°C. Zostaje włączona, a jej moc reguluje nastawa (offset + 2 × odchyłka pokoju od celu). Wyłączenie tylko awaryjnie, powyżej cel+1,2°C.
 - Offset uczy się wolniej, tylko przy odchyłce do 0,7°C (słońce i wietrzenie go nie rozstrajają) i nie schodzi poniżej 0; 10 minut na rozruch liczone od włączenia grzania.
