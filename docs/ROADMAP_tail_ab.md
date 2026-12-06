@@ -5,7 +5,8 @@ Szczegóły i kontrakt wykonawcy: `PLAN_tail_ab_E1.md`.
 - [x] E1 — nakładka `tail_cut_enabled`, miary `kwh_hdd`/`room_day`/`tail_cuts`, definicja `ogon_ab` (tylko repo, bez wydania). Rollback: `git revert` commita E1.
 - [x] E2 — wydanie 0.27.0 (2026-11-28, po zakończeniu testu P0). Rollback: wersja 0.26.0 z Supervisora.
 - [x] E3 — 0.28.4 (2026-11-29, `PLAN_0_28_4.md`): odliczanie odporne na krótki błąd odczytu, plan dób w zakładce Testy, ostrzeżenie o dobach A bez cięcia. Rollback: wersja 0.28.3.
-- [ ] Punkt kontrolny po 1. dobie A nowego testu: `tail_cut_state` i `pump_writes` w bazie (tylko odczyt) — czy odliczanie przeżyło timeouty i czy było cięcie.
+- [x] Punkt kontrolny po 1. dobie A nowego testu: `tail_cut_state` i `pump_writes` w bazie (tylko odczyt) — czy odliczanie przeżyło timeouty i czy było cięcie.
+  Wynik 2026-12-06 (test 13 `w_toku`): cięcia (`set_mode` 4→3→4, ok=1, potwierdzone) 30.11 ×3, 02.12 ×3, 04.12 ×2, 06.12 ×1; w dobach nieparzystych (1, 3, 5.12 — domyślnie B) brak cięć, `alerted: false`. Odliczanie przeżyło.
 
 ## Handoff po E1 (2026-11-26)
 - Zrobione: kod i testy w `main` (bez pusha, bez wydania). Wersja na żywo nadal 0.26.0.
