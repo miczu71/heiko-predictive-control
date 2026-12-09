@@ -21,4 +21,4 @@ Szczegóły i kontrakt wykonawcy: `PLAN_tail_ab_E1.md`.
 - `kwh_hdd` to średnia dobowych ilorazów (ciepła doba waży mocno); brak progu pokrycia danych dla doby.
 - Definicja nie wymaga `pump_energy_entity`; `writes` + `tail_cut_enabled` przechodzi walidację, choć nie działa.
 - Brak testu end-to-end `ogon_ab`.
-- Doradca, reguła „skróć” slot 52: patrzy tylko na zł/zaoszczędzoną minutę (bez kWh), liczy cykle, w których AH nie wchodzi, i ponawia propozycję tuż po ręcznej zmianie — czeka na decyzję usera.
+- Doradca, reguła „skróć” slot 52: patrzy tylko na zł/zaoszczędzoną minutę (bez kWh), liczy cykle, w których AH nie wchodzi, i ponawia propozycję tuż po ręcznej zmianie — **ODRZUCONE decyzją usera 2026-12-09** (nie ruszać reguły).
