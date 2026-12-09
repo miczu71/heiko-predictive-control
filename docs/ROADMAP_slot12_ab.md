@@ -58,3 +58,10 @@ Wzorzec: slot 52 (`SLOT52_SUFFIX`, minutowa nastawa `number`). Kod pakietu: `hei
 ## Rollback
 Add-on: poprzednia wersja 0.28.9 (tag). Test: przerwanie w UI → `_abort` przywraca 5 min; awaryjnie panel
 (Ustawienia → 9 Tryby pracy, str. 1/2). Integracja: 1.15.2 w HACS.
+
+## Stan (2026-12-09)
+- WYDANE: add-on 0.29.0 (tag v0.29.0, commit 95e6187), integracja heiko_heatpump 1.16.0. Testy add-onu: 1423 (plik po pliku), integracji: 54.
+- Na żywo: add-on 0.29.0 działa, test 13 `w_toku` (przetrwał restart), karta `slot12_ab` w Testach, zablokowana „inny test jest w toku”.
+- Code-review poprawione: `floor_cost` czeka na nocny dziennik (00:45), `coexist: g13_peak`, uczciwy opis wstrzymania ogona, średnia biegu ważona startami, blokada startu przy bazie 60.
+- Znane, nieruszone (wspólne ze slotem 52/CWU): `tick` czeka bez limitu, gdy encja chwilowo bez odczytu; restart add-onu przy pustej liście stanów HA może zostawić 60 min po nieudanym przywróceniu (powiadomienie jest). `write_setting` nie ogranicza skoku slotu 12 poza testem (Doradca nie ma go w `WRITABLE_KEYS`).
+- Czeka na usera: restart HA (integracja 1.16.0 → encja slot 12), test zapisu 6→5 z HA, werdykt testu 13 (14.12), ręczny start `slot12_ab`.
