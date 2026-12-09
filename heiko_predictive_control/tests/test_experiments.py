@@ -846,3 +846,13 @@ def test_p0_write_does_not_supersede_curve_shift_row(conn, monkeypatch):
     ex._write_p0(conn, SETTINGS, None, (1.0, 6.0), (5.0, 5.0), T0, Pump().writer)
     assert _confirmed_at(conn, p0_row) == ex.SUPERSEDED
     assert _confirmed_at(conn, shift_row) is None
+
+
+def test_slot12_unconfirmed_write_notifies_in_polish_about_slot_12(conn):
+    slot12 = "number.heiko_heat_pump_max_compressor_run_time_at_min_speed"
+    pump = Pump()
+    ex.write_setting(conn, slot12, 5, 60, T0, pump.writer)
+    out = ex.tick(conn, SETTINGS, T0 + timedelta(minutes=ex.CONFIRM_MIN + 1), lambda e: 5.0, pump.writer, pump.notify)
+    assert out is None
+    assert conn.execute("SELECT confirmed_at FROM pump_writes").fetchone()[0] == ex.NO_CONFIRMATION
+    assert len(pump.notes) == 1 and "slot 12" in pump.notes[0] and "60 min" in pump.notes[0]

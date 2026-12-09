@@ -195,3 +195,21 @@ def test_p0_setting_falls_back_to_current_when_no_later_change(conn):
     end = datetime(2026, 9, 21, 22, tzinfo=timezone.utc)
     assert sm.p0_setting(conn, end, states) == {"run_min": 1.0, "stop_min": 6.0}
     assert sm.p0_setting(conn, end, []) is None
+
+
+def test_summary_compressor_topic_feeds_compressor_starts_measure():
+    """Kontrakt: klucze `starts`/`mean_run_min` z `summarize_day` czyta miara `compressor_starts` (test slot12_ab)."""
+    import json
+    from zoneinfo import ZoneInfo
+
+    from heiko_predictive_control.testkit import measures as ms
+
+    freq = series((z(0, d=20), "0"), (z(6), "40"), (z(6, 5), "0"), (z(9), "60"), (z(10), "0"))
+    summary = sm.summarize_day(DAY, {"freq": freq}, TZ)
+    conn = dbm.get_conn(":memory:")
+    dbm.migrate(conn)
+    for topic, data in summary.items():
+        conn.execute("INSERT INTO daily_summary (day, topic, data) VALUES (?, ?, ?)", (DAY.isoformat(), topic, json.dumps(data)))
+    start = datetime(DAY.year, DAY.month, DAY.day)
+    out = ms.compressor_starts(ms.Ctx(conn, {"timezone": TZ}, None), [ms.ArmDay("A", start, start + timedelta(days=1))])
+    assert out["value"] == 2 and out["mean_run_min"] == 32.5 and out["n"] == 1
