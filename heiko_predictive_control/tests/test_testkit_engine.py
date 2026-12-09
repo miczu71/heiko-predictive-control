@@ -1021,3 +1021,10 @@ def test_slot12_manual_change_aborts_without_write(conn, monkeypatch):
     res = _tick(conn, pump, max(T0, first))
     assert res["status"] == ex.ABORTED and "slot 12" in _test(conn)["abort_reason"]
     assert pump.calls == []
+
+
+def test_slot12_ab_start_blocked_when_base_is_already_60(conn, monkeypatch):
+    pump = _slot12_pump(monkeypatch, value=60.0)             # A == B: test nie miałby kontrastu
+    res = _start(conn, pump, "slot12_ab")
+    assert res["ok"] is False and "60" in res["error"] and "slot 12" in res["error"]
+    assert conn.execute("SELECT COUNT(*) FROM tests").fetchone()[0] == 0

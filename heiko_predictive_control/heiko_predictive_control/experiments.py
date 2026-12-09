@@ -38,6 +38,7 @@ MODE_SERVICE = ("heiko_heatpump", "set_mode")   # tail_cut: tryb pracy pompy (za
 MODE_CODES = {"dhw": 3, "auto": 4}                # dozwolone tryby → kod `raw_value` sensora mode_setting
 MODE_WRITE_ID = "heiko_heatpump.set_mode"         # `pump_writes.entity_id` zapisów trybu
 SLOT52_SUFFIX = "backup_source_start_delay"   # H4: opóźnienie grzałki AH (slot 52), zapis tylko po akceptacji propozycji w Doradcy
+SLOT12_B = 60                              # wariant B testu slot12_ab (górna granica zakresu pompy 5–60 min)
 SLOT12_SUFFIX = "max_compressor_run_time_at_min_speed"   # slot 12: max czas pracy sprężarki na min. obrotach (min), tylko test slot12_ab
 CONFIRM_MIN = 10
 # Integracja heiko_heatpump po `set_value` od razu pokazuje nową wartość (optymistycznie), a odczyt z ramki pompy
@@ -170,6 +171,8 @@ def _plan_def(defn: dict, settings: dict, now: datetime, shift: float | None, cu
         reason = "nie mogę odczytać przesunięcia krzywej"
     elif target in SINGLE_TARGETS and single is None:
         reason = f"nie mogę odczytać {TARGET_WHAT[target]}"
+    elif target == "slot12" and single >= SLOT12_B:
+        reason = f"{TARGET_WHAT[target].capitalize()} już wynosi {_fmt(single)} min — test porównuje wartość wyjściową z {SLOT12_B} min"
     elif req.get("curve_on") is not None and curve_on is None:
         reason = "nie wiem, czy krzywa grzewcza jest włączona (encja przełącznika w Opcjach)"
     elif req.get("curve_on") is not None and curve_on != req["curve_on"]:
