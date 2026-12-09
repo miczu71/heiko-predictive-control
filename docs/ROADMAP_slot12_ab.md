@@ -18,7 +18,7 @@ Decyzje usera: tylko jeden test naraz; dodać miarę startów sprężarki; stra�
 ## Ograniczenie nowego testu
 Nowy test ZAPISUJE do pompy → restart/aktualizacja add-onu w trakcie go przerwie i przywróci 5 min.
 Przez 14 dób testu: bez wydań add-onu i bez zmian nastaw ręcznie (ręczna zmiana slotu 12 też przerywa).
-Odcinanie ogona: zostaje w stanie produkcyjnym ustalonym po teście 13, stałe przez cały test (zapisane w wyniku).
+Odcinanie ogona: na czas testu z zapisem jest wstrzymane (`tail_cut.py`: „trwa test”) w obu wariantach — ustalone w code-review; Szczyt G13 działa dalej (`coexist`). Wynik dotyczy więc pracy bez odcinania ogona.
 
 ## Zmiany w add-onie (`/config/addons/heiko_predictive_control`, gałąź main, wydanie 0.29.0)
 Wzorzec: slot 52 (`SLOT52_SUFFIX`, minutowa nastawa `number`). Kod pakietu: `heiko_predictive_control/heiko_predictive_control/`.
@@ -31,10 +31,10 @@ Wzorzec: slot 52 (`SLOT52_SUFFIX`, minutowa nastawa `number`). Kod pakietu: `hei
    `daily_summary` (temat `compressor`: `starts`, `mean_run_min`, `short_cycles` — liczone już w `summaries.py:141`),
    bez nowej logiki z telemetrii; wartość = średnia `starts`/dobę na ramię, `per_day` z `mean_run_min`. Doby bez
    streszczenia pomijane (n niższe). Dane na żywo 5–8.12: 6–9 startów/dobę, średni bieg 72–155 min.
-5. Definicja `slot12_ab` jako builtin w `testkit/builtin.py` (+ kopia `docs/testdefs/slot12_ab.json`):
+5. Definicja `slot12_ab` jako builtin w `testkit/builtin.py` (bez kopii w `docs/testdefs/` — definicja wbudowana):
    `requires {heiko_enabled}`, `days {filter: all, count: 14}`, `design: alternate`, `order [A,B]`,
    A: `slot12 = base` (5), B: `slot12 = 60`, ostatni krok `restore`;
-   `measures: [kwh_hdd, kwh_day, {floor_cost 00:00→00:00}, room_day, compressor_starts, safety_trips]`;
+   `measures: [kwh_hdd, kwh_day, {floor_cost 00:00→00:00}, room_day, {min_room_at 06:00}, compressor_starts, safety_trips]`;
    `verdict {primary: kwh_hdd, better: lower, min_gain: 0.08, weather_band_c: 3.0, min_n: 5,
    guards: [min_room_at 06:00 >= 19.5]}` (guard czyta `.value` miary, a `room_day.value` to średnia — dlatego strażnik = `min_room_at 06:00 >= 19.5`, najgorsza doba).
 6. UI: `static/tests.js` (jednostka min dla slot12), `static/glossary.js` (opis nastawy i miary).

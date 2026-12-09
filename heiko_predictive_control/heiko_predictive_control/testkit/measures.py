@@ -230,9 +230,11 @@ def compressor_starts(ctx: Ctx, days: list[ArmDay]) -> dict:
         data = json.loads(row["data"]) if row else {}
         if data.get("starts") is not None:
             per_day.append({"day": day, "value": data["starts"], "mean_run_min": data.get("mean_run_min")})
-    runs = [p["mean_run_min"] for p in per_day if p["mean_run_min"] is not None]
+    runs = [(p["mean_run_min"], p["value"]) for p in per_day if p["mean_run_min"] is not None]
+    run_starts = sum(n for _, n in runs)                   # średnia ważona liczbą startów: doba z 9 biegami waży więcej niż z 1
     return {"value": round(mean(p["value"] for p in per_day), 2) if per_day else None,
-            "mean_run_min": round(mean(runs), 1) if runs else None, "n": len(per_day), "per_day": per_day}
+            "mean_run_min": round(sum(m * n for m, n in runs) / run_starts, 1) if run_starts else None,
+            "n": len(per_day), "per_day": per_day}
 
 
 # Pole cyklu CWU → liczba miejsc po przecinku; `kwh_total` jest wartością miary.

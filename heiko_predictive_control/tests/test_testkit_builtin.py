@@ -95,7 +95,7 @@ def test_slot12_ab_definition():
     assert d["design"] == "alternate" and d["days"] == {"filter": "all", "count": 14}
     assert d["arms"] == {"A": {"writes": [{"param": "slot12", "value": "base"}]},
                          "B": {"writes": [{"param": "slot12", "value": 60}]}}
-    assert d["requires"] == {"heiko_enabled": True}
+    assert d["requires"] == {"heiko_enabled": True} and d["coexist"] == ["g13_peak"]
     assert "compressor_starts" in d["measures"] and "room_day" in d["measures"]
     v = d["verdict"]
     assert (v["primary"], v["better"], v["min_n"]) == ("kwh_hdd", "lower", 5)

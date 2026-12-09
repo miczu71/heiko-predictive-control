@@ -212,8 +212,11 @@ def _measure_names(defn: dict) -> set[str]:
     return {measures._spec(m)[0] for m in defn.get("measures") or []}
 
 
+NIGHTLY_LOG_MEASURES = frozenset({"dhw_cycle", "floor_cost"})      # miary z nocnych dzienników (CWU 00:25, podłogówka 00:30)
+
+
 def needs_dhw_log(defn: dict) -> bool:
-    return "dhw_cycle" in _measure_names(defn)
+    return bool(_measure_names(defn) & NIGHTLY_LOG_MEASURES)
 
 
 def ready_at(defn: dict, arms_by_day: dict[str, str]) -> datetime | None:
@@ -221,7 +224,7 @@ def ready_at(defn: dict, arms_by_day: dict[str, str]) -> datetime | None:
     00:30 — oba zapisują poprzednią dobę kalendarzową) czekają do 00:45 po dacie, w której kończy się ostatnia doba.
     None = brak dób."""
     end = end_at(defn, arms_by_day)
-    if end is None or not _measure_names(defn) & {"dhw_cycle", "floor_cost"}:
+    if end is None or not needs_dhw_log(defn):
         return end
     last = (end - timedelta(microseconds=1)).date()
     return datetime.combine(last + timedelta(days=1), time(0, 45))

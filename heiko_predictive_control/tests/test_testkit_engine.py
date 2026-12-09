@@ -1028,3 +1028,11 @@ def test_slot12_ab_start_blocked_when_base_is_already_60(conn, monkeypatch):
     res = _start(conn, pump, "slot12_ab")
     assert res["ok"] is False and "60" in res["error"] and "slot 12" in res["error"]
     assert conn.execute("SELECT COUNT(*) FROM tests").fetchone()[0] == 0
+
+
+def test_floor_cost_makes_writing_test_wait_for_nightly_log():
+    """floor_cost (przebiegi podłogówki 00:30) czeka na nocny dziennik tak samo jak dhw_cycle (cykle CWU)."""
+    from heiko_predictive_control.testkit.builtin import BUILTIN
+    assert engine.needs_dhw_log(BUILTIN["slot12_ab"]) is True
+    assert engine.needs_dhw_log({"measures": ["kwh_day"]}) is False
+    assert engine.needs_dhw_log({"measures": ["dhw_cycle"]}) is True

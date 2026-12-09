@@ -467,7 +467,7 @@ def test_compressor_starts_mean_per_day_and_mean_run_from_daily_summary(conn):
     _comp(conn, FRI + timedelta(days=1), starts=6, mean_run_min=100.0, short_cycles=0)
     out = ms.compressor_starts(ctx(conn), [day(FRI), day(FRI + timedelta(days=1)), day(FRI + timedelta(days=2))])
     assert out["n"] == 2 and out["value"] == 7.0                       # doba bez streszczenia pominięta
-    assert out["mean_run_min"] == 85.0
+    assert out["mean_run_min"] == 82.9                       # ważona startami: (8·70 + 6·100) / 14
     assert out["per_day"][0] == {"day": "2026-10-09", "value": 8, "mean_run_min": 70.0}
 
 

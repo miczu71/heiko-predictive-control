@@ -78,9 +78,10 @@ BUILTIN: dict[str, dict] = {
         "title": "Sprężarka na min. obrotach: 5 vs 60 min",
         "description": "Na przemian: A = maks. czas pracy sprężarki na minimalnych obrotach jak teraz (wartość wyjściowa), "
                        "B = 60 min (zmiana o północy, ostatnia doba wraca do wartości wyjściowej). Miara główna: kWh na "
-                       "stopniodzień; obok komfort pokoi i liczba startów sprężarki. Uruchom, gdy nie działa inny test; "
-                       "odcinanie ogona zostaw w stałym stanie przez cały test.",
+                       "stopniodzień; obok komfort pokoi i liczba startów sprężarki. Uruchom, gdy nie działa inny test. "
+                       "Uwaga: na czas testu odcinanie ogona jest wstrzymane (w obu wariantach), Szczyt G13 działa dalej.",
         "requires": {"heiko_enabled": True},
+        "coexist": ["g13_peak"],
         "days": {"filter": "all", "count": 14},
         "design": "alternate",
         "order": ["A", "B"],
