@@ -19,7 +19,7 @@ from .params import PUMP_PARAMS
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_PARAMS = ("curve_shift", "p0_run", "p0_stop", "slot52", "dhw")      # nastawy dozwolone w `writes` definicji
+SUPPORTED_PARAMS = ("curve_shift", "p0_run", "p0_stop", "slot52", "dhw", "slot12")      # nastawy dozwolone w `writes` definicji
 DEFAULT_WINDOW = "00:00→00:00"
 
 # Opis miary głównej w kartach (definicje spoza `experiments.KINDS` nie mają własnego tekstu).
@@ -36,6 +36,7 @@ MEASURE_TEXT = {
     "room_day": "komfort z całej doby: średnia dobowych średnich i najniższe minimum najzimniejszego pokoju",
     "tail_cuts": "średnia liczba odcięć ogona grzania na dobę (potwierdzone przełączenia na CWU)",
     "dhw_cycle": "średnia energia porannego cyklu CWU (start 4, 6 lub 8, kWh, niższy lepszy); bez kąpieli i grzania z PV",
+    "compressor_starts": "średnia liczba startów sprężarki na dobę (z dobowego streszczenia) i średni czas jednego biegu",
 }
 
 
@@ -96,8 +97,8 @@ def has_writes(defn: dict) -> bool:
 
 
 def writes_target(defn: dict) -> tuple[str | None, str | None]:
-    """(`"curve"` | `"p0"` | `"slot52"` | `"dhw"` | None, błąd). None bez błędu = test bez `writes` (same nakładki).
-    Jedna nastawa (przesunięcie krzywej, slot52, dhw) albo para P0 razem; mieszanki → błąd."""
+    """(`"curve"` | `"p0"` | `"slot52"` | `"dhw"` | `"slot12"` | None, błąd). None bez błędu = test bez `writes`.
+    Jedna nastawa (przesunięcie krzywej, slot52, dhw, slot12) albo para P0 razem; mieszanki → błąd."""
     arms = (defn.get("arms") or {}).values()
     per_arm = [{w["param"] for w in (arm or {}).get("writes") or []} for arm in arms]
     used = set().union(*per_arm) if per_arm else set()
@@ -110,13 +111,13 @@ def writes_target(defn: dict) -> tuple[str | None, str | None]:
         return None, "wszystkie warianty testu muszą zapisywać nastawy (wariant bez zapisu nie wraca do wartości wyjściowej)"
     if used == {"curve_shift"}:
         return "curve", None
-    if used in ({"slot52"}, {"dhw"}):
+    if used in ({"slot52"}, {"dhw"}, {"slot12"}):
         return next(iter(used)), None
     if used == {"p0_run", "p0_stop"} and all(p == used for p in per_arm):
         return "p0", None
     if used <= {"p0_run", "p0_stop"}:
         return None, "czas pracy i postoju P0 trzeba zapisywać razem w każdym wariancie"
-    return None, "test może zapisywać tylko jedną nastawę (przesunięcie krzywej, slot52 albo dhw) albo parę P0"
+    return None, "test może zapisywać tylko jedną nastawę (przesunięcie krzywej, slot52, dhw albo slot12) albo parę P0"
 
 
 def describe_measure(defn: dict) -> str:
@@ -133,7 +134,7 @@ def to_steps(plan_steps: list[dict]) -> list[dict]:
     p0: dict[str, dict] = {}
     for step in plan_steps:
         param = step["param"]
-        if param in ("curve_shift", "slot52", "dhw"):
+        if param in ("curve_shift", "slot52", "dhw", "slot12"):
             out.append({"at": step["at"], "value": step["value"]})
         elif param in ("p0_run", "p0_stop"):
             if step["at"] not in p0:

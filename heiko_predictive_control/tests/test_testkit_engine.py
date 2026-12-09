@@ -173,13 +173,13 @@ def test_end_at_overlay_only_adds_window_end_after_midnight():
 
 
 def test_seed_builtin_and_lookup(conn):
-    assert [d["key"] for d in engine.list_defs(conn)] == ["zapis", "bezwladnosc", "p0_ab", "ogon_ab"]
+    assert [d["key"] for d in engine.list_defs(conn)] == ["zapis", "bezwladnosc", "p0_ab", "ogon_ab", "slot12_ab"]
     assert engine.get_def(conn, "p0_ab") == BUILTIN["p0_ab"] and engine.get_def(conn, "nie_ma") is None
     _add_def(conn, PREHEAT)
-    assert [d["key"] for d in engine.list_defs(conn)] == ["zapis", "bezwladnosc", "p0_ab", "ogon_ab", "preheat_ab"]
+    assert [d["key"] for d in engine.list_defs(conn)] == ["zapis", "bezwladnosc", "p0_ab", "ogon_ab", "slot12_ab", "preheat_ab"]
     engine.seed_builtin(conn)
     engine.seed_builtin(conn)
-    assert conn.execute("SELECT COUNT(*) FROM test_defs").fetchone()[0] == 5
+    assert conn.execute("SELECT COUNT(*) FROM test_defs").fetchone()[0] == 6
 
 
 def test_get_def_falls_back_to_builtin_without_seed():
@@ -559,10 +559,10 @@ def test_overview_lists_every_definition_with_legacy_card_shape(conn):
     _add_def(conn, PREHEAT)
     pump = Pump()
     data = ex.overview(conn, SETTINGS, T0, pump.get_state, pump.get_numeric, workday)
-    assert [k["key"] for k in data["kinds"]] == ["zapis", "bezwladnosc", "p0_ab", "ogon_ab", "preheat_ab"]
+    assert [k["key"] for k in data["kinds"]] == ["zapis", "bezwladnosc", "p0_ab", "ogon_ab", "slot12_ab", "preheat_ab"]
     for card in data["kinds"]:
         assert {"key", "title", "description", "measure", "schedule", "blocked", "passed", "abort_conditions"} <= set(card)
-    pre = data["kinds"][4]
+    pre = data["kinds"][5]
     assert pre["schedule"] == [] and pre["measure"] and pre["abort_conditions"] == ex.OVERLAY_ABORT_CONDITIONS
     overlay_text = " ".join(pre["abort_conditions"])
     assert "nie przerywają" in overlay_text and "powrót do wartości wyjściowej" not in overlay_text
@@ -958,3 +958,66 @@ def test_tail_result_without_warning_when_every_a_day_cut(conn):
     result, _, row = _tail_result(conn, cut_days=7)
     assert "warnings" not in result
     assert "Uwaga" not in engine.done_message(engine.frozen_def(row), row, result)
+
+
+# ── slot 12: max czas pracy sprężarki na minimalnych obrotach ───────────────────────────────────────────────
+
+SLOT12_ENT = "number.heiko_heat_pump_max_compressor_run_time_at_min_speed"
+
+
+def _slot12_pump(monkeypatch, value=5.0, present=True):
+    monkeypatch.setattr(ex.ha_client, "get_all_states",
+                        lambda: [{"entity_id": SLOT12_ENT, "state": "5"}] if present else [])
+    pump = Pump(curve="off")
+    pump.vals[SLOT12_ENT] = value
+    return pump
+
+
+def test_writes_target_slot12_and_to_steps_validate():
+    from heiko_predictive_control.testkit.builtin import BUILTIN
+    assert engine.writes_target(BUILTIN["slot12_ab"]) == ("slot12", None)
+    mixed = {"arms": {"A": {"writes": [{"param": "slot12", "value": 5}, {"param": "dhw", "value": 40}]}}}
+    assert "tylko jedną nastawę" in engine.writes_target(mixed)[1]
+    assert engine.to_steps([{"at": "a", "param": "slot12", "value": 60.0}]) == [{"at": "a", "value": 60.0}]
+    assert engine.validate_steps([{"at": "a", "value": 60.0}, {"at": "b", "value": 5.0}], 5.0, "slot12") is None
+    assert "poza dozwolonymi regułami nastawy slot12" in engine.validate_steps(
+        [{"at": "a", "value": 61.0}, {"at": "b", "value": 5.0}], 5.0, "slot12")
+    assert "nie kończy się powrotem" in engine.validate_steps([{"at": "a", "value": 60.0}], 5.0, "slot12")
+
+
+def test_slot12_ab_starts_with_base_and_60_and_returns_to_base(conn, monkeypatch):
+    pump = _slot12_pump(monkeypatch)
+    res = _start(conn, pump, "slot12_ab")
+    assert res["ok"], res
+    test = _test(conn)
+    values = [s["value"] for s in json.loads(test["schedule"])]
+    assert set(values) == {5.0, 60.0} and values[-1] == 5.0 and test["baseline"] == 5.0
+    assert pump.calls == []
+    assert ex.single_entity("slot12", SETTINGS) == SLOT12_ENT
+
+
+def test_slot12_ab_blocked_without_entity(conn, monkeypatch):
+    pump = _slot12_pump(monkeypatch, present=False)
+    res = _start(conn, pump, "slot12_ab")
+    assert res["ok"] is False and "slot 12" in res["error"]
+
+
+def test_slot12_ab_full_run_writes_only_slot12_and_returns_to_5(conn, monkeypatch):
+    pump = _slot12_pump(monkeypatch)
+    _run(conn, pump, "slot12_ab", SLOT12_ENT)
+    for _ in range(3):
+        _tick(conn, pump, T0 + timedelta(days=30))
+    assert pump.calls and {e for e, _ in pump.log} == {SLOT12_ENT}
+    assert 60.0 in [v for _, v in pump.log] and pump.vals[SLOT12_ENT] == 5.0
+    assert {r["entity_id"] for r in conn.execute("SELECT entity_id FROM pump_writes")} == {SLOT12_ENT}
+    assert _test(conn)["status"] == ex.DONE, _test(conn)["abort_reason"]
+
+
+def test_slot12_manual_change_aborts_without_write(conn, monkeypatch):
+    pump = _slot12_pump(monkeypatch)
+    assert _start(conn, pump, "slot12_ab")["ok"]
+    first = datetime.fromisoformat(json.loads(_test(conn)["schedule"])[0]["at"])
+    pump.vals[SLOT12_ENT] = 7.0                              # ręczna zmiana na panelu przed krokiem
+    res = _tick(conn, pump, max(T0, first))
+    assert res["status"] == ex.ABORTED and "slot 12" in _test(conn)["abort_reason"]
+    assert pump.calls == []

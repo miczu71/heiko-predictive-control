@@ -7,6 +7,7 @@ const GLOSSARY = {
   przesuniecie: ["przesunięcie krzywej", "Korekta całej krzywej o kilka stopni. −1 = woda w podłogówce o 1 °C chłodniejsza, czyli taniej, ale w domu trochę chłodniej."],
   sprezarka: ["sprężarka", "Główny silnik pompy ciepła. Pobiera najmniej prądu na 1 kWh ciepła."],
   slot: ["slot", "Numer parametru w menu sterownika pompy (np. slot 52). Tak oznacza je instrukcja producenta."],
+  slot12: ["maks. czas sprężarki na min. obrotach (slot 12)", "Jak długo sprężarka może pracować na minimalnych obrotach, zanim pompa zareaguje (panel: Ustawienia → 9 Tryby pracy). Dłużej = rzadziej taktuje, ale dłużej trzyma najniższy bieg."],
   slot52: ["opóźnienie grzałki (slot 52)", "Po ilu minutach grzania wody grzałka AH może się włączyć. Dłużej = rzadziej się włącza."],
   slot50: ["priorytet grzałki (slot 50)", "Ustawienie sterownika: czy przy CWU pierwszeństwo ma grzałka AH („Niższe”), czy sprężarka („Wyższe”)."],
   slot49: ["grzałka przy CWU (slot 49)", "Włącznik: czy grzałka AH w ogóle może pomagać przy grzaniu ciepłej wody."],

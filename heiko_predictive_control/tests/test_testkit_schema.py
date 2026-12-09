@@ -305,6 +305,7 @@ def test_pump_params_suffixes_match_experiments():
     assert PUMP_PARAMS["p0_run"].suffix == ex.P0_RUN_SUFFIX
     assert PUMP_PARAMS["p0_stop"].suffix == ex.P0_STOP_SUFFIX
     assert PUMP_PARAMS["slot52"].suffix == ex.SLOT52_SUFFIX
+    assert PUMP_PARAMS["slot12"].suffix == ex.SLOT12_SUFFIX
     assert PUMP_PARAMS["dhw"].suffix == ex.DHW_SUFFIX
 
 
@@ -327,7 +328,7 @@ def test_overridable_excludes_forbidden_options():
 def test_measures_names():
     assert MEASURES == {"floor_cost", "kwh_day", "min_room_at", "safety_trips", "zone_spread",
                         "excitation", "inertia_refit", "writes_confirmed", "kwh_hdd", "room_day", "tail_cuts",
-                        "dhw_cycle"}
+                        "dhw_cycle", "compressor_starts"}
     assert params.MEASURE_PARAMS["floor_cost"]["window"] is True
 
 

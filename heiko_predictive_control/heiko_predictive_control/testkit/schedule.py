@@ -28,6 +28,7 @@ _SUFFIX = {
     "p0_stop": ex.P0_STOP_SUFFIX,
     "slot52": ex.SLOT52_SUFFIX,
     "dhw": ex.DHW_SUFFIX,
+    "slot12": ex.SLOT12_SUFFIX,
 }
 
 

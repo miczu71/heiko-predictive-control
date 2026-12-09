@@ -62,7 +62,13 @@ def test_experiments_write_only_in_one_function_with_allowlist():
     assert (experiments.SHIFT_MIN, experiments.SHIFT_MAX, experiments.MAX_STEP) == (-3, 3, 1)
     # 0.16.0: allowlista rozszerzona o dwie encje P0 i dwie pary praca/postój; H4: slot 52 (opóźnienie AH, 20–60, krok 5)
     assert set(experiments._WRITE_RULES) == {"heating_curve_parallel_shift", "circulation_pump_p0_run_time",
-                                             "circulation_pump_p0_stop_time", "backup_source_start_delay", "dhw_setpoint"}
+                                             "circulation_pump_p0_stop_time", "backup_source_start_delay", "dhw_setpoint",
+                                             "max_compressor_run_time_at_min_speed"}
+    # slot 12 (max czas sprężarki na min. obrotach): tylko test slot12_ab, 5–60 min, krok całkowity, skok 5↔60 dozwolony
+    rule = experiments._WRITE_RULES["max_compressor_run_time_at_min_speed"]
+    assert experiments.SLOT12_SUFFIX == "max_compressor_run_time_at_min_speed"
+    assert rule(5, 60) and rule(60, 5) and rule(5, 5) and rule(5, 6)
+    assert not rule(5, 4) and not rule(5, 61) and not rule(5, 0) and not rule(5, 5.5)
     # 0.23.0 (S5): nastawa CWU tylko dla trybu urlopowego, 25–60, krok całkowity
     assert (experiments.DHW_SUFFIX, experiments.DHW_MIN, experiments.DHW_MAX) == ("dhw_setpoint", 25, 60)
     assert experiments.P0_PAIRS == ((1.0, 6.0), (5.0, 5.0))

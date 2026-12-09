@@ -10,7 +10,7 @@ from heiko_predictive_control.testkit.schema import validate
 
 def test_builtin_keys_are_the_legacy_kinds():
     # E1: `ogon_ab` jest wbudowany poza legacy `ex.KINDS` (własny tytuł i opis)
-    assert set(BUILTIN) - {"ogon_ab"} == set(ex.KINDS) == {"zapis", "bezwladnosc", "p0_ab"}
+    assert set(BUILTIN) - {"ogon_ab", "slot12_ab"} == set(ex.KINDS) == {"zapis", "bezwladnosc", "p0_ab"}
 
 
 @pytest.mark.parametrize("key", sorted(BUILTIN))
@@ -86,3 +86,18 @@ def test_ogon_ab_started_during_day_skips_partial_start_day():
 
     _, arms = engine.plan(BUILTIN["ogon_ab"], {}, datetime(2026, 12, 1, 10, 0), lambda d: True, None)
     assert min(arms) == "2026-12-02" and len(arms) == 14
+
+
+# slot12_ab: max czas pracy sprężarki na minimalnych obrotach, 5 (baza) vs 60 min
+def test_slot12_ab_definition():
+    d = BUILTIN["slot12_ab"]
+    assert validate(d) == []
+    assert d["design"] == "alternate" and d["days"] == {"filter": "all", "count": 14}
+    assert d["arms"] == {"A": {"writes": [{"param": "slot12", "value": "base"}]},
+                         "B": {"writes": [{"param": "slot12", "value": 60}]}}
+    assert d["requires"] == {"heiko_enabled": True}
+    assert "compressor_starts" in d["measures"] and "room_day" in d["measures"]
+    v = d["verdict"]
+    assert (v["primary"], v["better"], v["min_n"]) == ("kwh_hdd", "lower", 5)
+    assert {"measure": "min_room_at", "op": ">=", "value": 19.5} in v["guards"]
+    assert {"name": "min_room_at", "at": "06:00"} in d["measures"]

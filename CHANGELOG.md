@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.29.0 — Test „Sprężarka na min. obrotach: 5 vs 60 min”
+
+- Nowy wbudowany test A/B `slot12_ab` (zakładka Testy): na przemian przez 14 dób maks. czas pracy sprężarki na minimalnych obrotach (slot 12, panel: Ustawienia → 9 Tryby pracy) = wartość wyjściowa (5 min) i 60 min. Zapis przez encję `number` integracji `heiko_heatpump` ≥ 1.16.0; ostatnia doba wraca do wartości wyjściowej.
+- Miara główna: kWh na stopniodzień. Obok: koszt, komfort pokoi, strażnik „najzimniejszy pokój o 06:00 ≥ 19,5 °C” i nowa miara **starty sprężarki** (średnia liczba startów na dobę i średni czas biegu z dobowego streszczenia).
+- Przerwanie testu, restart add-onu, ręczna zmiana nastawy na panelu albo brak potwierdzenia zapisu przywraca wartość wyjściową (jak w testach slotu 52 i CWU). Wymaga wyłączonego innego testu; odcinanie ogona zostaw w stałym stanie na czas testu.
+- Katalog nastaw: slot 12 jako klasa B (Doradca go nie zapisuje; zapis tylko z testu).
+- Bez migracji bazy.
+
 ## 0.28.9 — Nowa ikona w pasku bocznym
 
 - Ikona w pasku bocznym HA: `fav:heat-pump` zamiast `mdi:radiator`. Wymaga własnego zestawu ikon `fav:` w Home Assistant; bez niego pozycja menu nie ma ikony.

@@ -38,6 +38,7 @@ MODE_SERVICE = ("heiko_heatpump", "set_mode")   # tail_cut: tryb pracy pompy (za
 MODE_CODES = {"dhw": 3, "auto": 4}                # dozwolone tryby → kod `raw_value` sensora mode_setting
 MODE_WRITE_ID = "heiko_heatpump.set_mode"         # `pump_writes.entity_id` zapisów trybu
 SLOT52_SUFFIX = "backup_source_start_delay"   # H4: opóźnienie grzałki AH (slot 52), zapis tylko po akceptacji propozycji w Doradcy
+SLOT12_SUFFIX = "max_compressor_run_time_at_min_speed"   # slot 12: max czas pracy sprężarki na min. obrotach (min), tylko test slot12_ab
 CONFIRM_MIN = 10
 # Integracja heiko_heatpump po `set_value` od razu pokazuje nową wartość (optymistycznie), a odczyt z ramki pompy
 # (`Curve_Parallel`, odpytanie co 60 s) zastępuje ją dopiero później — wcześniejsza zgodność nic nie potwierdza.
@@ -74,10 +75,13 @@ OVERLAY_ABORT_CONDITIONS = (                       # test bez `writes`: kończy 
     "działają jak zwykle",
 )
 
-SINGLE_TARGETS = {"slot52": "backup_start_delay", "dhw": "dhw_setpoint"}   # cel testu → klucz katalogu encji
-TARGET_PARAM = {"curve": "curve_shift", "slot52": "slot52", "dhw": "dhw"}  # cel testu → nazwa nastawy w `PUMP_PARAMS`
-TARGET_WHAT = {"curve": "przesunięcia", "p0": "nastawy P0", "slot52": "opóźnienia AH (slot 52)", "dhw": "nastawy CWU"}
-TARGET_WHAT_ACC = {"curve": "przesunięcie", "p0": "nastawę P0", "slot52": "opóźnienie AH (slot 52)", "dhw": "nastawę CWU"}
+SINGLE_TARGETS = {"slot52": "backup_start_delay", "dhw": "dhw_setpoint",
+                  "slot12": "low_freq_run_duration"}                          # cel testu → klucz katalogu encji
+TARGET_PARAM = {"curve": "curve_shift", "slot52": "slot52", "dhw": "dhw", "slot12": "slot12"}   # cel → nazwa nastawy w `PUMP_PARAMS`
+TARGET_WHAT = {"curve": "przesunięcia", "p0": "nastawy P0", "slot52": "opóźnienia AH (slot 52)", "dhw": "nastawy CWU",
+               "slot12": "maks. czasu sprężarki na min. obrotach (slot 12)"}
+TARGET_WHAT_ACC = {"curve": "przesunięcie", "p0": "nastawę P0", "slot52": "opóźnienie AH (slot 52)", "dhw": "nastawę CWU",
+                   "slot12": "maks. czas sprężarki na min. obrotach (slot 12)"}
 
 _lock = threading.Lock()                   # tick z harmonogramu i przyciski z UI nie mogą się przeplatać
 
@@ -462,6 +466,7 @@ _WRITE_RULES = {
     P0_STOP_SUFFIX: lambda old, new: new in {p[1] for p in P0_PAIRS} and new >= 5,
     SLOT52_SUFFIX: lambda old, new: 20 <= new <= 60 and new % 5 == 0 and abs(new - old) <= 5,
     DHW_SUFFIX: lambda old, new: DHW_MIN <= new <= DHW_MAX and new == int(new),       # krok całkowity, bez limitu skoku
+    SLOT12_SUFFIX: lambda old, new: 5 <= new <= 60 and new == int(new),               # zakres pompy 5–60 min, skok 5↔60 w teście
 }
 
 
@@ -549,7 +554,8 @@ def _title(test) -> str:
     from .testkit import engine
     target = engine.writes_target(engine.frozen_def(test))[0]
     return {"p0": "Heiko: test pompy obiegowej P0", "curve": "Heiko: test przesunięcia krzywej",
-            "slot52": "Heiko: test opóźnienia grzałki AH", "dhw": "Heiko: test nastawy CWU"}.get(
+            "slot52": "Heiko: test opóźnienia grzałki AH", "dhw": "Heiko: test nastawy CWU",
+            "slot12": "Heiko: test czasu sprężarki na min. obrotach"}.get(
         target, "Heiko: test nakładki ustawień")
 
 
@@ -638,6 +644,11 @@ def _confirm_writes(conn, settings: dict, get_numeric, now: datetime, notify) ->
                 if w["test_id"] is None and w["entity_id"].endswith(ALLOWED_ENTITY_SUFFIX):
                     _notify(settings, f"Pompa nie potwierdziła zapisu przesunięcia {w['new']:g} (tryb Szczyt G13) — sprawdź ręcznie.",
                             notify, _title(None))
+                    continue
+                if w["entity_id"].endswith(SLOT12_SUFFIX):
+                    _notify(settings, f"Pompa nie potwierdziła zapisu maks. czasu sprężarki na min. obrotach (slot 12) = "
+                                      f"{w['new']:g} min — sprawdź ręcznie (panel: Ustawienia → 9 Tryby pracy).",
+                            notify, "Heiko: test czasu sprężarki na min. obrotach")
                     continue
                 if w["entity_id"].endswith(DHW_SUFFIX):
                     _notify(settings, f"Pompa nie potwierdziła zapisu nastawy CWU = {w['new']:g} — sprawdź ręcznie.",

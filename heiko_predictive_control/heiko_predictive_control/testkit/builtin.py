@@ -72,4 +72,23 @@ BUILTIN: dict[str, dict] = {
                      "tail_cuts", "safety_trips"],
         "verdict": {"primary": "kwh_hdd", "better": "lower", "min_gain": 0.08, "weather_band_c": 3.0, "min_n": 5},
     },
+    # Slot 12 (max czas pracy sprężarki na minimalnych obrotach): A = wartość wyjściowa (5 min), B = 60 min.
+    "slot12_ab": {
+        "key": "slot12_ab",
+        "title": "Sprężarka na min. obrotach: 5 vs 60 min",
+        "description": "Na przemian: A = maks. czas pracy sprężarki na minimalnych obrotach jak teraz (wartość wyjściowa), "
+                       "B = 60 min (zmiana o północy, ostatnia doba wraca do wartości wyjściowej). Miara główna: kWh na "
+                       "stopniodzień; obok komfort pokoi i liczba startów sprężarki. Uruchom, gdy nie działa inny test; "
+                       "odcinanie ogona zostaw w stałym stanie przez cały test.",
+        "requires": {"heiko_enabled": True},
+        "days": {"filter": "all", "count": 14},
+        "design": "alternate",
+        "order": ["A", "B"],
+        "arms": {"A": {"writes": [{"param": "slot12", "value": "base"}]},
+                 "B": {"writes": [{"param": "slot12", "value": 60}]}},
+        "measures": ["kwh_hdd", "kwh_day", {"name": "floor_cost", "window": "00:00→00:00"}, "room_day",
+                     {"name": "min_room_at", "at": "06:00"}, "compressor_starts", "safety_trips"],
+        "verdict": {"primary": "kwh_hdd", "better": "lower", "min_gain": 0.08, "weather_band_c": 3.0, "min_n": 5,
+                    "guards": [{"measure": "min_room_at", "op": ">=", "value": 19.5}]},
+    },
 }

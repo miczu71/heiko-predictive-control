@@ -52,7 +52,7 @@ def test_seed_builtin_inserts_all_and_is_idempotent():
     engine.seed_builtin(conn)
     engine.seed_builtin(conn)
     rows = conn.execute("SELECT key, def_json, builtin FROM test_defs ORDER BY key").fetchall()
-    assert [r["key"] for r in rows] == ["bezwladnosc", "ogon_ab", "p0_ab", "zapis"] and all(r["builtin"] == 1 for r in rows)
+    assert [r["key"] for r in rows] == ["bezwladnosc", "ogon_ab", "p0_ab", "slot12_ab", "zapis"] and all(r["builtin"] == 1 for r in rows)
     assert json.loads(rows[2]["def_json"]) == BUILTIN["p0_ab"]
 
 

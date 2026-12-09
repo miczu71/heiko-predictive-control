@@ -25,6 +25,7 @@ PUMP_PARAMS: dict[str, Param] = {
     "p0_stop": Param(ex.P0_STOP_SUFFIX, "number", ex._WRITE_RULES[ex.P0_STOP_SUFFIX]),
     "slot52": Param(ex.SLOT52_SUFFIX, "number", ex._WRITE_RULES[ex.SLOT52_SUFFIX]),
     "dhw": Param(ex.DHW_SUFFIX, "number", ex._WRITE_RULES[ex.DHW_SUFFIX]),
+    "slot12": Param(ex.SLOT12_SUFFIX, "number", ex._WRITE_RULES[ex.SLOT12_SUFFIX]),
 }
 
 _OVERRIDE_KEYS = ("g13_peak_preheat_shift", "g13_peak_peak_shift", "tail_margin_k", "tail_delay_min",
@@ -38,7 +39,7 @@ OVERRIDABLE["tail_cut_enabled"] = None                # bool (E1): zakres None =
 # Nazwy mierzalnych wielkości (implementacja w E3).
 MEASURES = frozenset({"floor_cost", "kwh_day", "min_room_at", "safety_trips", "zone_spread", "excitation",
                       "inertia_refit", "writes_confirmed", "kwh_hdd", "room_day", "tail_cuts",
-                      "dhw_cycle"})
+                      "dhw_cycle", "compressor_starts"})
 
 # Parametry miar: nazwa → {parametr: wymagany?}. Miary spoza słownika nie przyjmują parametrów.
 MEASURE_PARAMS: dict[str, dict[str, bool]] = {

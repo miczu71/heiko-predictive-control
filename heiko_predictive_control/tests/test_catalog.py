@@ -129,8 +129,8 @@ def test_slot_entities_resolve_with_area_prefix_and_alias_switch_is_ignored():
     assert "switch.heiko_heat_pump_backup_heater_hbh" not in found.values()
 
 
-def test_catalog_has_34_params_and_no_anti_legionella():
-    assert len(catalog.CATALOG) == 34
+def test_catalog_has_35_params_and_no_anti_legionella():
+    assert len(catalog.CATALOG) == 35
     assert not [p for p in catalog.CATALOG if "anti" in p.key or "legionella" in p.suffix]
 
 
@@ -147,3 +147,10 @@ def test_dhw_setpoint_full_range_16_60_class_a_45_55():
     assert (p.full_min, p.full_max) == (25, 60) and (p.a_min, p.a_max) == (45, 55)
     assert catalog.check_class_a("dhw_setpoint", 48, 44)[0] is False
     assert catalog.check_class_a("dhw_setpoint", 55, 57)[0] is False
+
+
+def test_slot12_is_class_b_number_5_60():
+    p = catalog.BY_KEY["low_freq_run_duration"]
+    assert (p.suffix, p.cls, p.domain, p.unit) == ("max_compressor_run_time_at_min_speed", catalog.CLASS_B, "number", "min")
+    assert (p.full_min, p.full_max) == (5, 60)
+    assert catalog.check_class_a("low_freq_run_duration", 5, 6)[0] is False             # Doradca nie zapisuje (klasa B)

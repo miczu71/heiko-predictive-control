@@ -389,7 +389,7 @@ def test_tail_cuts_day_not_yet_started_is_not_counted(conn):
 def test_arm_measures_registered_and_described():
     from heiko_predictive_control.testkit.engine import MEASURE_TEXT
 
-    for name in ("kwh_hdd", "room_day", "tail_cuts"):
+    for name in ("kwh_hdd", "room_day", "tail_cuts", "compressor_starts"):
         assert ms.CATALOG[name].scope == "arm"
         assert MEASURE_TEXT.get(name)
 
@@ -452,3 +452,25 @@ def test_dhw_cycle_day_without_energy_is_not_counted(conn):
     dhw_row(conn, datetime.combine(d, time(4, 0)), kwh_total=None, duration_min=20.0)
     out = ms.dhw_cycle(ctx(conn), [day(d)])
     assert out["n"] == 0 and out["value"] is None and out["per_day"] == []
+
+
+# --- miara compressor_starts (z daily_summary, temat compressor) ---
+
+def _comp(conn, d, **data):
+    conn.execute("INSERT OR REPLACE INTO daily_summary (day, topic, data) VALUES (?, 'compressor', ?)",
+                 (d.isoformat(), json.dumps(data)))
+    conn.commit()
+
+
+def test_compressor_starts_mean_per_day_and_mean_run_from_daily_summary(conn):
+    _comp(conn, FRI, starts=8, mean_run_min=70.0, short_cycles=1)
+    _comp(conn, FRI + timedelta(days=1), starts=6, mean_run_min=100.0, short_cycles=0)
+    out = ms.compressor_starts(ctx(conn), [day(FRI), day(FRI + timedelta(days=1)), day(FRI + timedelta(days=2))])
+    assert out["n"] == 2 and out["value"] == 7.0                       # doba bez streszczenia pominięta
+    assert out["mean_run_min"] == 85.0
+    assert out["per_day"][0] == {"day": "2026-10-09", "value": 8, "mean_run_min": 70.0}
+
+
+def test_compressor_starts_without_data_is_none(conn):
+    out = ms.compressor_starts(ctx(conn), [day(FRI)])
+    assert out == {"value": None, "mean_run_min": None, "n": 0, "per_day": []}

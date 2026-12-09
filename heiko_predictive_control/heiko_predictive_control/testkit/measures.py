@@ -5,6 +5,7 @@ kWh doby wstrzykiwane przez `Ctx.day_kwh`. Stałe i legacy-funkcje importowane z
 """
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
@@ -219,6 +220,23 @@ def tail_cuts(ctx: Ctx, days: list[ArmDay]) -> dict:
     return {"value": value, "n": len(per_day), "per_day": per_day}
 
 
+def compressor_starts(ctx: Ctx, days: list[ArmDay]) -> dict:
+    """Starty sprężarki na dobę i średni czas biegu: gotowe streszczenie dobowe (`daily_summary`, temat `compressor`,
+    liczone w `summaries.summarize_day`). Doby bez streszczenia pomijane."""
+    per_day = []
+    for d in days:
+        row = ctx.conn.execute("SELECT data FROM daily_summary WHERE day = ? AND topic = 'compressor'",
+                               (d.start.date().isoformat(),)).fetchone()
+        starts = json.loads(row["data"]).get("starts") if row else None
+        if starts is None:
+            continue
+        per_day.append({"day": d.start.date().isoformat(), "value": starts,
+                        "mean_run_min": json.loads(row["data"]).get("mean_run_min")})
+    runs = [p["mean_run_min"] for p in per_day if p["mean_run_min"] is not None]
+    return {"value": round(mean(p["value"] for p in per_day), 2) if per_day else None,
+            "mean_run_min": round(mean(runs), 1) if runs else None, "n": len(per_day), "per_day": per_day}
+
+
 # Pole cyklu CWU → liczba miejsc po przecinku; `kwh_total` jest wartością miary.
 _DHW_FIELDS = {"kwh_total": 3, "duration_min": 1, "ah_kwh": 3, "ah_min": 1, "cost_pln": 2}
 
@@ -295,6 +313,7 @@ CATALOG: dict[str, Measure] = {
     "kwh_hdd": Measure("arm", kwh_hdd),
     "room_day": Measure("arm", room_day),
     "tail_cuts": Measure("arm", tail_cuts),
+    "compressor_starts": Measure("arm", compressor_starts),
     "dhw_cycle": Measure("arm", dhw_cycle),
     "excitation": Measure("test", excitation),
     "inertia_refit": Measure("test", inertia_refit),
