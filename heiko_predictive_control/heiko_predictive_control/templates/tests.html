@@ -3,11 +3,13 @@
 {% block content %}
 <section class="stats advisor tests">
   <h2>Testy</h2>
+  <details class="sub"><summary>Jak działają testy</summary>
   <p class="sub">Start = zgoda na cały harmonogram poniżej. Potem add-on sam prowadzi test; w teście z zapisem do pompy co 5 min
     sprawdza postęp i zabezpieczenia. Możesz przerwać w każdej chwili. Taki test zapisuje tylko jedną nastawę w granicach
     zapisanych w kodzie: przesunięcie krzywej (nie więcej niż ±3 °C, po 1 °C naraz), parę P0, opóźnienie grzałki albo
     temperaturę CWU. Nakładka zmienia opcje add-onu w dobach wariantu; test z samą nakładką sam nic nie zapisuje do pompy,
     ale może włączyć tryb wyłączony w Opcjach (np. odcinanie ogona grzania), który wtedy do niej pisze.</p>
+  </details>
   <p class="sub" id="tests-meta" role="status">ładowanie…</p>
   <div id="tests-active"></div>
   <div class="section-head"><h2>Definicje testów</h2>
