@@ -225,13 +225,11 @@ def compressor_starts(ctx: Ctx, days: list[ArmDay]) -> dict:
     liczone w `summaries.summarize_day`). Doby bez streszczenia pomijane."""
     per_day = []
     for d in days:
-        row = ctx.conn.execute("SELECT data FROM daily_summary WHERE day = ? AND topic = 'compressor'",
-                               (d.start.date().isoformat(),)).fetchone()
-        starts = json.loads(row["data"]).get("starts") if row else None
-        if starts is None:
-            continue
-        per_day.append({"day": d.start.date().isoformat(), "value": starts,
-                        "mean_run_min": json.loads(row["data"]).get("mean_run_min")})
+        day = d.start.date().isoformat()
+        row = ctx.conn.execute("SELECT data FROM daily_summary WHERE day = ? AND topic = 'compressor'", (day,)).fetchone()
+        data = json.loads(row["data"]) if row else {}
+        if data.get("starts") is not None:
+            per_day.append({"day": day, "value": data["starts"], "mean_run_min": data.get("mean_run_min")})
     runs = [p["mean_run_min"] for p in per_day if p["mean_run_min"] is not None]
     return {"value": round(mean(p["value"] for p in per_day), 2) if per_day else None,
             "mean_run_min": round(mean(runs), 1) if runs else None, "n": len(per_day), "per_day": per_day}
