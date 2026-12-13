@@ -65,3 +65,4 @@ Add-on: poprzednia wersja 0.28.9 (tag). Test: przerwanie w UI → `_abort` przyw
 - Code-review poprawione: `floor_cost` czeka na nocny dziennik (00:45), `coexist: g13_peak`, uczciwy opis wstrzymania ogona, średnia biegu ważona startami, blokada startu przy bazie 60.
 - Znane, nieruszone (wspólne ze slotem 52/CWU): `tick` czeka bez limitu, gdy encja chwilowo bez odczytu; restart add-onu przy pustej liście stanów HA może zostawić 60 min po nieudanym przywróceniu (powiadomienie jest). `write_setting` nie ogranicza skoku slotu 12 poza testem (Doradca nie ma go w `WRITABLE_KEYS`).
 - Czeka na usera: restart HA (integracja 1.16.0 → encja slot 12), test zapisu 6→5 z HA, werdykt testu 13 (14.12), ręczny start `slot12_ab`.
+- 2026-12-12: restart HA zrobiony, encja slot 12 istnieje i = 5; test zapisu 5→6→5 potwierdzony 09.12 (notatka pamięci). `slot12_ab` zdefiniowany, niewystartowany; test 13 `w_toku`. Zostało: werdykt testu 13 (14.12) i ręczny start.
