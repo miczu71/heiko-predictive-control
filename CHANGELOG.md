@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.31.0 — Nowa góra Pulpitu, alarm „stoi i stygnie”, sezon i raport tygodniowy
+
+- **Pulpit:** karta „Teraz” z ceną i kosztem pompy, oś doby z cenami taryfy, pracą urządzeń i planem (G13, test, odcięcia ogona), rozwijane wykresy temperatur, PV i kosztu; tryby, „Doba” i „Sezon” jako zwijane wiersze.
+- **Alarm „pompa stoi, dom stygnie”:** powiadomienie, gdy pompa jest w Standby ≥ 3 h, najzimniejszy pokój ≥ 1°C poniżej celu i na dworze < 5°C.
+- **Wiersz „Sezon”** (15.10–15.04): kWh i zł, szacunek do końca sezonu i porównanie z rokiem wcześniej.
+- **Raport tygodniowy** w poniedziałek od 8:00 (w sezonie).
+- Nowe opcje `pv_energy_entity` i `pv_forecast_entity` (wykres PV). Zero nowych zapisów do pompy.
+
 ## 0.30.1 — Opis wyniku na telefonie
 
 - Tekst opisu wyniku testu zawija się na wąskim ekranie zamiast wychodzić poza prawą krawędź.
