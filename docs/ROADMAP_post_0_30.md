@@ -165,3 +165,13 @@ startuję go od nowa. To wydanie to **0.31.0** (H4a–c + nowy Pulpit), a H2 prz
   dokładnie; `wt/h2` daje ten sam werdykt przy nieco mniejszym zysku, a `floor_cost` przestaje przeczyć `kwh_hdd`
   (zgodnie z H1a). Zapisany wynik nie jest przeliczany.
 - **Punkt 7: `PLAN_H2_7.md`, zgoda usera 14.12** — kod w realizacji na `wt/h2`.
+- **Punkt 7 ZROBIONY 14.12** na `wt/h2`: `7670240` (wznawianie testu), `3631e36` (przestarzała asercja po `9d16b0e`).
+  Verifier APPROVE po jednym REJECT (krok niepoliczony przez crash przy długiej przerwie). Pełny zestaw: 1634 zielone
+  i ta jedna asercja, po poprawce plik zielony. **Cały kod H2 jest gotowy.**
+- Dołożone ponad `PLAN_H2_7`: limit 30 min także w `tick` (liczony od pierwszego restartu), niepoliczony zapis
+  zaliczany w każdym przerwaniu, nowy tekst warunków przerwania, ostrzeżenie o przerwie także w starszych testach.
+- Znane po H2/7 (do przeglądu przed wydaniem): niepotwierdzony zapis starszy niż 10 min przy braku odczytu przerywa
+  od razu, bez 30 min czekania; zapis G13/urlopu przed potwierdzeniem przywrócenia daje „Nie przywracam…”; crash
+  między wywołaniem HA a zapisem wiersza w `pump_writes` nie zostawia śladu.
+- Dalej wyłącznie na datę: H1c 17.12; po werdykcie `slot12_ab` (od 29.12) wydanie 0.32.0 wg `PLAN_H2.md`.
+  CHANGELOG ma wymienić też wznawianie testu po restarcie.
