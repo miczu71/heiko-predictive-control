@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from flask import Flask, jsonify, render_template, request
 
 from . import (__version__, advisor, analysis, attic, attic_runs, catalog, comfort, costs, day_summary, dhw_cycles, dhw_model, experiments, floor_learn,
-               ha_client, heating_runs, layout, live, rooms, stats, tariff_feed, telemetry)
+               ha_client, heating_runs, layout, live, rooms, season, stats, tariff_feed, telemetry)
 from . import floor_model, g13_view, kpi, tail_cut, tail_cut_view, vacation_exec, vacation_view
 from . import db as dbm
 from .workday import default_is_workday
@@ -33,6 +33,7 @@ def _local_now(settings: dict) -> datetime:
     return datetime.now(ZoneInfo(settings.get("timezone") or "Europe/Warsaw")).replace(tzinfo=None)
 
 COSTS_MAX_DAYS = 400                   # maks. zakres /api/costs
+SEASON_TTL_S = 3600                    # tyle /api/season trzyma wynik w pamięci
 TRACE_CYCLES = 30                      # tyle najnowszych cykli CWU dostaje przebieg w /api/dhw_cycles (tyle rysuje UI)
 
 
@@ -544,6 +545,37 @@ def create_app(db_path: str,
                                                                         cache=day_summary.CACHE))
         finally:
             conn.close()
+        return jsonify(data)
+
+    season_cache: dict = {}                # data lokalna -> (czas, wynik); Pulpit nie otwiera WebSocketu przy każdym wejściu
+
+    @app.get("/api/season")
+    def api_season():
+        """Kafel „Sezon” (H4b): kWh / zł od 15.10, szacunek do 15.04 i porównanie z rokiem wcześniej. Tylko odczyt."""
+        settings = get_settings()
+        now = datetime.now(ZoneInfo(settings.get("timezone") or "Europe/Warsaw"))
+        key = now.date().isoformat()
+        hit = season_cache.get(key)
+        if hit and time.monotonic() - hit[0] < SEASON_TTL_S:
+            return jsonify(hit[1])
+        lts_failed = []
+
+        def statistics(*args, **kwargs):
+            result = ha_client.get_statistics(*args, **kwargs)
+            if result is None:
+                lts_failed.append(True)
+            return result
+
+        conn = db_conn()
+        try:
+            data = season.build(conn, settings, now, get_statistics=statistics,
+                                today_fn=lambda: day_summary.build_today(conn, settings, get_states() or [], now,
+                                                                         cache=day_summary.CACHE))
+        finally:
+            conn.close()
+        if not lts_failed:
+            season_cache.clear()
+            season_cache[key] = (time.monotonic(), data)
         return jsonify(data)
 
     @app.get("/api/changes")

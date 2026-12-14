@@ -90,6 +90,14 @@
   </details>
 </section>
 
+<section class="day-tile" id="season-tile" aria-labelledby="season-title" hidden>
+  <details class="day-fold">
+    <summary><h2 id="season-title">Sezon grzewczy</h2></summary>
+    <div id="season-body" class="day-body" aria-live="polite">ładowanie…</div>
+    <p class="sub"><a href="{{ base }}/koszty">Koszty w czasie →</a></p>
+  </details>
+</section>
+
 <section class="house-layout" data-heiko-profile="{{ settings.heiko_active_profile or 'ekonomia' }}">
   <div class="house-wrap">
     {% include "_house_iso.html" %}
@@ -111,6 +119,7 @@
 {% block scripts %}
 <script src="{{ base }}/static/dashboard.js?v={{ version }}"></script>
 <script src="{{ base }}/static/day.js?v={{ version }}"></script>
+<script src="{{ base }}/static/season.js?v={{ version }}"></script>
 <script src="{{ base }}/static/g13.js?v={{ version }}"></script>
 <script src="{{ base }}/static/tail_cut.js?v={{ version }}"></script>
 <script src="{{ base }}/static/vacation.js?v={{ version }}"></script>

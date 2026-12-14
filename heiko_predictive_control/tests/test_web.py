@@ -896,6 +896,51 @@ def test_api_costs_400_days_allowed(tmp_path):
     assert data["days"] == 400 and data["group"] == "month" and data["buckets"][-1]["in_progress"] is False
 
 
+# ── /api/season (H4b) ──
+
+def _season_client(tmp_path, monkeypatch, results):
+    """Zegar ustawiony na środek sezonu; `results` to kolejne odpowiedzi LTS (None = niedostępne)."""
+    from zoneinfo import ZoneInfo
+    calls = []
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 11, 5, 12, 0, tzinfo=tz or ZoneInfo("Europe/Warsaw"))
+
+    def stats(ids, start_iso, end_iso, period="hour"):
+        calls.append(ids)
+        return results[min(len(calls), len(results)) - 1]
+
+    monkeypatch.setattr(web, "datetime", Clock)
+    monkeypatch.setattr("heiko_predictive_control.ha_client.get_statistics", stats)
+    settings = {"timezone": "Europe/Warsaw", "pump_energy_entity": "sensor.pump", "outdoor_temp_entity": "sensor.outdoor"}
+    return _app_with_db(tmp_path, settings).test_client(), calls
+
+
+def test_api_season_is_cached(tmp_path, monkeypatch):
+    client, calls = _season_client(tmp_path, monkeypatch, [{}])
+    resp = client.get("/api/season")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["active"] is True and data["from"] == "2026-10-15" and data["to"] == "2027-04-15"
+    assert {"today", "totals", "oldest", "forecast", "forecast_reason", "compare"} <= set(data)
+    assert client.get("/api/season").get_json() == data and len(calls) == 1
+
+
+def test_api_season_does_not_cache_failed_lts(tmp_path, monkeypatch):
+    client, calls = _season_client(tmp_path, monkeypatch, [None, {}])
+    for _ in range(3):
+        assert client.get("/api/season").status_code == 200
+    assert len(calls) == 2
+
+
+def test_dashboard_has_hidden_season_tile(client):
+    html = client.get("/").get_data(as_text=True)
+    assert re.search(r'<section class="day-tile" id="season-tile"[^>]* hidden>', html)
+    assert 'id="season-body"' in html and "static/season.js?v=" in html
+
+
 def test_api_g13_and_dashboard_tile(client):
     data = client.get("/api/g13").get_json()
     assert data["status"] == "off" and data["enabled"] is False
