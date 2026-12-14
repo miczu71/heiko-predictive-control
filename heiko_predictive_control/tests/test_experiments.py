@@ -12,7 +12,8 @@ from heiko_predictive_control import floor_learn as fl
 
 SHIFT = "number.heiko_heat_pump_heating_curve_parallel_shift"
 SETTINGS = {"heiko_enabled": True, "heiko_curve_switch_entity": "switch.curve", "heiko_curve_shift_entity": SHIFT,
-            "heiko_room_min_c": 18.5, "advisor_notify_service": "notify.x"}
+            "heiko_room_min_c": 18.5, "advisor_notify_service": "notify.x",
+            "pump_energy_entity": "sensor.energy"}
 T0 = datetime(2026, 10, 7, 10, 0)          # środa
 
 
@@ -856,3 +857,214 @@ def test_slot12_unconfirmed_write_notifies_in_polish_about_slot_12(conn):
     assert out is None
     assert conn.execute("SELECT confirmed_at FROM pump_writes").fetchone()[0] == ex.NO_CONFIRMATION
     assert len(pump.notes) == 1 and "slot 12" in pump.notes[0] and "60 min" in pump.notes[0]
+
+
+# ── H2/1: brak odczytu sterowanej encji > 30 min od pierwszego braku przerywa test z przywróceniem ────────────
+def _at(h: int, m: int = 0) -> datetime:
+    return datetime(2026, 10, 7, h, m)
+
+
+def _inertia_on_minus_one(conn, pump):
+    """Test „Bezwładność” po potwierdzonym kroku −1 (6:05)."""
+    _start(conn, pump, kind="bezwladnosc", now=_at(5))
+    _tick(conn, pump, _at(6))
+    assert "next" in _tick(conn, pump, _at(6, 5))
+
+
+def _lose_reading(pump, lost: bool = True):
+    pump.get_numeric = (lambda e: None) if lost else (lambda e: pump.shift if e == SHIFT else None)
+
+
+def test_missing_reading_over_30_min_aborts_restores_and_notifies(conn):
+    pump = Pump(curve="on")
+    _inertia_on_minus_one(conn, pump)
+    _lose_reading(pump)
+    assert _tick(conn, pump, _at(6, 10))["waiting"] == "odczyt przesunięcia"
+    assert _tick(conn, pump, _at(6, 40))["waiting"] == "odczyt przesunięcia"          # równo 30 min to jeszcze nie „ponad”
+    out = _tick(conn, pump, _at(6, 45))
+    assert out["status"] == ex.ABORTED and "brak odczytu przesunięcia" in out["reason"]
+    assert pump.shift == 0.0 and "Przywracam" in pump.notes[-1]
+
+
+def test_successful_reading_resets_the_missing_marker(conn):
+    pump = Pump(curve="on")
+    _inertia_on_minus_one(conn, pump)
+    _lose_reading(pump)
+    _tick(conn, pump, _at(6, 10))
+    _lose_reading(pump, False)
+    assert "next" in _tick(conn, pump, _at(6, 20))
+    _lose_reading(pump)
+    _tick(conn, pump, _at(6, 30))
+    assert _tick(conn, pump, _at(6, 55))["status"] == ex.RUNNING                      # liczone od 6:30, nie od 6:10
+    assert _tick(conn, pump, _at(7, 5))["status"] == ex.ABORTED
+
+
+def test_missing_marker_does_not_leak_into_next_test(conn):
+    pump = Pump(curve="on")
+    _inertia_on_minus_one(conn, pump)
+    _lose_reading(pump)
+    _tick(conn, pump, _at(6, 10))
+    ex.abort(conn, SETTINGS, _at(6, 11), writer=pump.writer, notify=pump.notify)
+    assert dbm.get_setting(conn, ex.READ_LOST_KEY) is None
+
+
+def test_missing_reading_does_not_abort_test_waiting_only_for_nightly_log(conn):
+    from heiko_predictive_control.testkit import defs
+    defn = {"key": "nocny_test", "title": "Nocny", "design": "single", "days": {"filter": "all", "count": 1},
+            "arms": {"A": {"writes": [{"param": "curve_shift", "value": "base~1", "from": "+0m", "to": "+10m"}]}},
+            "measures": [{"name": "floor_cost", "window": "00:00→00:00"}],
+            "verdict": {"primary": "floor_cost", "better": "lower"}}
+    assert defs.create(conn, defn, T0)[0]
+    pump = Pump()
+    assert _start(conn, pump, kind="nocny_test")["ok"]
+    for m in (0, 5, 10, 15):
+        _tick(conn, pump, T0 + timedelta(minutes=m))
+    pump.get_numeric = lambda e: None
+    for m in (20, 60, 120):
+        assert _tick(conn, pump, T0 + timedelta(minutes=m))["waiting"] == "zapis cykli CWU"
+    assert _test(conn)["status"] == ex.RUNNING
+
+
+# ── H2/2: nieudane przywrócenie ponawiane w kolejnych tickach (limit 60 min) ──────────────────────────────────
+def _abort_with_rejected_restore(conn, pump):
+    """Test przerwany o 6:10, HA odrzuca zapis powrotu — pompa zostaje na −1."""
+    _inertia_on_minus_one(conn, pump)
+    pump.accept = False
+    assert ex.abort(conn, SETTINGS, _at(6, 10), writer=pump.writer, notify=pump.notify)["status"] == ex.ABORTED
+    assert pump.shift == -1.0 and "NIE udało się" in pump.notes[-1]
+    pump.accept = True
+    pump.calls.clear()
+
+
+def _blocked(conn, pump, now) -> str | None:
+    cards = ex.overview(conn, SETTINGS, now, pump.get_state, pump.get_numeric, workday)["kinds"]
+    return next(k for k in cards if k["key"] == "bezwladnosc")["blocked"]
+
+
+def test_rejected_restore_is_retried_until_confirmed(conn):
+    pump = Pump(curve="on")
+    _abort_with_rejected_restore(conn, pump)
+    assert "przywrócenie" in _blocked(conn, pump, _at(6, 11))
+    assert "przywrócenie" in _start(conn, pump, kind="bezwladnosc", now=_at(6, 11))["error"]
+    _tick(conn, pump, _at(6, 15))
+    assert pump.calls == [("number", "set_value", {"entity_id": SHIFT, "value": 0.0})]
+    _tick(conn, pump, _at(6, 16))                                      # optymistyczny stan to jeszcze nie potwierdzenie
+    assert "przywrócenie" in _blocked(conn, pump, _at(6, 16))
+    _tick(conn, pump, _at(6, 20))
+    assert len(pump.calls) == 1 and _blocked(conn, pump, _at(6, 20)) is None
+
+
+def test_restore_retried_after_restart_with_empty_ha_state_list(conn, monkeypatch):
+    pump = P0Pump()
+    m2 = _run_to_second_block(conn, pump)
+    _p0_tick(conn, pump, m2)
+    _p0_tick(conn, pump, m2 + timedelta(minutes=5))                    # potwierdzone 5/5, brak niepotwierdzonych
+    states = ex.ha_client.get_all_states()
+    monkeypatch.setattr(ex.ha_client, "get_all_states", lambda: [])
+    ex.recover_on_start(conn, P0_SETTINGS, m2 + timedelta(minutes=10), writer=pump.writer, notify=pump.notify)
+    pump.log.clear()
+    _p0_tick(conn, pump, m2 + timedelta(minutes=15))                   # encji nadal brak — czekamy
+    assert pump.log == []
+    monkeypatch.setattr(ex.ha_client, "get_all_states", lambda: states)
+    _p0_tick(conn, pump, m2 + timedelta(minutes=20))
+    assert pump.log == [(RUN, 1.0), (STOP, 6.0)]
+    _p0_tick(conn, pump, m2 + timedelta(minutes=25))
+    _p0_tick(conn, pump, m2 + timedelta(minutes=30))
+    assert len(pump.log) == 2 and dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+
+
+def test_partially_accepted_p0_restore_retries_only_the_missing_entity(conn):
+    pump = P0Pump()
+    m2 = _run_to_second_block(conn, pump)
+    _p0_tick(conn, pump, m2)
+    _p0_tick(conn, pump, m2 + timedelta(minutes=5))
+    real = pump.writer
+
+    def stop_rejected(domain, service, data):
+        if data["entity_id"] == STOP:
+            return False
+        return real(domain, service, data)
+    ex.abort(conn, P0_SETTINGS, m2 + timedelta(minutes=6), writer=stop_rejected, notify=pump.notify)
+    pump.log.clear()
+    _p0_tick(conn, pump, m2 + timedelta(minutes=10))
+    assert pump.log == [(STOP, 6.0)]
+
+
+def test_pending_restore_cleared_without_write_when_value_is_already_baseline(conn):
+    pump = Pump(curve="on")
+    _abort_with_rejected_restore(conn, pump)
+    pump.shift = 0.0
+    _tick(conn, pump, _at(6, 15))
+    assert pump.calls == [] and _blocked(conn, pump, _at(6, 15)) is None
+
+
+def test_pending_restore_never_overwrites_manual_change(conn):
+    pump = Pump(curve="on")
+    _abort_with_rejected_restore(conn, pump)
+    pump.shift = 2.0
+    _tick(conn, pump, _at(6, 15))
+    assert pump.calls == [] and pump.shift == 2.0 and "nie nadpisuję" in pump.notes[-1]
+    notes = len(pump.notes)
+    pump.shift = -1.0
+    _tick(conn, pump, _at(6, 20))
+    assert pump.calls == [] and len(pump.notes) == notes and _blocked(conn, pump, _at(6, 20)) is None
+
+
+def test_pending_restore_gives_up_after_60_min(conn):
+    pump = Pump(curve="on")
+    _abort_with_rejected_restore(conn, pump)
+    _lose_reading(pump)
+    notes = len(pump.notes)
+    _tick(conn, pump, _at(7, 10))                                      # równo 60 min — jeszcze czekamy
+    assert len(pump.notes) == notes and dbm.get_setting(conn, ex.PENDING_RESTORE_KEY)
+    _tick(conn, pump, _at(7, 15))
+    assert len(pump.notes) == notes + 1 and "sprawdź pompę" in pump.notes[-1]
+    _lose_reading(pump, False)
+    _tick(conn, pump, _at(7, 20))
+    assert pump.calls == [] and len(pump.notes) == notes + 1
+    assert dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+
+
+@pytest.mark.parametrize("written,notified", [(-1.0, True), (0.0, False)])
+def test_pending_restore_dropped_after_foreign_write_to_the_entity(conn, written, notified):
+    pump = Pump(curve="on")
+    _abort_with_rejected_restore(conn, pump)
+    # G13/urlop (`_write` bez testu): także wartość równa tej, której oczekiwał test (−1), nie jest już „nasza”
+    ex._write(conn, SETTINGS, None, pump.shift, written, _at(6, 12), pump.writer, max_step=ex.G13_MAX_STEP)
+    pump.calls.clear()
+    notes = len(pump.notes)
+    for m in (15, 30):
+        _tick(conn, pump, _at(6, m))
+    assert pump.calls == [] and pump.shift == written
+    assert dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+    assert len(pump.notes) == notes + notified
+    if notified:
+        assert "nie nadpisuję" in pump.notes[-1]
+
+
+def test_pending_restore_survives_writes_to_other_entities(conn):
+    pump = Pump(curve="on")
+    _abort_with_rejected_restore(conn, pump)
+    ex._write_mode(conn, 4, "dhw", _at(6, 12), lambda *a: True)        # ogon pisze tryb, nie przesunięcie
+    ex.write_setting(conn, SLOT52, 30, 35, _at(6, 12), lambda *a: True)
+    _tick(conn, pump, _at(6, 15))
+    assert pump.calls == [("number", "set_value", {"entity_id": SHIFT, "value": 0.0})]
+
+
+@pytest.mark.parametrize("target", ["curve", "p0", "dhw"])
+def test_abort_conditions_mention_missing_reading(target):
+    conditions = ex.P0_ABORT_CONDITIONS if target == "p0" else ex._abort_conditions(target)
+    assert "brak odczytu nastawy dłużej niż 30 min — powrót i powiadomienie" in conditions
+
+
+# ── H2/5a': miary energii bez licznika energii pompy ──────────────────────────────────────────────────────────
+@pytest.mark.parametrize("measure", ["kwh_day", "kwh_hdd"])
+def test_start_blocked_for_energy_measure_without_pump_energy_entity(conn, measure):
+    from heiko_predictive_control.testkit import defs
+    defn = {"key": "energia_test", "title": "Energia", "design": "single", "days": {"filter": "all", "count": 1},
+            "arms": {"A": {"writes": [{"param": "curve_shift", "value": "base~1", "from": "+0m", "to": "+10m"}]}},
+            "measures": [measure], "verdict": {"primary": measure, "better": "lower"}}
+    assert defs.create(conn, defn, T0)[0]
+    res = _start(conn, Pump(), kind="energia_test", settings={**SETTINGS, "pump_energy_entity": ""})
+    assert res["ok"] is False and "licznik" in res["error"] and "pump_energy_entity" in res["error"]
+    assert _start(conn, Pump(), kind="energia_test")["ok"]

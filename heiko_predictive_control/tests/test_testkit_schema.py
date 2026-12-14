@@ -395,3 +395,27 @@ def test_override_number_option_rejects_bool():
 def test_tail_cut_enabled_is_overridable_bool_without_range():
     assert "tail_cut_enabled" in OVERRIDABLE and OVERRIDABLE["tail_cut_enabled"] is None
     assert {"kwh_hdd", "room_day", "tail_cuts"} <= MEASURES
+
+
+# H2/5a: odcinanie ogona jest wstrzymane podczas testu z zapisami, więc nakładka włączająca je nie zadziała
+def _tail_with_writes(tail: bool, arm_with_writes: str = "A") -> dict:
+    d = copy_def(coexist=[])
+    d["arms"]["B"]["overrides"]["tail_cut_enabled"] = tail
+    d["arms"][arm_with_writes]["writes"] = [{"param": "slot12", "value": "base"}]
+    return d
+
+
+@pytest.mark.parametrize("arm_with_writes", ["A", "B"])
+def test_tail_cut_override_on_with_writes_is_an_error(arm_with_writes):
+    has_error(_tail_with_writes(True, arm_with_writes), "arms.B.overrides.tail_cut_enabled", "writes")
+
+
+def test_tail_cut_override_off_with_writes_is_allowed():
+    assert validate(_tail_with_writes(False)) == []
+
+
+def test_tail_cut_override_on_with_empty_writes_is_allowed():
+    d = copy_def()
+    d["arms"]["A"]["overrides"]["tail_cut_enabled"] = True
+    d["arms"]["A"]["writes"] = []
+    assert validate(d) == []

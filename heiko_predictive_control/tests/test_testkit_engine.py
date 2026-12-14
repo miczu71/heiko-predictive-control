@@ -20,7 +20,8 @@ RUN = "number.lazienka_heiko_heat_pump_circulation_pump_p0_run_time"
 STOP = "number.lazienka_heiko_heat_pump_circulation_pump_p0_stop_time"
 SETTINGS = {"heiko_enabled": True, "heiko_curve_switch_entity": "switch.curve", "heiko_curve_shift_entity": SHIFT,
             "heiko_room_min_c": 18.5, "advisor_notify_service": "notify.x",
-            "day_zone_temp_entities": "sensor.salon,sensor.sypialnia", "timezone": "Europe/Warsaw"}
+            "day_zone_temp_entities": "sensor.salon,sensor.sypialnia", "timezone": "Europe/Warsaw",
+            "pump_energy_entity": "sensor.energy"}
 T0 = datetime(2026, 10, 7, 10, 0)          # środa
 TZ = ZoneInfo("Europe/Warsaw")
 

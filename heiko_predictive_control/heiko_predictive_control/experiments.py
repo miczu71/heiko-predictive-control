@@ -41,6 +41,10 @@ SLOT52_SUFFIX = "backup_source_start_delay"   # H4: opóźnienie grzałki AH (sl
 SLOT12_B = 60                              # wariant B testu slot12_ab (górna granica zakresu pompy 5–60 min)
 SLOT12_SUFFIX = "max_compressor_run_time_at_min_speed"   # slot 12: max czas pracy sprężarki na min. obrotach (min), tylko test slot12_ab
 CONFIRM_MIN = 10
+READ_LOST_MIN = 30                          # brak odczytu sterowanej encji dłużej — przerwanie testu z przywróceniem
+READ_LOST_KEY = "test_read_lost"            # `settings`: {test_id, since} — pierwszy brak odczytu (przeżywa restart)
+RESTORE_RETRY_MIN = 60                      # limit ponawiania nieudanego przywrócenia
+PENDING_RESTORE_KEY = "test_pending_restore"    # `settings`: {test_id, since, after_id} — przywrócenie ponawiane w `tick`
 # Integracja heiko_heatpump po `set_value` od razu pokazuje nową wartość (optymistycznie), a odczyt z ramki pompy
 # (`Curve_Parallel`, odpytanie co 60 s) zastępuje ją dopiero później — wcześniejsza zgodność nic nie potwierdza.
 FRAME_DELAY_MIN = 2
@@ -56,6 +60,7 @@ ABORT_CONDITIONS = (
     "przycisk „Przerwij” — powrót do wartości wyjściowej",
     "najzimniejszy pokój poniżej minimum komfortu dłużej niż 30 min — powrót i powiadomienie",
     f"pompa nie potwierdzi zapisu w {CONFIRM_MIN} min — powrót i powiadomienie",
+    f"brak odczytu nastawy dłużej niż {READ_LOST_MIN} min — powrót i powiadomienie",
     "ręczna zmiana przesunięcia (panel, HA) — test przerwany, add-on niczego nie nadpisuje",
     "restart add-onu w trakcie testu — powrót do wartości wyjściowej",
     "add-on nie melduje się > 45 min — automatyzacja w HA ustawia przesunięcie 0",
@@ -65,6 +70,7 @@ P0_ABORT_CONDITIONS = (
     "przycisk „Przerwij” — powrót do wartości wyjściowej",
     "najzimniejszy pokój poniżej minimum komfortu dłużej niż 30 min — powrót i powiadomienie",
     f"pompa nie potwierdzi zapisu w {CONFIRM_MIN} min — powrót i powiadomienie",
+    f"brak odczytu nastawy dłużej niż {READ_LOST_MIN} min — powrót i powiadomienie",
     "ręczna zmiana czasu pracy lub postoju P0 (panel, HA) — test przerwany, add-on niczego nie nadpisuje",
     "restart add-onu w trakcie testu — powrót do wartości wyjściowej",
 )
@@ -78,6 +84,8 @@ OVERLAY_ABORT_CONDITIONS = (                       # test bez `writes`: kończy 
 
 SINGLE_TARGETS = {"slot52": "backup_start_delay", "dhw": "dhw_setpoint",
                   "slot12": "low_freq_run_duration"}                          # cel testu → klucz katalogu encji
+TARGET_SUFFIXES = {"curve": (ALLOWED_ENTITY_SUFFIX,), "p0": (P0_RUN_SUFFIX, P0_STOP_SUFFIX), "slot52": (SLOT52_SUFFIX,),
+                   "dhw": (DHW_SUFFIX,), "slot12": (SLOT12_SUFFIX,)}          # cel → sufiksy encji, do których pisze
 TARGET_PARAM = {"curve": "curve_shift", "slot52": "slot52", "dhw": "dhw", "slot12": "slot12"}   # cel → nazwa nastawy w `PUMP_PARAMS`
 TARGET_WHAT = {"curve": "przesunięcia", "p0": "nastawy P0", "slot52": "opóźnienia AH (slot 52)", "dhw": "nastawy CWU",
                "slot12": "maks. czasu sprężarki na min. obrotach (slot 12)"}
@@ -145,7 +153,7 @@ def _after_missing(conn, defn: dict) -> str | None:
 
 def _plan_def(defn: dict, settings: dict, now: datetime, shift: float | None, curve_on: bool | None, running,
               is_workday, p0: tuple | None = None, after_missing: str | None = None, feed=None,
-              single: float | None = None, g13_state: dict | None = None):
+              single: float | None = None, g13_state: dict | None = None, restore_pending: bool = False):
     """Harmonogram (format `tests.schedule`), doby wariantów i ewentualna blokada Startu — to samo dla podglądu w UI
     i dla samego Startu. `g13_state` = stan trybu Szczyt G13 (tylko dla testu krzywej: trzymane przesunięcie)."""
     from .testkit import engine, schema
@@ -165,6 +173,8 @@ def _plan_def(defn: dict, settings: dict, now: datetime, shift: float | None, cu
         reason = "wyłącz tryb urlopowy (Opcje), żeby uruchomić test"
     elif running is not None:
         reason = "inny test jest w toku"
+    elif restore_pending:
+        reason = "trwa przywrócenie wartości wyjściowej po poprzednim teście — poczekaj na jego zakończenie"
     elif target == "p0" and p0 is None:
         reason = "nie mogę odczytać czasu pracy i postoju pompy obiegowej P0"
     elif target == "curve" and shift is None:
@@ -181,6 +191,8 @@ def _plan_def(defn: dict, settings: dict, now: datetime, shift: float | None, cu
         reason = f"najpierw zakończ test „{after_missing}”"
     elif target == "p0" and p0 not in P0_PAIRS:
         reason = f"P0 ma teraz {_fmt(p0)} — test porównuje tylko {' i '.join(_fmt(p) for p in P0_PAIRS)}"
+    elif not settings.get("pump_energy_entity") and engine._measure_names(defn) & {"kwh_day", "kwh_hdd"}:
+        reason = "test mierzy zużycie energii — ustaw licznik energii pompy (Opcje → pump_energy_entity)"
     else:
         reason = None
     if target == "p0":
@@ -424,7 +436,8 @@ def overview(conn, settings: dict, now: datetime, get_state, get_numeric, is_wor
         target = engine.writes_target(defn)[0]
         single = _read_single(target, settings, get_numeric) if target in SINGLE_TARGETS else None
         schedule, arms, blocked = _plan_def(defn, settings, now, shift, curve_on, running, is_workday, p0,
-                                         _after_missing(conn, defn), feed, single, g13_state)
+                                         _after_missing(conn, defn), feed, single, g13_state,
+                                         bool(dbm.get_setting(conn, PENDING_RESTORE_KEY)))
         key = defn.get("key")
         kind = KINDS.get(key)
         conditions = (OVERLAY_ABORT_CONDITIONS if not engine.has_writes(defn)   # `target` None to też błędne `writes`
@@ -456,7 +469,7 @@ def start(conn, settings: dict, kind_key: str, now: datetime, get_state, get_num
     with _lock:
         schedule, arms, reason = _plan_def(defn, settings, now, shift, curve_on, running_test(conn), is_workday, p0,
                                            _after_missing(conn, defn), tariff_feed.for_settings(conn, settings), single,
-                                           read_g13_state(conn))
+                                           read_g13_state(conn), bool(dbm.get_setting(conn, PENDING_RESTORE_KEY)))
         if reason:
             return {"ok": False, "error": reason}
         baseline = p0 if p0 else (single if target in SINGLE_TARGETS else (shift if target == "curve" else 0.0))
@@ -585,6 +598,12 @@ def _finish(conn, test, status: str, now: datetime, reason: str | None = None, r
     conn.execute("UPDATE tests SET status = ?, ended = ?, abort_reason = ?, result = ? WHERE id = ?",
                  (status, _iso(now), reason, json.dumps(result) if result else None, test["id"]))
     conn.commit()
+    _clear_setting(conn, READ_LOST_KEY)
+
+
+def _clear_setting(conn, key: str) -> None:
+    if dbm.get_setting(conn, key) is not None:
+        dbm.set_setting(conn, key, None)
 
 
 def _baseline(test):
@@ -602,11 +621,15 @@ def _abort(conn, settings: dict, test, reason: str, now: datetime, writer, notif
         except ValueError as exc:                          # np. brak encji P0 przy starcie HA — test i tak musi się zakończyć
             logger.error("Przywrócenie wartości wyjściowej niemożliwe: %s", exc)
             restored = False
+    if restored is False:                                  # przed `_finish`: restart w tym miejscu nie gubi przywrócenia
+        after_id = conn.execute("SELECT COALESCE(MAX(id), 0) FROM pump_writes").fetchone()[0]
+        dbm.set_setting(conn, PENDING_RESTORE_KEY, {"test_id": test["id"], "since": _iso(now), "after_id": after_id})
     _finish(conn, test, ABORTED, now, reason)
     msg = f"Test przerwany: {reason}."
     if restored is not None:
         msg += (f" Przywracam {what} {_fmt(baseline)}." if restored
-                else f" NIE udało się przywrócić ({what} {_fmt(baseline)}) — sprawdź pompę.")
+                else f" NIE udało się przywrócić ({what} {_fmt(baseline)}) — ponawiam przez {RESTORE_RETRY_MIN} min, "
+                     "sprawdź pompę.")
     _notify(settings, msg, notify, _title(test))
     logger.warning("Test #%d przerwany: %s", test["id"], reason)
     return {"ok": True, "status": ABORTED, "reason": reason}
@@ -697,6 +720,61 @@ def _current(target: str | None, settings: dict, get_numeric):
     return get_numeric(curve_shift_entity(settings))
 
 
+def _retry_restore(conn, settings: dict, now: datetime, get_numeric, writer, notify) -> None:
+    """Ponawia nieudane przywrócenie z `_abort` (ten sam zapis), aż odczyt pokaże wartość wyjściową, ktoś zmieni
+    nastawę (ręcznie albo innym zapisem add-onu: G13, urlop, Doradca) albo minie `RESTORE_RETRY_MIN`."""
+    pending = dbm.get_setting(conn, PENDING_RESTORE_KEY)
+    if not pending:
+        return
+    test = conn.execute("SELECT * FROM tests WHERE id = ?", (pending["test_id"],)).fetchone()
+    if test is None:
+        _clear_setting(conn, PENDING_RESTORE_KEY)
+        return
+    target, expected, baseline = _target(test), _expected(test), _baseline(test)
+    foreign = any(w["entity_id"].endswith(TARGET_SUFFIXES[target]) for w in conn.execute(
+        "SELECT entity_id FROM pump_writes WHERE id > ? AND test_id IS NOT ?", (pending["after_id"], test["id"])))
+    if not foreign and any(w["ok"] and w["confirmed_at"] is None for w in _last_writes(conn, test)):
+        return                                             # optymistyczny stan HA to nie potwierdzenie
+    what = TARGET_WHAT_ACC.get(target, "przesunięcie")
+    current = _current(target, settings, get_numeric)
+    if foreign:                                            # nastawą zarządza już ktoś inny — nawet przy wartości z testu
+        if current != baseline:
+            value = "brak odczytu" if current is None else _fmt(current)
+            _notify(settings, f"Nie przywracam ({what} {_fmt(baseline)}): po przerwaniu testu add-on zapisał tę nastawę "
+                              f"z innego powodu (teraz: {value}) — nie nadpisuję, sprawdź pompę.", notify, _title(test))
+    elif current == baseline:
+        logger.info("Test #%d: nastawa wróciła do %s — koniec ponawiania", test["id"], _fmt(baseline))
+    elif now - datetime.fromisoformat(pending["since"]) > timedelta(minutes=RESTORE_RETRY_MIN):
+        _notify(settings, f"Nie udało się przywrócić ({what} {_fmt(baseline)}) przez {RESTORE_RETRY_MIN} min — "
+                          "sprawdź pompę.", notify, _title(test))
+    elif current is None:
+        return
+    else:
+        # P0: po częściowym zapisie każda encja z osobna ma wartość z testu albo wyjściową.
+        values = zip(*(v if isinstance(v, tuple) else (v,) for v in (current, expected, baseline)))
+        if all(c in (e, b) for c, e, b in values):
+            try:
+                _write_to(conn, settings, test, current, baseline, now, writer)
+            except ValueError as exc:
+                logger.error("Ponowienie przywrócenia niemożliwe: %s", exc)
+            return                                         # koniec dopiero po odczycie wartości wyjściowej
+        _notify(settings, f"Nie przywracam ({what} {_fmt(baseline)}): pompa ma teraz {_fmt(current)} (ani wartość z "
+                          "testu, ani wyjściowa) — nie nadpisuję, sprawdź pompę.", notify, _title(test))
+    _clear_setting(conn, PENDING_RESTORE_KEY)
+
+
+def _read_lost_since(conn, test, current, now: datetime) -> datetime | None:
+    """Chwila pierwszego braku odczytu w tym teście (None = odczyt jest)."""
+    if current is not None:
+        _clear_setting(conn, READ_LOST_KEY)
+        return None
+    lost = dbm.get_setting(conn, READ_LOST_KEY)
+    if not lost or lost["test_id"] != test["id"]:
+        lost = {"test_id": test["id"], "since": _iso(now)}
+        dbm.set_setting(conn, READ_LOST_KEY, lost)
+    return datetime.fromisoformat(lost["since"])
+
+
 def _complete(conn, settings: dict, test, defn: dict, now: datetime, notify, title: str) -> dict:
     from .testkit import engine
     try:
@@ -726,10 +804,11 @@ def tick(conn, settings: dict, now: datetime, get_numeric=ha_client.get_numeric_
     """Jeden krok wykonawcy: potwierdzenia → zmiana ręczna → komfort → następny krok harmonogramu → koniec."""
     from .testkit import engine
     with _lock:
-        if running_test(conn) is None and conn.execute(
+        if running_test(conn) is None and not dbm.get_setting(conn, PENDING_RESTORE_KEY) and conn.execute(
                 "SELECT 1 FROM pump_writes WHERE ok = 1 AND confirmed_at IS NULL LIMIT 1").fetchone() is None:
             return None                                # nic do roboty — bez odczytu z HA
         _confirm_writes(conn, settings, get_numeric, now, notify)
+        _retry_restore(conn, settings, now, get_numeric, writer, notify)
         test = running_test(conn)
         if test is None:
             return None
@@ -739,6 +818,7 @@ def tick(conn, settings: dict, now: datetime, get_numeric=ha_client.get_numeric_
         target = engine.writes_target(defn)[0]
         what = TARGET_WHAT.get(target, "przesunięcia")
         current = _current(target, settings, get_numeric)
+        lost_since = _read_lost_since(conn, test, current, now)
         expected, last = _expected(test), _last_writes(conn, test)
         if any(w["confirmed_at"] == NO_CONFIRMATION for w in last):
             return _abort(conn, settings, test, f"pompa nie potwierdziła zapisu {_fmt(expected)} w {CONFIRM_MIN} min",
@@ -754,6 +834,9 @@ def tick(conn, settings: dict, now: datetime, get_numeric=ha_client.get_numeric_
                 return {"status": RUNNING, "waiting": "zapis cykli CWU"}
             return _complete(conn, settings, test, defn, now, notify, title)
         if current is None:
+            if now - lost_since > timedelta(minutes=READ_LOST_MIN):
+                return _abort(conn, settings, test, f"brak odczytu {what} dłużej niż {READ_LOST_MIN} min",
+                              now, writer, notify)
             logger.warning("Test #%d: brak odczytu %s — czekam", test["id"], what)
             return {"status": RUNNING, "waiting": f"odczyt {what}"}
         if current != expected:

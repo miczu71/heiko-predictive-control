@@ -15,7 +15,8 @@ from heiko_predictive_control.web import create_app
 T0 = datetime(2026, 10, 7, 10, 0)                       # środa
 SHIFT = "number.heiko_heat_pump_heating_curve_parallel_shift"
 SETTINGS = {"heiko_enabled": True, "heiko_curve_switch_entity": "switch.curve", "heiko_curve_shift_entity": SHIFT,
-            "timezone": "Europe/Warsaw", "day_zone_temp_entities": "sensor.salon"}
+            "timezone": "Europe/Warsaw", "day_zone_temp_entities": "sensor.salon",
+            "pump_energy_entity": "sensor.energy"}
 
 PREHEAT = {
     "key": "preheat_ab", "title": "Preheat A/B", "design": "alternate", "order": ["B", "A"],
@@ -227,6 +228,35 @@ def test_preview_with_writes_has_schedule(conn):
                        lambda e: 0.0, workday)
     pv = out["preview"]
     assert pv["writes"] is True and pv["schedule"] and pv["end_at"] is None
+
+
+def test_preview_blocked_for_energy_measure_without_pump_energy_entity(conn):
+    settings = {**SETTINGS, "pump_energy_entity": ""}
+    pv = defs.preview(conn, settings, PREHEAT, T0, lambda e: None, lambda e: 0.0, workday)["preview"]
+    assert "pump_energy_entity" in pv["blocked"]
+
+
+@pytest.mark.parametrize("key,entity,value", [
+    ("slot12", "number.heiko_heat_pump_max_compressor_run_time_at_min_speed", 5.0),
+    ("slot52", "number.heiko_heat_pump_backup_source_start_delay", 30.0),
+    ("dhw", "number.heiko_heat_pump_dhw_setpoint", 48.0)])
+def test_preview_passes_current_single_setting_like_start(conn, monkeypatch, key, entity, value):
+    monkeypatch.setattr(ex.ha_client, "get_all_states", lambda: [{"entity_id": entity, "state": str(value)}])
+    write = {"slot12": 60, "slot52": "base+5", "dhw": "base+1"}[key]
+    defn = {"key": "jedna_nastawa", "title": "Jedna", "design": "alternate", "order": ["A", "B"],
+            "days": {"filter": "all", "count": 2},
+            "arms": {"A": {"writes": [{"param": key, "value": "base"}]}, "B": {"writes": [{"param": key, "value": write}]}},
+            "measures": ["safety_trips"], "verdict": {"primary": "safety_trips", "better": "lower"}}
+    out = defs.preview(conn, SETTINGS, defn, T0, lambda e: None, lambda e: value if e == entity else None, workday)
+    pv = out["preview"]
+    assert out["ok"], out
+    assert pv["blocked"] is None and pv["schedule"][-1]["value"] == value
+
+
+def test_preview_blocked_while_restore_is_pending(conn):
+    dbm.set_setting(conn, ex.PENDING_RESTORE_KEY, {"test_id": 1, "since": T0.isoformat(timespec="seconds")})
+    pv = defs.preview(conn, SETTINGS, PREHEAT, T0, lambda e: None, lambda e: 0.0, workday)["preview"]
+    assert "przywrócenie" in pv["blocked"]
 
 
 # --- HTTP ---

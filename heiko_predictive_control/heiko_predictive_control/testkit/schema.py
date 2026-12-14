@@ -159,6 +159,13 @@ def _check_arms(arms: dict, errors: list[str]) -> None:
                     errors.append(f"{op}: poza zakresem {bounds[0]}–{bounds[1]}")
         if "writes" in body:
             _check_writes(f"{ap}.writes", body["writes"], errors)
+    # Test z zapisami wstrzymuje odcinanie ogona (`tail_cut` + `writing_test`), więc taka nakładka nie zadziała.
+    if any(isinstance(b, dict) and b.get("writes") for b in arms.values()):
+        for arm, body in arms.items():
+            overrides = body.get("overrides") if isinstance(body, dict) else None
+            if isinstance(overrides, dict) and overrides.get("tail_cut_enabled") is True:
+                errors.append(f"arms.{arm}.overrides.tail_cut_enabled: nie łączy się z writes (odcinanie ogona jest "
+                              "wstrzymane podczas testu z zapisami)")
 
 
 def _has_writes(defn: dict, param: str | None = None) -> bool:
