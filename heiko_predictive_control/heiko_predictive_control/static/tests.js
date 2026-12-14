@@ -21,14 +21,14 @@ const VERDICT_NOTE = r => r.verdict
 const nf = v => (v === null || v === undefined) ? "—" : Number(v).toLocaleString("pl-PL", { maximumFractionDigits: 2 });
 const mval = m => (m && typeof m === "object") ? nf(m.value) + (m.min !== undefined && m.min !== null ? ` <span class="sub">min ${nf(m.min)}</span>` : "") + (m.n ? ` <span class="sub">(n=${m.n})</span>` : "") : nf(m);
 // Wynik testu z definicji (result.arms): tabela wariant × miara + werdykt. Trzy wbudowane mają własny opis (VERDICT_NOTE).
-function armsTable(r, x) {
+function armsTable(r, x, id) {
   const arms = Object.keys(r.arms || {}).sort();
   if (!arms.length) return "";
   const names = [...new Set(arms.flatMap(a => Object.keys(r.arms[a].measures || {})))];
   const v = r.verdict;
   const note = v ? (v.winner ? `lepszy wariant ${esc(v.winner)} (Δ ${nf(v.gain)}), pewność ${esc(v.confidence)}` : `bez rozstrzygnięcia: ${esc(v.reason)}`) : "";
   const story = x ? `<div class="test-story"><p><strong>${esc(x.headline)}</strong></p>${x.action ? `<p><strong>Co zrobić:</strong> ${esc(x.action)}</p>` : ""}` +
-    `${x.caveats.map(c => `<p class="caveat">${esc(c)}</p>`).join("")}<details><summary>Dlaczego</summary>${x.paragraphs.map(p => `<p>${esc(p)}</p>`).join("")}</details></div>` : "";
+    `${x.caveats.map(c => `<p class="caveat">${esc(c)}</p>`).join("")}<details data-story="${id}"><summary>Dlaczego</summary>${x.paragraphs.map(p => `<p>${esc(p)}</p>`).join("")}</details></div>` : "";
   return story + `<table class="day-table arms-table"><thead><tr><th>Wariant</th><th>Doby</th>${names.map(n => `<th>${esc((x && x.columns[n]) || n)}</th>`).join("")}</tr></thead><tbody>` +
     arms.map(a => `<tr${v && v.winner === a ? ' class="winner"' : ""}><th scope="row">${esc(a)}</th><td>${r.arms[a].days}</td>${names.map(n => `<td>${mval(r.arms[a].measures[n])}</td>`).join("")}</tr>`).join("") +
     `</tbody></table>${note ? `<p class="sub">${note}</p>` : ""}${(r.warnings || []).map(w => `<p class="sub">Uwaga: ${esc(w)}</p>`).join("")}`;
@@ -107,17 +107,19 @@ function renderKinds() {
 }
 
 function renderHistory() {
+  const open = [...document.querySelectorAll("#tests-history details[data-story][open]")].map(d => d.dataset.story);
   put("tests-history", HPC.collapsibleTable(["Start", "Test", "Status", "Koniec", "Przyczyna / wynik"], data.history.map(t => {
       const kind = data.kinds.find(k => k.key === t.kind);
       const r = t.result;
       const generic = r && r.arms && !r.variants && !r.excitation;
-      const outcome = t.abort_reason || (generic ? { html: armsTable(r, t.explanation) } : r ? `zapisy ${r.confirmed}/${r.writes} potwierdzone` +
+      const outcome = t.abort_reason || (generic ? { html: armsTable(r, t.explanation, t.id) } : r ? `zapisy ${r.confirmed}/${r.writes} potwierdzone` +
         (r.variants ? `; ${VERDICT_NOTE(r)}` : "") +
         (r.max_confirm_min !== null ? `, maks. ${r.max_confirm_min} min` : "") +
         (r.excitation ? `; przejścia ${r.excitation.transitions}, spadek ${r.excitation.mean_drop_c}°C` : "") +
         (r.refit ? `; model: ${r.refit.reason}` : "") : "—");
       return [when(t.started), kind ? kind.title : (t.def && t.def.title) || t.kind, STATUS[t.status] || t.status, when(t.ended), outcome];
     }), { empty: "Żaden test jeszcze nie był uruchomiony." }));
+  open.forEach(id => document.querySelector(`#tests-history details[data-story="${id}"]`)?.setAttribute("open", ""));
   put("tests-writes", HPC.collapsibleTable(["Czas", "Test", "Zmiana", "HA przyjęło", "Potwierdzenie z pompy"],
     data.writes.map(w => [when(w.ts), w.test_id ? `#${w.test_id}` : "—", isP0(w) ? `${w.entity_id.includes("_run_time") ? "P0 praca" : "P0 postój"} ${w.old} → ${w.new} min` : `${unitOf(w.entity_id)(w.old)} → ${unitOf(w.entity_id)(w.new)}`, w.ok ? "tak" : "nie",
       w.confirmed_at === null ? "czekam…" : w.confirmed_at.includes("T") ? when(w.confirmed_at) : w.confirmed_at]),

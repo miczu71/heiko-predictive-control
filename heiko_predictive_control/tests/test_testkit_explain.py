@@ -5,7 +5,8 @@ import pytest
 
 from heiko_predictive_control.testkit import engine, schema
 from heiko_predictive_control.testkit.builtin import BUILTIN
-from heiko_predictive_control.testkit.explain import explain
+from heiko_predictive_control.testkit.explain import PARAMS, arm_text, explain
+from heiko_predictive_control.testkit.params import OVERRIDABLE, PUMP_PARAMS
 
 OGON = BUILTIN["ogon_ab"]
 A_KWH = [1.084, 1.115, 1.107, 1.149, 1.208, 0.958, 1.155]
@@ -61,7 +62,7 @@ def test_arm_text_without_label_and_writes():
         body.pop("label")
     story = explain(defn, _result(winner="B"), {})
     assert "maks. czas pracy sprężarki na min. obrotach (min) = 60" in story["headline"]
-    assert "ustaw ręcznie na pompie" in story["action"]
+    assert "ustaw to sam na pompie" in story["action"]
 
 
 def test_no_story_without_two_arms():
@@ -79,3 +80,30 @@ def test_label_validation():
     assert schema.validate(defn) == []
     defn["arms"]["A"]["label"] = "x" * 81
     assert any("label" in e for e in schema.validate(defn))
+
+
+def test_every_parameter_has_polish_name():
+    assert set(OVERRIDABLE) | set(PUMP_PARAMS) <= set(PARAMS)
+
+
+def test_low_confidence_gives_no_action():
+    story = explain(OGON, _result(confidence="niska"), {})
+    assert story["headline"].startswith("Bez pewnego zalecenia") and story["action"] is None
+
+
+def test_symbolic_write_with_window():
+    defn = {"arms": {"B": {"writes": [{"param": "curve_shift", "value": "base-1", "from": "13:00", "to": "15:00"}]}}}
+    assert arm_text(defn, "B") == "przesunięcie krzywej (°C): o 1 mniej niż przed testem (w godz. 13:00–15:00)"
+
+
+def test_mixed_overrides_do_not_contradict():
+    defn = copy.deepcopy(OGON)
+    defn["arms"]["A"]["overrides"]["tail_margin_k"] = 1.0
+    action = explain(defn, _result(), {"tail_cut_enabled": True, "tail_margin_k": 2.0})["action"]
+    assert action.startswith("Ustaw w Opcjach: margines") and "Nic nie musisz" not in action
+
+
+def test_floor_cost_per_hdd_is_named_so():
+    defn = copy.deepcopy(OGON)
+    defn["measures"] = ["kwh_hdd", {"name": "floor_cost", "window": "00:00→00:00", "per": "hdd"}]
+    assert explain(defn, _result(), {})["columns"]["floor_cost"] == "koszt podłogówki na stopniodzień"

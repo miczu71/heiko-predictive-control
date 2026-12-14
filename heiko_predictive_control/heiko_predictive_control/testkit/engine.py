@@ -333,7 +333,11 @@ def done_message(defn: dict, test, result: dict, settings: dict | None = None) -
         return f"Test „{title}” zakończony. Wynik w zakładce Testy."
     verdict = result.get("verdict") if isinstance(result.get("verdict"), dict) else {}
     warning = "".join(f" Uwaga: {w}." for w in result.get("warnings") or [])
-    story = explain(defn, result, settings or {})
+    try:
+        story = explain(defn, result, settings or {})
+    except Exception:                                  # opis nie może skasować powiadomienia o końcu testu
+        logger.exception("Test „%s”: nie udało się opisać wyniku", title)
+        story = None
     advice = "".join(f" {t}" for t in (story["headline"], story["action"]) if t) if story else ""
     return (f"Test „{title}” zakończony: {verdict.get('winner') or 'brak rozstrzygnięcia'} "
             f"(pewność {verdict.get('confidence') or 'brak'}).{advice} Wynik w zakładce Testy.{warning}")

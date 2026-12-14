@@ -23,6 +23,10 @@ PARAMS = {
     "tail_cut_enabled": "odcinanie ogona", "slot12": "maks. czas pracy sprężarki na min. obrotach (min)",
     "slot52": "opóźnienie grzałki (min)", "dhw": "temperatura CWU (°C)", "curve_shift": "przesunięcie krzywej (°C)",
     "p0_run": "praca pompy obiegowej P0 (min)", "p0_stop": "postój pompy obiegowej P0 (min)",
+    "g13_peak_preheat_shift": "przesunięcie dogrzania przed szczytem G13", "g13_peak_peak_shift": "przesunięcie w szczycie G13",
+    "g13_peak_min_room_c": "minimum pokoi dla Szczytu G13 (°C)", "tail_margin_k": "margines ogona nad nastawą (K)",
+    "tail_delay_min": "opóźnienie odcięcia ogona (min)", "tail_dhw_hold_min": "czas CWU przy odcięciu ogona (min)",
+    "tail_min_pause_min": "przerwa między odcięciami ogona (min)", "tail_min_room_c": "minimum pokoju do odcięcia ogona (°C)",
 }
 
 
@@ -39,9 +43,33 @@ def _settings_text(name: str, value) -> str:
     what = PARAMS.get(name, name)
     if isinstance(value, bool):
         return f"{what} {'włączone' if value else 'wyłączone'}"
-    if value == "base":
+    if isinstance(value, (int, float)):
+        return f"{what} = {_num(value)}"
+    text = str(value)
+    if text == "base":
         return f"{what}: jak przed testem"
-    return f"{what} = {_num(value) if isinstance(value, (int, float)) else value}"
+    if text == "other":
+        return f"{what}: z drugiej pary P0 niż przed testem"
+    if text.startswith("base"):
+        sign, step = text[4], _num(float(text[5:]))
+        how = {"+": "więcej", "-": "mniej", "~": "w górę albo w dół"}[sign]
+        return f"{what}: o {step} {how} niż przed testem"
+    return f"{what} = {text}"
+
+
+def _window_text(write: dict) -> str:
+    start, end = (str(write.get(edge) or "") for edge in ("from", "to"))
+    if not start and not end:
+        return ""
+    if start == "+0m" and end.startswith("+"):
+        return f" (przez {end[1:-1]} min od początku doby)"
+    start, end = (e.replace("zone:", "strefa ") for e in (start or "00:00", end or "00:00"))
+    return f" (w godz. {start}–{end})"
+
+
+def _write_texts(body: dict) -> list[str]:
+    return list(dict.fromkeys(_settings_text(w.get("param"), w.get("value")) + _window_text(w)
+                              for w in body.get("writes") or []))
 
 
 def arm_text(defn: dict, arm: str) -> str:
@@ -50,8 +78,7 @@ def arm_text(defn: dict, arm: str) -> str:
     if body.get("label"):
         return body["label"]
     parts = [_settings_text(k, v) for k, v in (body.get("overrides") or {}).items()]
-    parts += [_settings_text(w.get("param"), w.get("value")) for w in body.get("writes") or []]
-    return ", ".join(dict.fromkeys(parts))
+    return ", ".join(parts + _write_texts(body))
 
 
 def _named(defn: dict, arm: str) -> str:
@@ -67,9 +94,9 @@ def _daily(arms: dict, arm: str, name: str) -> list[float]:
     return [p["value"] for p in (arms[arm]["measures"].get(name) or {}).get("per_day") or []]
 
 
-def _primary_paragraphs(defn: dict, arms: dict, verdict: dict) -> list[str]:
+def _primary_paragraphs(defn: dict, info: dict, arms: dict, verdict: dict) -> list[str]:
     spec, name = defn["verdict"], defn["verdict"]["primary"]
-    label, unit = INFO.get(name, (name, "", None, (0, 0)))[:2]
+    label, unit = info.get(name, (name, "", None, (0, 0)))[:2]
     a, b = sorted(arms)
     va, vb = arms[a]["value"], arms[b]["value"]
     if va is None or vb is None:
@@ -105,18 +132,18 @@ def _primary_paragraphs(defn: dict, arms: dict, verdict: dict) -> list[str]:
     return out
 
 
-def _other_measures(defn: dict, arms: dict, winner: str | None) -> tuple[str, list[str]]:
+def _other_measures(defn: dict, info: dict, arms: dict, winner: str | None) -> tuple[str, list[str]]:
     """(akapit o pozostałych miarach, zastrzeżenia: miary przeczące zwycięzcy)."""
     a, b = sorted(arms)
     primary = defn["verdict"]["primary"]
     facts, caveats = [], []
     for name in arms[a]["measures"]:
-        if name == primary or name not in INFO:
+        if name == primary or name not in info:
             continue
         va, vb = _value(arms, a, name), _value(arms, b, name)
         if va is None or vb is None:
             continue
-        label, unit, better, (abs_tol, rel_tol) = INFO[name]
+        label, unit, better, (abs_tol, rel_tol) = info[name]
         fact = f"{label}: {a} {_with_unit(va, unit)}, {b} {_with_unit(vb, unit)}"
         diff = abs(va - vb)
         if better is not None:
@@ -140,27 +167,39 @@ def _other_measures(defn: dict, arms: dict, winner: str | None) -> tuple[str, li
 
 def _action(defn: dict, winner: str, settings: dict) -> str:
     body = (defn.get("arms") or {}).get(winner) or {}
-    steps = []
+    ready, change = [], []
     for name, value in (body.get("overrides") or {}).items():
         current = settings.get(name, False if isinstance(value, bool) else None)
-        wanted = _settings_text(name, value)
         if current == value:
-            steps.append(f"W Opcjach jest już ustawione: {wanted}. Nic nie musisz zmieniać.")
+            ready.append(_settings_text(name, value))
         else:
             now = f" (teraz: {_settings_text(name, current)})" if current is not None else ""
-            steps.append(f"Ustaw w Opcjach: {wanted}{now}. Test sam tego nie zmienia.")
-    writes = {(w.get("param"), w.get("value")) for w in body.get("writes") or []}
-    for param, value in sorted(writes, key=str):
-        if value == "base":
-            steps.append(f"Zostaw {PARAMS.get(param, param)} jak przed testem (test przywraca tę wartość).")
-        else:
-            steps.append(f"Aby zostać przy tym wariancie, ustaw ręcznie na pompie: {_settings_text(param, value)} "
-                         f"(po teście wraca wartość wyjściowa).")
+            change.append(_settings_text(name, value) + now)
+    steps = []
+    if change:
+        steps.append(f"Ustaw w Opcjach: {', '.join(change)}. Test sam tego nie zmienia.")
+    if ready:
+        steps.append(f"W Opcjach jest już ustawione: {', '.join(ready)}.")
+    writes = body.get("writes") or []
+    if writes and all(w.get("value") == "base" for w in writes):
+        steps.append(f"Zostaw nastawy pompy jak przed testem: {', '.join(PARAMS.get(w['param'], w['param']) for w in writes)}.")
+    elif writes:
+        steps.append(f"Aby zostać przy tym wariancie, ustaw to sam na pompie: {'; '.join(_write_texts(body))}. "
+                     f"Po teście wracają wartości wyjściowe.")
+    if ready and not change and not writes:
+        steps.append("Nic nie musisz zmieniać.")
     return " ".join(steps)
+
+
+def _low_confidence(verdict: dict) -> bool:
+    return bool(verdict.get("winner")) and verdict.get("confidence") == "niska"
 
 
 def _headline(defn: dict, arms: dict, verdict: dict) -> str:
     winner = verdict.get("winner")
+    if _low_confidence(verdict):
+        return (f"Bez pewnego zalecenia: lepiej wypadł {_named(defn, winner)}, ale pewność jest niska "
+                f"(za mało dób z danymi albo zbyt różna pogoda). Zostaw obecne ustawienia i powtórz test.")
     if winner:
         return f"Zalecany {_named(defn, winner)}."
     spec = defn["verdict"]
@@ -173,15 +212,24 @@ def _headline(defn: dict, arms: dict, verdict: dict) -> str:
     return f"Bez zalecenia: lepszy wynik nie spełnił warunku bezpieczeństwa ({verdict.get('reason')})."
 
 
+def _info(defn: dict) -> dict:
+    """`INFO` z uwzględnieniem parametrów miar z definicji (`floor_cost` na stopniodzień)."""
+    per_hdd = any(isinstance(m, dict) and m.get("name") == "floor_cost" and m.get("per") == "hdd"
+                  for m in defn.get("measures") or [])
+    if not per_hdd:
+        return INFO
+    return {**INFO, "floor_cost": ("koszt podłogówki na stopniodzień", *INFO["floor_cost"][1:])}
+
+
 def explain(defn: dict, result: dict, settings: dict) -> dict | None:
     """`{headline, paragraphs, caveats, action, columns}` dla wyniku A/B z `arms`; inaczej None."""
     arms, verdict = result.get("arms") or {}, result.get("verdict")
     if len(arms) != 2 or not isinstance(verdict, dict) or not (defn.get("verdict") or {}).get("primary"):
         return None
-    winner = verdict.get("winner")
-    other, caveats = _other_measures(defn, arms, winner)
-    paragraphs = _primary_paragraphs(defn, arms, verdict) + ([other] if other else [])
+    winner, info = verdict.get("winner"), _info(defn)
+    other, caveats = _other_measures(defn, info, arms, winner)
+    paragraphs = _primary_paragraphs(defn, info, arms, verdict) + ([other] if other else [])
     names = {n for d in arms.values() for n in d["measures"]}
     return {"headline": _headline(defn, arms, verdict), "paragraphs": paragraphs, "caveats": caveats,
-            "action": _action(defn, winner, settings) if winner else None,
-            "columns": {n: INFO[n][0] for n in names if n in INFO}}
+            "action": _action(defn, winner, settings) if winner and not _low_confidence(verdict) else None,
+            "columns": {n: info[n][0] for n in names if n in info}}
