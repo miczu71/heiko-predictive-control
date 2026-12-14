@@ -77,8 +77,8 @@ Rollback każdego punktu: wydanie 0.31.0.
 - Bez kwoty-celu (470 zł z blueprintu to potencjał oszczędności, nie limit rachunku).
 - DONE: testy liczenia; sumy zgodne z `GET /api/costs` dla tego samego zakresu.
 
-- **ZROBIONE 14.12** (`PLAN_H4b.md`): commit `5867175` na `wt/h4`, 196 testów, verifier APPROVE. Kafel w przeglądarce
-  niesprawdzony (renderowanie i ukrycie poza sezonem) — obejrzeć przy wydaniu 0.32.0.
+- **ZROBIONE 14.12** (`PLAN_H4b.md`): commit `5867175` na `wt/h4`, 196 testów, verifier APPROVE. Kafel obejrzany 14.12
+  lokalnie na danych testowych (400 px, renderowanie i ukrycie poza sezonem); przy wydaniu 0.32.0 obejrzeć na żywych.
 
 **H4c. Raport tygodniowy** — poniedziałek 8:00, `notify_service`, tylko w sezonie 15.10–15.04.
 - Poprzedni tydzień pon.–nd. i porównanie z tygodniem wcześniej: kWh, zł, kWh/HDD, udział taniej strefy, poddasze.
@@ -111,4 +111,4 @@ Kolejność: H4d i kod H4a–c w trakcie testu → 28.12 werdykt → H2 (0.31.0)
   na razie nie; karta podłogówki (4c) — ZROBIONE 14.12 (tylko dashboard HA,
   szczegóły w `/config/docs/ROADMAP_heiko.md`).
 - H4a–d ZROBIONE 14.12. Dalej tylko na datę: H1c 17.12, H2 od 29.12 (0.31.0, po werdykcie `slot12_ab`), potem
-  `wt land` `wt/h4` i wydanie 0.32.0 (CHANGELOG; obejrzeć kafel „Sezon” w przeglądarce).
+  `wt land` `wt/h4` i wydanie 0.32.0 (CHANGELOG; obejrzeć kafel „Sezon” na żywych danych).
