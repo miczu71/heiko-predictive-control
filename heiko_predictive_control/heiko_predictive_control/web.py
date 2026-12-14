@@ -49,7 +49,8 @@ def _running_test_view(conn) -> Optional[dict]:
         return None
     from .testkit import engine                       # leniwie: testkit importuje SETTING_RANGES z web
     kind = experiments.KINDS.get(test["kind"])
-    title = engine.frozen_def(test).get("title") or (kind.title if kind else test["kind"])
+    defn = engine.frozen_def(test)
+    title = defn.get("title") or (kind.title if kind else test["kind"])
     view = {"title": title, "next_at": None, "next_value": None, "next_iso": None}
     try:
         schedule = json.loads(test["schedule"])
@@ -58,7 +59,8 @@ def _running_test_view(conn) -> Optional[dict]:
             nxt = schedule[step]
             view["next_at"] = nxt["at"][11:16]
             view["next_iso"] = nxt["at"]
-            view["next_value"] = (f"{nxt['value']:g}/{nxt['stop']:g}" if "stop" in nxt else f"{nxt['value']:g}")
+            unit = {"slot12": " min", "slot52": " min", "dhw": " °C"}.get(engine.writes_target(defn)[0], "")
+            view["next_value"] = (f"{nxt['value']:g}/{nxt['stop']:g}" if "stop" in nxt else f"{nxt['value']:g}{unit}")
     except (ValueError, KeyError, TypeError):
         logger.warning("pulpit: nieczytelny plan testu #%s", test["id"], exc_info=True)
         view["next_at"] = view["next_value"] = view["next_iso"] = None

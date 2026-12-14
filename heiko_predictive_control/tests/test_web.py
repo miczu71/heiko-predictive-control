@@ -1198,3 +1198,17 @@ def test_options_page_has_pv_fields(client):
     html = client.get("/options").get_data(as_text=True)
     assert 'name="pv_energy_entity" value=""' in html
     assert re.search(r'name="pv_forecast_entity"\s+value="sensor.solcast_pv_forecast_forecast_today"', html)
+
+
+@pytest.mark.parametrize("writes,value,expected", [("slot12", 60, "60 min"), ("slot52", 30, "30 min"),
+                                                   ("dhw", 45, "45 °C")])
+def test_dashboard_next_step_shows_unit_of_write_target(tmp_path, writes, value, expected):
+    app = _app_with_db(tmp_path, SETTINGS)
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    conn.execute("INSERT INTO tests (kind, status, started, schedule, step, baseline, def_key, def_json) "
+                 "VALUES ('x', 'w_toku', '2026-11-03T09:55:00', ?, 0, 0, 'x', ?)",
+                 (json.dumps([{"at": "2026-11-03T10:00:00", "value": value}]),
+                  json.dumps({"key": "x", "title": "X", "arms": {a: {"writes": [{"param": writes}]} for a in "AB"}})))
+    conn.commit()
+    conn.close()
+    assert f"następny krok 10:00 → {expected}<" in app.test_client().get("/").get_data(as_text=True)

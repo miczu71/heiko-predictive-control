@@ -183,7 +183,7 @@ def test_preview_for_preheat_ab(conn):
     out = defs.preview(conn, SETTINGS, PREHEAT, now, lambda e: {"state": "off"}, lambda e: 0.0, workday)
     assert out["ok"] is True and out["errors"] == []
     pv = out["preview"]
-    assert set(pv) == {"schedule", "arms_by_day", "blocked", "end_at", "writes"}
+    assert set(pv) == {"target", "schedule", "arms_by_day", "blocked", "end_at", "writes"}
     assert pv["writes"] is False and pv["schedule"] == []
     assert 0 < len(pv["arms_by_day"]) <= 14
     days = list(pv["arms_by_day"])

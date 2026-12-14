@@ -151,7 +151,7 @@ def preview(conn, settings: dict, defn, now: datetime, get_state, get_numeric, i
     writes = engine.has_writes(defn)
     end = None if writes else engine.end_at(defn, arms)
     return {"ok": True, "errors": [],
-            "preview": {"schedule": steps,
+            "preview": {"target": target, "schedule": steps,
                         "arms_by_day": {d: a for d, a in arms.items() if today <= d < horizon},
                         "blocked": blocked,
                         "end_at": end.isoformat(timespec="seconds") if end else None,

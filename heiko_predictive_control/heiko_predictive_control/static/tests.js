@@ -37,10 +37,10 @@ const STATUS = { "w_toku": "w toku", "zakończony": "zakończony", "przerwany": 
 let data = null;
 const builtin = new Set();
 
-function stepsList(schedule, done) {
+function stepsList(schedule, done, target) {
   return `<ol class="steps">${schedule.map((s, i) => {
     const cls = done === undefined ? "" : i < done ? " done" : i === done ? " next" : "";
-    return `<li class="step${cls}"><time>${when(s.at)}</time><span>${val(s.value, s.stop)}</span></li>`;
+    return `<li class="step${cls}"><time>${when(s.at)}</time><span>${val(s.value, s.stop, target)}</span></li>`;
   }).join("")}</ol>`;
 }
 
@@ -60,7 +60,7 @@ const planSize = k => k.schedule.length || !dayCount(k) ? plural(k.schedule.leng
 function planDetails(k) {
   const n = k.schedule.length || dayCount(k);
   if (!n) return "";
-  return `<details${!k.passed && n <= 4 ? " open" : ""}><summary>Harmonogram (${planSize(k)})</summary>${k.schedule.length ? stepsList(k.schedule) : daysList(k.arms_by_day)}</details>`;
+  return `<details${!k.passed && n <= 4 ? " open" : ""}><summary>Harmonogram (${planSize(k)})</summary>${k.schedule.length ? stepsList(k.schedule, undefined, k.target) : daysList(k.arms_by_day)}</details>`;
 }
 
 function renderActive(t) {
@@ -72,7 +72,7 @@ function renderActive(t) {
   put("tests-active", `<article class="test-active" aria-live="polite">
     <header><span class="badge kind-test">w toku</span><strong>${esc(kind ? kind.title : t.kind)}</strong></header>
     <p class="sub">Start ${when(t.started)}${overlay ? "" : ` · wartość wyjściowa ${back} · teraz zlecone ${val(t.expected, t.expected_stop, t.target)}${waiting}`}</p>
-    ${t.schedule.length ? stepsList(t.schedule, t.step) : daysList(t.arms_by_day, true)}
+    ${t.schedule.length ? stepsList(t.schedule, t.step, t.target) : daysList(t.arms_by_day, true)}
     <div class="actions"><button type="button" class="danger" data-abort>${overlay ? "Przerwij" : `Przerwij i przywróć ${back}`}</button>
       <span class="decision-status" role="status"></span></div></article>`);
 }
@@ -215,7 +215,7 @@ function renderPreview(res) {
   setStatus(p.blocked ? `Definicja poprawna, ale start zablokowany: ${esc(p.blocked)}` : "Definicja poprawna.", p.blocked ? "" : "good");
   $("def-save").disabled = false;
   put("def-preview", `${days ? `<h4>Doby wariantów (najbliższe 14 dni)</h4>${daysList(p.arms_by_day)}` : ""}
-    ${p.schedule && p.schedule.length ? `<h4>Zapisy do pompy (${p.schedule.length})</h4>${stepsList(p.schedule)}` : `<p class="sub">Test nie zapisuje do pompy${days ? " — tylko nakłada opcje add-onu na dobę wariantu" : ""}.</p>`}
+    ${p.schedule && p.schedule.length ? `<h4>Zapisy do pompy (${p.schedule.length})</h4>${stepsList(p.schedule, undefined, p.target)}` : `<p class="sub">Test nie zapisuje do pompy${days ? " — tylko nakłada opcje add-onu na dobę wariantu" : ""}.</p>`}
     ${p.end_at ? `<p class="sub">Koniec testu: ${when(p.end_at)}</p>` : ""}`);
 }
 

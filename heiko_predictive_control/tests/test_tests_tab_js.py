@@ -91,3 +91,14 @@ def test_write_active_keeps_restore_label():
     html = render_active(active(20.0, baseline=20.0, expected=18.0))
     assert "wartość wyjściowa" in html
     assert ">Przerwij i przywróć" in html
+
+
+STEPS = [{"at": "2026-12-16T00:00:00", "value": 60}]
+
+
+@pytest.mark.parametrize("target,expected", [("slot12", "60 min"), ("slot52", "60 min"), ("dhw", "60 °C"),
+                                             ("curve", "+60°C")])
+def test_schedule_steps_use_unit_of_write_target(target, expected):
+    assert f"<span>{expected}</span>" in render_active(active(target, schedule=STEPS))
+    k = {"schedule": STEPS, "arms_by_day": {}, "target": target}
+    assert f"<span>{expected}</span>" in js(f"planDetails({json.dumps(k)})")

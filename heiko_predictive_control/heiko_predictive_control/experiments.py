@@ -444,7 +444,8 @@ def overview(conn, settings: dict, now: datetime, get_state, get_numeric, is_wor
                       else P0_ABORT_CONDITIONS if target == "p0" else _abort_conditions(target))
         kinds.append({"key": key, "title": defn.get("title"), "description": defn.get("description", ""),
                       "measure": kind.measure if kind else engine.describe_measure(defn),
-                      "schedule": schedule, "arms_by_day": arms, "blocked": blocked, "passed": engine.passed(conn, defn),
+                      "target": target, "schedule": schedule, "arms_by_day": arms, "blocked": blocked,
+                      "passed": engine.passed(conn, defn),
                       "abort_conditions": conditions})
     kinds.sort(key=lambda k: k["passed"] is not None)          # wykonane na koniec (sortowanie stabilne)
     history = conn.execute("SELECT * FROM tests ORDER BY id DESC LIMIT 20").fetchall()
