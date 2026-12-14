@@ -89,14 +89,16 @@ def standby_alarm(conn, settings: dict, now: datetime, notify=ha_client.notify) 
     """Zwraca "alarm" (nowy epizod), "koniec" albo None (brak decyzji lub bez zmian)."""
     from . import tail_cut                     # późny import: tail_cut -> experiments -> comfort
     now_ts = int(now.timestamp())
+    interval = int(settings.get("cycle_interval_min") or 15)        # co tyle powstają próbki i cykle
+    gap_min = max(STANDBY_MAX_GAP_MIN, interval + 5)
     samples = conn.execute(
         "SELECT t.ts AS ts, t.value AS value FROM telemetry t JOIN telemetry_keys k ON k.id = t.key_id "
         "WHERE k.name = 'working_mode' AND t.ts >= ? AND t.ts <= ? ORDER BY t.ts DESC",
-        (now_ts - (STANDBY_HOURS * 60 + 20) * 60, now_ts)).fetchall()
-    if not samples or now_ts - samples[0]["ts"] > STANDBY_MAX_GAP_MIN * 60:
+        (now_ts - (STANDBY_HOURS * 60 + gap_min) * 60, now_ts)).fetchall()
+    if not samples or now_ts - samples[0]["ts"] > gap_min * 60:
         return None
     cycle = dbm.latest_cycle(conn, "heiko")
-    if cycle is None or now - datetime.fromisoformat(cycle["ts"]) > timedelta(minutes=30):
+    if cycle is None or now - datetime.fromisoformat(cycle["ts"]) > timedelta(minutes=max(30, interval + 10)):
         return None
     room, outdoor = cycle["min_room_c"], cycle["outdoor_temp_c"]
     if room is None or outdoor is None:
@@ -115,7 +117,7 @@ def standby_alarm(conn, settings: dict, now: datetime, notify=ha_client.notify) 
         return None
     first_ts = samples[0]["ts"]
     for prev, cur in zip(samples, samples[1:]):
-        if cur["value"] != 0 or prev["ts"] - cur["ts"] > STANDBY_MAX_GAP_MIN * 60:
+        if cur["value"] != 0 or prev["ts"] - cur["ts"] > gap_min * 60:
             break
         first_ts = cur["ts"]
     if now_ts - first_ts < (STANDBY_HOURS * 60 - 1) * 60:
@@ -129,7 +131,9 @@ def standby_alarm(conn, settings: dict, now: datetime, notify=ha_client.notify) 
     title = "Heiko Predictive: pompa stoi, dom stygnie"
     msg = (f"Pompa stoi w Standby od ponad {STANDBY_HOURS} h, {name} ma {room:.1f}°C (cel {target:.1f}°C), "
            f"na zewnątrz {outdoor:.1f}°C. Sprawdź na panelu pompy ikonę zegara i menu 8.02/8.03.")
+    if not notify(settings.get("notify_service", ""), title, msg):
+        logger.warning("Alarm Standby: powiadomienie nie wyszło, ponowię przy następnym cyklu: %s", msg)
+        return None
     dbm.set_setting(conn, _STANDBY_STATE_KEY, {"active": True, "since": now.isoformat(timespec="minutes")})
-    notify(settings.get("notify_service", ""), title, msg)
     logger.warning("Alarm Standby: %s", msg)
     return "alarm"

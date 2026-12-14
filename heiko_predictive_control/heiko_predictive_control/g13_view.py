@@ -80,6 +80,8 @@ def now_view(conn, settings: dict, now: datetime) -> dict | None:
 def timeline_view(conn, settings: dict, now: datetime) -> dict | None:
     """Dzisiejsze okno i kroki trybu dla osi doby: `band`, `marks` i `next` (wszystkie kroki, z godziną `h`; przyszłe
     wybiera wołający). Jak `now_view` tylko przy działającym trybie; bez harmonogramu albo szczytu None."""
+    from .testkit import engine                     # późny import, jak w _test_overlay
+    settings = engine.effective(conn, settings, now)
     st = dbm.get_setting(conn, g13_exec.STATE_KEY) or {}
     if _status(settings, st, now.date()) != "active" or experiments.g13_yield_test(conn) is not None:
         return None                                    # test z pierwszeństwem: tryb dziś niczego nie przestawi

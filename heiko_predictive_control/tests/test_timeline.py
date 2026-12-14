@@ -112,7 +112,8 @@ def test_running_test_today(conn):
     mark = next(m for m in t["marks"] if m["kind"] == "test")
     assert mark == {"h": 14.5, "label": "test", "info": "14:30: test „Test zapisu (poza sezonem)” ustawi 2", "kind": "test"}
     assert [m["h"] for m in t["marks"]] == [14.5] and t["g13_band"] is None      # test ma pierwszeństwo nad G13
-    assert t["next"][0] == {"at": "14:30", "text": "Test „Test zapisu (poza sezonem)”: nastawa 2", "kind": "test"}
+    assert t["next"][0] == {"at": "14:30", "text": "Test „Test zapisu (poza sezonem)”: nastawa 2", "kind": "test",
+                            "iso": "2026-11-06T14:30:00"}
 
 
 @pytest.mark.parametrize("at, mark_h, next_at", [

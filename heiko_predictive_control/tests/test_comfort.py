@@ -188,3 +188,20 @@ def test_standby_episode_ends_even_when_new_alarm_is_suppressed():
                             "write_enabled": 0, "min_room_c": 19.0, "outdoor_temp_c": 0.0})
     settings = {"heiko_enabled": False, "vacation_enabled": True}
     assert cf.standby_alarm(conn, settings, NOW, notify=Sink()) == "koniec"
+
+
+def test_standby_alarm_retries_when_notification_fails():
+    conn = _standby_conn()
+    assert comfort.standby_alarm(conn, SB_SETTINGS, NOW, notify=lambda *a: False) is None
+    sink = Sink()
+    assert comfort.standby_alarm(conn, SB_SETTINGS, NOW, notify=sink) == "alarm" and len(sink.sent) == 1
+
+
+def test_standby_alarm_with_30_min_interval():
+    conn = dbm.get_conn(":memory:")
+    dbm.migrate(conn)
+    for minutes in range(210, 0, -30):
+        telemetry.store_sample(conn, NOW - timedelta(minutes=minutes), {"working_mode": 0.0})
+    _cycle(conn, NOW - timedelta(minutes=30), 18.9)
+    settings = {**SB_SETTINGS, "cycle_interval_min": 30}
+    assert comfort.standby_alarm(conn, settings, NOW, notify=Sink()) == "alarm"

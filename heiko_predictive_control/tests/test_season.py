@@ -201,3 +201,18 @@ def test_leap_day_maps_to_28_february(conn, today):
     res = build(conn, Lts(temps, energy), now=datetime(today.year, today.month, today.day, 12, tzinfo=TZ))
     assert res["forecast"]["kwh_total"] == 10.0 * len(past) + 5.0 * len(rest)
     assert res["compare"]["days"] == len(past)
+
+
+def test_late_log_start_is_reported_and_excluded_from_rate(conn):
+    fill(conn)
+    add_dhw_only_day = PAST[0]                              # CWU od 15.10, podłogówka dopiero od 17.10
+    conn.execute("DELETE FROM heating_runs WHERE start < ?", (PAST[2].isoformat(),))
+    start = datetime(add_dhw_only_day.year, add_dhw_only_day.month, add_dhw_only_day.day, 8, tzinfo=TZ)
+    data = {"start": start.astimezone(timezone.utc).isoformat(), "end": (start + timedelta(minutes=30)).astimezone(timezone.utc).isoformat(),
+            "complete": True, "kwh_total": 1.0, "cost_pln": 0.5, "zones": {"cheap": {"kwh": 1.0, "pln": 0.5, "pv_kwh": 0.0}}}
+    conn.execute("INSERT INTO dhw_cycles (start, end, data) VALUES (?, ?, ?)", (data["start"], data["end"], json.dumps(data)))
+    conn.commit()
+    res = build(conn, lts())
+    # doba 15.10 z samą CWU nie zaniża stawki: 19 dób od 17.10
+    assert res["data_from"] == PAST[2].isoformat() and res["forecast"]["days_used"] == 19
+    assert res["forecast"]["kwh_hdd"] == 1.0

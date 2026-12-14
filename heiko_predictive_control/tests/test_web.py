@@ -898,7 +898,7 @@ def test_api_costs_400_days_allowed(tmp_path):
 
 # ── /api/season (H4b) ──
 
-def _season_client(tmp_path, monkeypatch, results):
+def _season_client(tmp_path, monkeypatch, results, today_error=None):
     """Zegar ustawiony na środek sezonu; `results` to kolejne odpowiedzi LTS (None = niedostępne)."""
     from zoneinfo import ZoneInfo
     calls = []
@@ -914,6 +914,8 @@ def _season_client(tmp_path, monkeypatch, results):
 
     monkeypatch.setattr(web, "datetime", Clock)
     monkeypatch.setattr("heiko_predictive_control.ha_client.get_statistics", stats)
+    real_today = web.day_summary.build_today               # bez HA w testach: dzisiejsza doba „udana” albo z błędem
+    monkeypatch.setattr(web.day_summary, "build_today", lambda *a, **k: {**real_today(*a, **k), "error": today_error})
     settings = {"timezone": "Europe/Warsaw", "pump_energy_entity": "sensor.pump", "outdoor_temp_entity": "sensor.outdoor"}
     return _app_with_db(tmp_path, settings).test_client(), calls
 
@@ -926,6 +928,13 @@ def test_api_season_is_cached(tmp_path, monkeypatch):
     assert data["active"] is True and data["from"] == "2026-10-15" and data["to"] == "2027-04-15"
     assert {"today", "totals", "oldest", "forecast", "forecast_reason", "compare"} <= set(data)
     assert client.get("/api/season").get_json() == data and len(calls) == 1
+
+
+def test_api_season_does_not_cache_today_without_history(tmp_path, monkeypatch):
+    client, calls = _season_client(tmp_path, monkeypatch, [{}], today_error="Historia z HA niedostępna")
+    client.get("/api/season")
+    client.get("/api/season")
+    assert len(calls) == 2
 
 
 def test_api_season_does_not_cache_failed_lts(tmp_path, monkeypatch):

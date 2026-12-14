@@ -578,8 +578,15 @@ def create_app(db_path: str,
 
         conn = db_conn()
         try:
-            data = season.build(conn, settings, now, get_statistics=statistics,
-                                today_fn=today_fn(conn, settings, now))
+            build_today = today_fn(conn, settings, now)
+
+            def today():
+                result = build_today()
+                if result.get("error"):
+                    lts_failed.append(True)
+                return result
+
+            data = season.build(conn, settings, now, get_statistics=statistics, today_fn=today)
         finally:
             conn.close()
         if not lts_failed:

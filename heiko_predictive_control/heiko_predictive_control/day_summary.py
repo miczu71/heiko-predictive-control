@@ -280,7 +280,7 @@ def build_day(conn, settings: dict, states, day: date, now: datetime,
     ttl = TODAY_TTL_S if is_today else PAST_TTL_S
     if cache is not None:
         hit = cache.get(key)
-        if hit and 0 <= (now - hit[0]).total_seconds() < ttl:
+        if hit and 0 <= (now - hit[0]).total_seconds() < ttl and (is_today or hit[0].astimezone(tz).date() > day):
             return hit[1]
     configured = _configured(settings)
     empty = {n: aggregate([], "energy_kwh") for n in ("floor", "dhw", "ac")}

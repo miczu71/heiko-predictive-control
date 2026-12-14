@@ -113,7 +113,7 @@ function drawNext() {
   const writtenDay = document.getElementById("writes-test-day");
   const items = (timeline.next || []).filter(n => {
     // krok testu stoi już w „Zapisach do pompy” — tu zostaje tylko ewentualna data
-    if (!written || n.kind !== "test" || n.at.slice(-5) !== written.dataset.nextAt) return true;
+    if (!written || n.kind !== "test" || n.iso.slice(0, 16) !== written.dataset.nextIso.slice(0, 16)) return true;
     if (writtenDay) writtenDay.textContent = n.at.length > 5 ? ` (${n.at.slice(0, -6)})` : "";
     return false;
   });
@@ -163,7 +163,7 @@ function roomRow(temps) {
   const [lo, hi] = range([...values, temps.min_room_c]);
   const y = Y(temps.min_room_c, lo, hi, 72);
   const min = `<line class="l-min" x1="0" x2="240" y1="${y}" y2="${y}"/>`;
-  const name = temps.room_name ? `${temps.room_name}: ` : "";
+  const name = temps.room_name ? `najzimniejszy (teraz ${temps.room_name}): ` : "najzimniejszy: ";
   return graphRow("Pokój", `${name}min ${signed(Math.min(...values), 1)} °C, maks ${signed(Math.max(...values), 1)} °C, próg ${signed(temps.min_room_c, 1)} °C`,
     min + lines(temps.room, lo, hi, 72, "l-room"), 72);
 }

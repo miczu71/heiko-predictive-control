@@ -53,7 +53,7 @@ let yesterdayOf = null;           // data, z której pobrano komplet danych za w
 async function loadYesterday() {
   try {
     const d = await HPC.getJSON("/api/day_summary?day=yesterday");
-    yesterdayOf = d.error ? null : new Date().toDateString();
+    yesterdayOf = d.error || d.in_progress ? null : new Date().toDateString();
     const el = document.getElementById("pump-cost-sub");
     if (el) el.textContent = `pompa dziś (podłoga i woda), wczoraj: ${pumpPln(d)}`;
     announce("hpc:yesterday", d);

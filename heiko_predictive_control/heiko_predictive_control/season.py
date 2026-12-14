@@ -45,11 +45,12 @@ def _hdd(mean_c: float) -> float:
     return max(0.0, floor_learn.HEATING_MAX_OUTDOOR_C - mean_c)
 
 
-def _forecast(buckets: list[dict], temps: dict[date, float], today: date, end: date) -> tuple[dict | None, str | None]:
+def _forecast(buckets: list[dict], temps: dict[date, float], today: date, end: date,
+              data_from: date) -> tuple[dict | None, str | None]:
     """(prognoza, None) albo (None, powód). `buckets` to doby z `costs.build`."""
     past = [(date.fromisoformat(b["key"]), b["total"]) for b in buckets if b["key"] < today.isoformat()]
     # doba bez rekordów to dziura w danych, nie zerowe zużycie
-    paired = [(part["kwh"], _hdd(temps[d])) for d, part in past if d in temps and part["kwh"] > 0]
+    paired = [(part["kwh"], _hdd(temps[d])) for d, part in past if d >= data_from and d in temps and part["kwh"] > 0]
     if len(paired) < MIN_DAYS:
         return None, f"Za mało pełnych dób z temperaturą i zużyciem: {len(paired)} z wymaganych {MIN_DAYS}."
     hdd_sum = sum(h for _, h in paired)
@@ -100,6 +101,9 @@ def build(conn, settings: dict, now: datetime, today_fn: Callable[[], dict] | No
                       for n in (*costs.NAMES, "total")},
            "oldest": {n: report["coverage"][n]["oldest"] for n in costs.NAMES},
            "forecast": None, "forecast_reason": None, "compare": None}
+    # najpóźniejszy z początków dzienników: wcześniej suma nie ma któregoś składnika
+    data_from = max([start, *(date.fromisoformat(d) for d in out["oldest"].values() if d)])
+    out["data_from"] = data_from.isoformat() if data_from > start else None
 
     outdoor = floor_learn.outdoor_entity(settings)
     energy = settings.get("pump_energy_entity", "")
@@ -115,6 +119,6 @@ def build(conn, settings: dict, now: datetime, today_fn: Callable[[], dict] | No
         out["forecast_reason"] = "Statystyki długoterminowe z HA są niedostępne."
         return out
     temps = _by_day(stats.get(outdoor, []), "mean", tz)
-    out["forecast"], out["forecast_reason"] = _forecast(report["buckets"], temps, today, end)
+    out["forecast"], out["forecast_reason"] = _forecast(report["buckets"], temps, today, end, data_from)
     out["compare"] = _compare(_by_day(stats.get(energy, []), "change", tz), temps, start, today)
     return out

@@ -31,7 +31,7 @@
   <p class="writes">Zapisy do pompy:
     {% if writes.test %}
     <strong>{{ writes.test.title }}</strong>,
-    {% if writes.test.next_at %}<span id="writes-test" data-next-at="{{ writes.test.next_at }}">następny krok {{ writes.test.next_at }} → {{ writes.test.next_value }}</span><span id="writes-test-day"></span>{% else %}ostatni krok wykonany{% endif %}
+    {% if writes.test.next_at %}<span id="writes-test" data-next-iso="{{ writes.test.next_iso }}">następny krok {{ writes.test.next_at }} → {{ writes.test.next_value }}</span><span id="writes-test-day"></span>{% else %}ostatni krok wykonany{% endif %}
     {% elif writes.g13 %}
     <strong>Szczyt G13 · {{ writes.g13.shift|replace("-", "−") }}</strong>,
     przesunięcie krzywej{% if writes.g13.base is not none %} (bazowe {{ writes.g13.base|replace("-", "−") }}){% endif %}: {{ writes.g13.phase }}

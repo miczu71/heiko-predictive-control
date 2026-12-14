@@ -3,11 +3,14 @@
 wyłącznie znacznik wysyłki w `settings` bazy."""
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, time, timedelta
 
 from . import costs, floor_learn, ha_client, season, tariff_feed
 from . import db as dbm
 from .day_summary import _tz
+
+logger = logging.getLogger(__name__)
 
 STATE_KEY = "weekly_report_state"
 SEND_HOUR = 8
@@ -127,6 +130,7 @@ def run(conn, settings: dict, now: datetime, notify=ha_client.notify,
 
     title = f"Heiko Predictive: raport tygodniowy {cur_a:%d.%m}–{cur_b:%d.%m}"
     if not notify(settings.get("notify_service", ""), title, _message(cur, prev)):
+        logger.warning("Raport tygodniowy: powiadomienie nie wyszło (notify_service=%r)", settings.get("notify_service"))
         return None
     dbm.set_setting(conn, STATE_KEY, {"week": this_mon.isoformat()})
     return "sent"

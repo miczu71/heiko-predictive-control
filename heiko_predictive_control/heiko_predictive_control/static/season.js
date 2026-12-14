@@ -34,6 +34,7 @@ function render(d) {
   if (title) title.textContent = `Sezon od ${day(d.from)}`;
   setShort(`${nf(d.totals.total.kwh, 0)} kWh · ${nf(d.totals.total.pln, 0)} zł`);
   body.innerHTML = `<p class="sub">Od ${day(d.from)} do dziś.</p>`
+    + (d.data_from ? `<p class="notice-inline">Komplet dzienników dopiero od ${day(d.data_from)} — suma i szacunek są zaniżone o wcześniejsze doby.</p>` : "")
     + `<table class="day-table"><thead><tr><th></th><th>Energia</th><th>Koszt</th></tr></thead><tbody>${ROWS.map(r => row(r, d.totals)).join("")}</tbody></table>`
     + forecast(d) + compare(d);
 }

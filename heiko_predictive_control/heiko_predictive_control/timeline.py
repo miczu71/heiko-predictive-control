@@ -119,5 +119,6 @@ def build(conn, settings: dict, now: datetime, feed, test_view) -> dict:
     except Exception:
         logger.warning("oś doby: pomijam odcięcia ogona", exc_info=True)
     out["marks"].sort(key=lambda m: m["h"])
-    out["next"] = [{"at": label, "text": text, "kind": kind} for at, label, text, kind in sorted(upcoming) if at > now]
+    out["next"] = [{"at": label, "text": text, "kind": kind, **({"iso": at.isoformat()} if kind == "test" else {})}
+                   for at, label, text, kind in sorted(upcoming) if at > now]
     return out
