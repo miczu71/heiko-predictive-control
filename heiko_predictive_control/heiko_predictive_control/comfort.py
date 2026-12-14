@@ -1,6 +1,10 @@
 """Alarm komfortu — WYŁĄCZNIE powiadomienie dla użytkownika (`notify`), nigdy zapis do
 pompy. Najzimniejszy pokój stref dziennych poniżej minimum przez ≥ 30 min → jedno
-powiadomienie na epizod; epizod kończy się, gdy pokój wróci powyżej minimum + margines."""
+powiadomienie na epizod; epizod kończy się, gdy pokój wróci powyżej minimum + margines.
+
+Drugi alarm (`standby_alarm`): pompa stoi w Standby (`working_mode` = 0) ≥ 3 h, pokój ≤ cel − 1,0°C,
+na zewnątrz < 5°C → jedno powiadomienie na epizod; koniec, gdy pompa wyjdzie ze Standby albo pokój
+wróci do cel − 0,7°C. Też tylko powiadomienie."""
 from __future__ import annotations
 
 import logging
@@ -8,12 +12,19 @@ from datetime import datetime, timedelta
 
 from . import db as dbm
 from . import ha_client
+from . import vacation
 
 logger = logging.getLogger(__name__)
 
 ALARM_MINUTES = 30
 RECOVERY_MARGIN_C = 0.3
 _STATE_KEY = "heiko_comfort_alarm"
+
+STANDBY_HOURS = 3
+STANDBY_ROOM_DELTA_C = 1.0
+STANDBY_OUTDOOR_MAX_C = 5.0
+STANDBY_MAX_GAP_MIN = 20
+_STANDBY_STATE_KEY = "heiko_standby_alarm"
 
 
 def _split(raw) -> list[str]:
@@ -71,4 +82,55 @@ def comfort_alarm(conn, settings: dict, now: datetime, notify=ha_client.notify) 
     dbm.set_setting(conn, _STATE_KEY, {"active": True, "since": rows[0]["ts"]})
     notify(settings.get("notify_service", ""), "Heiko Predictive: pokój za zimny", msg)
     logger.warning("Alarm komfortu: %s", msg)
+    return "alarm"
+
+
+def standby_alarm(conn, settings: dict, now: datetime, notify=ha_client.notify) -> str | None:
+    """Zwraca "alarm" (nowy epizod), "koniec" albo None (brak decyzji lub bez zmian)."""
+    now_ts = int(now.timestamp())
+    samples = conn.execute(
+        "SELECT t.ts AS ts, t.value AS value FROM telemetry t JOIN telemetry_keys k ON k.id = t.key_id "
+        "WHERE k.name = 'working_mode' AND t.ts >= ? AND t.ts <= ? ORDER BY t.ts DESC",
+        (now_ts - (STANDBY_HOURS * 60 + 20) * 60, now_ts)).fetchall()
+    if not samples or now_ts - samples[0]["ts"] > STANDBY_MAX_GAP_MIN * 60:
+        return None
+    cycle = conn.execute(
+        "SELECT ts, min_room_c, min_room_name, outdoor_temp_c FROM cycles "
+        "WHERE loop = 'heiko' ORDER BY id DESC LIMIT 1").fetchone()
+    if cycle is None or now - datetime.fromisoformat(cycle["ts"]) > timedelta(minutes=30):
+        return None
+    room, outdoor = cycle["min_room_c"], cycle["outdoor_temp_c"]
+    if room is None or outdoor is None:
+        return None
+    target = float(settings.get("heiko_room_target_c", 20.6))
+    state = dbm.get_setting(conn, _STANDBY_STATE_KEY) or {"active": False}
+    if samples[0]["value"] != 0:
+        if state.get("active"):
+            dbm.set_setting(conn, _STANDBY_STATE_KEY, {"active": False, "ended": now.isoformat(timespec="minutes")})
+            return "koniec"
+        return None
+    if state.get("active"):
+        if room >= target - STANDBY_ROOM_DELTA_C + RECOVERY_MARGIN_C:
+            dbm.set_setting(conn, _STANDBY_STATE_KEY, {"active": False, "ended": now.isoformat(timespec="minutes")})
+            return "koniec"
+        return None
+    first_ts = samples[0]["ts"]
+    for prev, cur in zip(samples, samples[1:]):
+        if cur["value"] != 0 or prev["ts"] - cur["ts"] > STANDBY_MAX_GAP_MIN * 60:
+            break
+        first_ts = cur["ts"]
+    if now_ts - first_ts < (STANDBY_HOURS * 60 - 1) * 60:
+        return None
+    if room > target - STANDBY_ROOM_DELTA_C or outdoor >= STANDBY_OUTDOOR_MAX_C:
+        return None
+    if (not settings.get("heiko_enabled") or vacation.is_active(settings, now.date())
+            or (dbm.get_setting(conn, "tail_cut_state") or {}).get("forced")):
+        return None
+    name = cycle["min_room_name"] or "Pokój"
+    title = "Heiko Predictive: pompa stoi, dom stygnie"
+    msg = (f"Pompa stoi w Standby od ponad {STANDBY_HOURS} h, {name} ma {room:.1f}°C (cel {target:.1f}°C), "
+           f"na zewnątrz {outdoor:.1f}°C. Sprawdź na panelu pompy ikonę zegara i menu 8.02/8.03.")
+    dbm.set_setting(conn, _STANDBY_STATE_KEY, {"active": True, "since": now.isoformat(timespec="minutes")})
+    notify(settings.get("notify_service", ""), title, msg)
+    logger.warning("Alarm Standby: %s", msg)
     return "alarm"

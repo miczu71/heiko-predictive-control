@@ -174,6 +174,7 @@ def main() -> None:
             summary = plan.get("summary") or {}
             model = floor_learn.load_model(c)
             comfort.comfort_alarm(c, settings, now)                  # tylko powiadomienie, bez zapisu do pompy
+            comfort.standby_alarm(c, settings, now)                  # j.w.: Standby ≥ 3 h, dom stygnie
             recent = kpi.recent_kpi(c, now, settings.get("peak_baseline"))
             mqtt_pub.publish_values({
                 "heiko_write_enabled": settings.get("heiko_enabled"),
