@@ -36,10 +36,7 @@ function overlayLine(d) {
   return `<p class="sub test-overlay">Test w nakładce: <a href="${HPC.base}/tests">${esc(o.title)}</a>, wariant ${esc(o.arm)} — dziś ${opts}.</p>`;
 }
 
-function setShort(text) {
-  const el = document.getElementById("g13-short");
-  if (el) el.textContent = text;
-}
+const setShort = text => HPC.text("g13-short", text);
 
 function render(d) {
   badge.textContent = d.status_label;

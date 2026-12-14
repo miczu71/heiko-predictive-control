@@ -101,7 +101,7 @@ def build(conn, settings: dict, now: datetime, today_fn: Callable[[], dict] | No
            "oldest": {n: report["coverage"][n]["oldest"] for n in costs.NAMES},
            "forecast": None, "forecast_reason": None, "compare": None}
 
-    outdoor = settings.get("heiko_bootstrap_outdoor_entity") or settings.get("outdoor_temp_entity", "")
+    outdoor = floor_learn.outdoor_entity(settings)
     energy = settings.get("pump_energy_entity", "")
     if not energy:
         out["forecast_reason"] = "Brak licznika energii pompy (pump_energy_entity) w konfiguracji."

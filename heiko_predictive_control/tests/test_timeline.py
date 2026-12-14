@@ -92,9 +92,9 @@ def test_g13_band_marks_and_next(conn):
         {"h": 13.0, "label": "+1", "info": "13:00: G13 przesunięcie krzywej +1", "kind": "g13"},
         {"h": 16.0, "label": "−3", "info": "16:00: G13 przesunięcie krzywej −3", "kind": "g13"},
         {"h": 21.0, "label": "baz.", "info": "21:00: G13 powrót do bazowego", "kind": "g13"}]
-    assert t["next"] == [{"at": "13:00", "text": "G13: przesunięcie krzywej +1"},
-                         {"at": "16:00", "text": "G13: przesunięcie krzywej −3"},
-                         {"at": "21:00", "text": "G13: powrót do bazowego"}]
+    assert t["next"] == [{"at": "13:00", "text": "G13: przesunięcie krzywej +1", "kind": "g13"},
+                         {"at": "16:00", "text": "G13: przesunięcie krzywej −3", "kind": "g13"},
+                         {"at": "21:00", "text": "G13: powrót do bazowego", "kind": "g13"}]
     assert [n["at"] for n in build(conn, now=NOW.replace(hour=16, minute=0))["next"]] == ["21:00"]
 
 
@@ -112,7 +112,7 @@ def test_running_test_today(conn):
     mark = next(m for m in t["marks"] if m["kind"] == "test")
     assert mark == {"h": 14.5, "label": "test", "info": "14:30: test „Test zapisu (poza sezonem)” ustawi 2", "kind": "test"}
     assert [m["h"] for m in t["marks"]] == [14.5] and t["g13_band"] is None      # test ma pierwszeństwo nad G13
-    assert t["next"][0] == {"at": "14:30", "text": "Test „Test zapisu (poza sezonem)”: nastawa 2"}
+    assert t["next"][0] == {"at": "14:30", "text": "Test „Test zapisu (poza sezonem)”: nastawa 2", "kind": "test"}
 
 
 @pytest.mark.parametrize("at, mark_h, next_at", [

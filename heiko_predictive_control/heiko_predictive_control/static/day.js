@@ -26,10 +26,7 @@ function render(d) {
 const pumpPln = d => (d.pump && d.pump.configured && !d.error ? nf(d.pump.pln) + " zł" : "—");
 
 // Skrót w nagłówku wiersza „Doba”: zawsze suma dzisiejsza.
-function setShort(text) {
-  const el = document.getElementById("day-short");
-  if (el) el.textContent = text;
-}
+const setShort = text => HPC.text("day-short", text);
 const dayShort = d => (d.error && !(d.total.kwh > 0) ? "brak danych" : `${nf(d.total.pln)} zł · ${nf(d.total.kwh, 1)} kWh`);
 
 // Oś doby (timeline.js) rysuje pasy i koszt z tych samych odpowiedzi.
@@ -52,9 +49,11 @@ async function loadToday() {
   }
 }
 
+let yesterdayOf = null;           // data, z której pobrano komplet danych za wczoraj
 async function loadYesterday() {
   try {
     const d = await HPC.getJSON("/api/day_summary?day=yesterday");
+    yesterdayOf = d.error ? null : new Date().toDateString();
     const el = document.getElementById("pump-cost-sub");
     if (el) el.textContent = `pompa dziś (podłoga i woda), wczoraj: ${pumpPln(d)}`;
     announce("hpc:yesterday", d);
@@ -76,5 +75,5 @@ function show(day) {
 tile.addEventListener("click", ev => { const b = ev.target.closest("[data-day]"); if (b) show(b.dataset.day); });
 loadToday();
 loadYesterday();
-setInterval(() => { if (!document.hidden) { loadToday(); loadYesterday(); } }, 300000);
+setInterval(() => { if (!document.hidden) { loadToday(); if (yesterdayOf !== new Date().toDateString()) loadYesterday(); } }, 300000);
 })();

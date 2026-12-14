@@ -39,6 +39,11 @@ def active(settings: dict) -> bool:
     return bool(settings.get("tail_cut_enabled", False)) and bool(settings.get("heiko_enabled"))
 
 
+def holding(conn) -> bool:
+    """Czy trwa odcięcie ogona (pompa stoi celowo)."""
+    return bool((dbm.get_setting(conn, STATE_KEY) or {}).get("forced"))
+
+
 def stale(st: dict, now: datetime) -> bool:
     """Czy odliczanie jest martwe: ostatni komplet danych starszy niż `MAX_GAP_MIN` (też dla kafla)."""
     seen = st.get("tail_seen") or st.get("tail_since")

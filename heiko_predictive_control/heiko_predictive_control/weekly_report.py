@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 
-from . import costs, ha_client, season, tariff_feed
+from . import costs, floor_learn, ha_client, season, tariff_feed
 from . import db as dbm
 from .day_summary import _tz
 
@@ -111,10 +111,12 @@ def run(conn, settings: dict, now: datetime, notify=ha_client.notify,
         return None
     if (dbm.get_setting(conn, STATE_KEY) or {}).get("week") == this_mon.isoformat():
         return None
+    if not settings.get("notify_service"):
+        return None                        # nie ma dokąd wysłać: bez zapytań do HA co godzinę
 
     cur_a, cur_b = this_mon - timedelta(days=7), this_mon - timedelta(days=1)
     prev_a, prev_b = this_mon - timedelta(days=14), this_mon - timedelta(days=8)
-    outdoor = settings.get("heiko_bootstrap_outdoor_entity") or settings.get("outdoor_temp_entity", "")
+    outdoor = floor_learn.outdoor_entity(settings)
     temps = _temps(outdoor, prev_a, this_mon, tz, get_statistics)
     cur = _summary(costs.build(conn, settings, cur_a, cur_b, local, "day"), temps)
     if cur["days"] == 0:

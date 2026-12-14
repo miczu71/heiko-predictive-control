@@ -27,6 +27,11 @@ _CURVE_AMBIENT = [f"number.heiko_heat_pump_curve_ambient_temp_{i}" for i in rang
 _CURVE_WATER = [f"number.heiko_heat_pump_curve_water_temp_{i}" for i in range(1, 6)]
 
 
+def outdoor_entity(settings: dict) -> str:
+    """Czujnik temperatury zewnętrznej do historii: bootstrap, a bez niego zwykły."""
+    return settings.get("heiko_bootstrap_outdoor_entity") or settings.get("outdoor_temp_entity", "")
+
+
 def season_window(now: datetime) -> tuple[datetime, datetime]:
     """Ostatni PEŁNY sezon grzewczy: 15.10 – 15.04 (UTC)."""
     end_year = now.year if (now.month, now.day) >= (4, 15) else now.year - 1
@@ -80,7 +85,7 @@ def bootstrap(conn, settings: dict, now: datetime,
     dopasowanie przejdzie bramkę jakości, także model (`floor_model_state`)."""
     info: dict = {"at": now.isoformat(timespec="minutes"), "ok": False}
     zones = _entities(settings.get("day_zone_temp_entities"), [])
-    outdoor = settings.get("heiko_bootstrap_outdoor_entity") or settings.get("outdoor_temp_entity", "")
+    outdoor = outdoor_entity(settings)
     energy = settings.get("pump_energy_entity", "")
     start, end = season_window(now)
     stats = get_statistics(zones + [outdoor, energy], start.isoformat(), end.isoformat())

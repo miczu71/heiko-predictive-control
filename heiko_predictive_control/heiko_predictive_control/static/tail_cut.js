@@ -35,10 +35,7 @@ function showState() {
   if (html !== shown) summary.innerHTML = shown = html;
 }
 
-function setShort(text) {
-  const el = document.getElementById("tail-cut-short");
-  if (el) el.textContent = text;
-}
+const setShort = text => HPC.text("tail-cut-short", text);
 
 // 1 odcięcie, 2–4 odcięcia, 5+ odcięć (z wyjątkiem 12–14).
 function cutsText(n) {

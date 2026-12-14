@@ -87,6 +87,7 @@ def comfort_alarm(conn, settings: dict, now: datetime, notify=ha_client.notify) 
 
 def standby_alarm(conn, settings: dict, now: datetime, notify=ha_client.notify) -> str | None:
     """Zwraca "alarm" (nowy epizod), "koniec" albo None (brak decyzji lub bez zmian)."""
+    from . import tail_cut                     # późny import: tail_cut -> experiments -> comfort
     now_ts = int(now.timestamp())
     samples = conn.execute(
         "SELECT t.ts AS ts, t.value AS value FROM telemetry t JOIN telemetry_keys k ON k.id = t.key_id "
@@ -94,9 +95,7 @@ def standby_alarm(conn, settings: dict, now: datetime, notify=ha_client.notify) 
         (now_ts - (STANDBY_HOURS * 60 + 20) * 60, now_ts)).fetchall()
     if not samples or now_ts - samples[0]["ts"] > STANDBY_MAX_GAP_MIN * 60:
         return None
-    cycle = conn.execute(
-        "SELECT ts, min_room_c, min_room_name, outdoor_temp_c FROM cycles "
-        "WHERE loop = 'heiko' ORDER BY id DESC LIMIT 1").fetchone()
+    cycle = dbm.latest_cycle(conn, "heiko")
     if cycle is None or now - datetime.fromisoformat(cycle["ts"]) > timedelta(minutes=30):
         return None
     room, outdoor = cycle["min_room_c"], cycle["outdoor_temp_c"]
@@ -124,7 +123,7 @@ def standby_alarm(conn, settings: dict, now: datetime, notify=ha_client.notify) 
     if room > target - STANDBY_ROOM_DELTA_C or outdoor >= STANDBY_OUTDOOR_MAX_C:
         return None
     if (not settings.get("heiko_enabled") or vacation.is_active(settings, now.date())
-            or (dbm.get_setting(conn, "tail_cut_state") or {}).get("forced")):
+            or tail_cut.holding(conn)):
         return None
     name = cycle["min_room_name"] or "Pokój"
     title = "Heiko Predictive: pompa stoi, dom stygnie"

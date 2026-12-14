@@ -120,5 +120,6 @@ HPC.chart = (el, opts) => {
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => charts.forEach(c => c.rebuild()));
 
   HPC.esc = esc; HPC.html = html;
+  HPC.text = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
   HPC.put = (id, markup) => { const el = document.getElementById(id); if (el) el.innerHTML = markup; };
 })();

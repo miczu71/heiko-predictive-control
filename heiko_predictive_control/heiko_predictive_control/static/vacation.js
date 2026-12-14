@@ -28,10 +28,7 @@ function shortWindow(d) {
   return "";
 }
 
-function setShort(text) {
-  const el = document.getElementById("vacation-short");
-  if (el) el.textContent = text;
-}
+const setShort = text => HPC.text("vacation-short", text);
 
 function dhwText(d) {
   const warn = d.dhw_warn === "brak" ? " — brak odczytu nastawy CWU" : d.dhw_warn === "min" ? " — minimum encji CWU wyższe niż cel" : "";

@@ -31,7 +31,11 @@ def _stale_label(stale_since: str | None) -> str:
 def _local_now(settings: dict) -> datetime:
     """Teraz w strefie z ustawień (domyślnie Europe/Warsaw), jako czas lokalny bez strefy — spójny z kluczami
     `tariff_hours`."""
-    return datetime.now(ZoneInfo(settings.get("timezone") or "Europe/Warsaw")).replace(tzinfo=None)
+    return _aware_now(settings).replace(tzinfo=None)
+
+
+def _aware_now(settings: dict) -> datetime:
+    return datetime.now(ZoneInfo(settings.get("timezone") or "Europe/Warsaw"))
 
 COSTS_MAX_DAYS = 400                   # maks. zakres /api/costs
 SEASON_TTL_S = 3600                    # tyle /api/season trzyma wynik w pamięci
@@ -148,6 +152,10 @@ def create_app(db_path: str,
     @app.get("/favicon.ico")
     def favicon():
         return "", 204
+
+    def today_fn(conn, settings: dict, now: datetime):
+        """Dzisiejszy koszt z biegów w toku — ten sam dla /api/costs i /api/season."""
+        return lambda: day_summary.build_today(conn, settings, get_states() or [], now, cache=day_summary.CACHE)
 
     def db_conn():
         return dbm.get_conn(db_path)
@@ -544,8 +552,7 @@ def create_app(db_path: str,
         conn = db_conn()
         try:
             data = costs.build(conn, settings, start, end, now, group,
-                               today_fn=lambda: day_summary.build_today(conn, settings, get_states() or [], now,
-                                                                        cache=day_summary.CACHE))
+                               today_fn=today_fn(conn, settings, now))
         finally:
             conn.close()
         return jsonify(data)
@@ -556,7 +563,7 @@ def create_app(db_path: str,
     def api_season():
         """Kafel „Sezon” (H4b): kWh / zł od 15.10, szacunek do 15.04 i porównanie z rokiem wcześniej. Tylko odczyt."""
         settings = get_settings()
-        now = datetime.now(ZoneInfo(settings.get("timezone") or "Europe/Warsaw"))
+        now = _aware_now(settings)
         key = now.date().isoformat()
         hit = season_cache.get(key)
         if hit and time.monotonic() - hit[0] < SEASON_TTL_S:
@@ -572,8 +579,7 @@ def create_app(db_path: str,
         conn = db_conn()
         try:
             data = season.build(conn, settings, now, get_statistics=statistics,
-                                today_fn=lambda: day_summary.build_today(conn, settings, get_states() or [], now,
-                                                                         cache=day_summary.CACHE))
+                                today_fn=today_fn(conn, settings, now))
         finally:
             conn.close()
         if not lts_failed:
@@ -587,7 +593,7 @@ def create_app(db_path: str,
     def api_day_extras():
         """Oś doby na Pulpicie: temperatury godzinowe, produkcja PV i prognoza (tylko dziś). Tylko odczyt."""
         settings = get_settings()
-        now = datetime.now(ZoneInfo(settings.get("timezone") or "Europe/Warsaw"))
+        now = _aware_now(settings)
         key = now.date().isoformat()
         hit = extras_cache.get(key)
         if hit and time.monotonic() - hit[0] < day_extras.CACHE_TTL_S:

@@ -64,7 +64,7 @@ def _g13(conn, settings: dict, now: datetime):
     if view is None:
         return None, [], []
     midnight = datetime.combine(now.date(), time())
-    upcoming = [(midnight + timedelta(hours=n["h"]), f"{n['h']:02d}:00", n["text"]) for n in view["next"]]
+    upcoming = [(midnight + timedelta(hours=n["h"]), f"{n['h']:02d}:00", n["text"], "g13") for n in view["next"]]
     return view["band"], view["marks"], upcoming
 
 
@@ -81,7 +81,7 @@ def _test(conn, now: datetime, test_view):
         marks = [{"h": 24.0 if midnight else _frac(at), "label": "test", "kind": "test",
                   "info": f"{at:%H:%M}: test „{test['title']}” ustawi {test['next_value']}"}]
     label = f"{at:%H:%M}" if today or midnight else f"{at:%d.%m %H:%M}"
-    return marks, [(at, label, f"Test „{test['title']}”: nastawa {test['next_value']}")]
+    return marks, [(at, label, f"Test „{test['title']}”: nastawa {test['next_value']}", "test")]
 
 
 def _tail(conn, now: datetime) -> list[dict]:
@@ -100,7 +100,7 @@ def build(conn, settings: dict, now: datetime, feed, test_view) -> dict:
                  "subtitle": "" if prices is None else _subtitle(prices, now.hour),
                  "peak_hours_text": "" if prices is None else _peak_text(prices),
                  "g13_band": None, "marks": [], "next": []}
-    upcoming: list[tuple[datetime, str, str]] = []
+    upcoming: list[tuple[datetime, str, str, str]] = []
     try:
         band, marks, steps = _g13(conn, settings, now)
         out["g13_band"] = band
@@ -119,5 +119,5 @@ def build(conn, settings: dict, now: datetime, feed, test_view) -> dict:
     except Exception:
         logger.warning("oś doby: pomijam odcięcia ogona", exc_info=True)
     out["marks"].sort(key=lambda m: m["h"])
-    out["next"] = [{"at": label, "text": text} for at, label, text in sorted(upcoming) if at > now]
+    out["next"] = [{"at": label, "text": text, "kind": kind} for at, label, text, kind in sorted(upcoming) if at > now]
     return out

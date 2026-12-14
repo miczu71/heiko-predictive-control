@@ -27,10 +27,7 @@ function compare(d) {
     + `Na stopniodzień: <strong>${nf(c.kwh_hdd)} kWh</strong>, rok wcześniej ${nf(c.prev_kwh_hdd)} kWh.</p>`;
 }
 
-function setShort(text) {
-  const el = document.getElementById("season-short");
-  if (el) el.textContent = text;
-}
+const setShort = text => HPC.text("season-short", text);
 
 function render(d) {
   const title = document.getElementById("season-title");

@@ -113,7 +113,7 @@ function drawNext() {
   const writtenDay = document.getElementById("writes-test-day");
   const items = (timeline.next || []).filter(n => {
     // krok testu stoi już w „Zapisach do pompy” — tu zostaje tylko ewentualna data
-    if (!written || !n.text.startsWith("Test „") || n.at.slice(-5) !== written.dataset.nextAt) return true;
+    if (!written || n.kind !== "test" || n.at.slice(-5) !== written.dataset.nextAt) return true;
     if (writtenDay) writtenDay.textContent = n.at.length > 5 ? ` (${n.at.slice(0, -6)})` : "";
     return false;
   });
