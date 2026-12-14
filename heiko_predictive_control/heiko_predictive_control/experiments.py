@@ -99,6 +99,7 @@ TARGET_WHAT = {"curve": "przesunięcia", "p0": "nastawy P0", "slot52": "opóźni
                "slot12": "maks. czasu sprężarki na min. obrotach (slot 12)"}
 TARGET_WHAT_ACC = {"curve": "przesunięcie", "p0": "nastawę P0", "slot52": "opóźnienie AH (slot 52)", "dhw": "nastawę CWU",
                    "slot12": "maks. czas sprężarki na min. obrotach (slot 12)"}
+TARGET_UNIT = {"slot12": " min", "slot52": " min", "dhw": " °C"}      # jednostka nastawy w tekstach
 
 _lock = threading.Lock()                   # tick z harmonogramu i przyciski z UI nie mogą się przeplatać
 
@@ -337,6 +338,11 @@ def g13_yield_test(conn):
     if engine.writes_target(defn)[0] in ("p0", *SINGLE_TARGETS) and "g13_peak" in (defn.get("coexist") or []):
         return None
     return test
+
+
+def _step_value(step: dict):
+    """Wartość kroku harmonogramu; dla P0 para (praca, postój)."""
+    return (step["value"], step["stop"]) if "stop" in step else step["value"]
 
 
 def _expected(test):
@@ -630,7 +636,7 @@ def _count_uncounted(conn, test):
     if test["step"] >= len(schedule) or _after_writes(expected, _last_writes(conn, test)) == expected:
         return test
     step = schedule[test["step"]]
-    if ((step["value"], step["stop"]) if "stop" in step else step["value"]) == _baseline(test):
+    if _step_value(step) == _baseline(test):
         return test
     conn.execute("UPDATE tests SET step = step + 1 WHERE id = ?", (test["id"],))
     conn.commit()
@@ -671,12 +677,17 @@ def abort(conn, settings: dict, now: datetime, reason: str = "przerwany przez u�
         return _abort(conn, settings, test, reason, now, writer, notify)
 
 
+def _each_is(current, a, b) -> bool:
+    """Czy każda część nastawy (P0: praca i postój osobno) równa się swojej części w `a` albo w `b`."""
+    parts = zip(*(v if isinstance(v, tuple) else (v,) for v in (current, a, b)))
+    return all(c in (x, y) for c, x, y in parts)
+
+
 def _is_own(current, expected, writes) -> bool:
     """Odczyt to wartość oczekiwana albo sprzed niepotwierdzonego zapisu testu (nie wszedł); P0: każda encja osobno."""
     unapplied = _after_writes(expected, [{"entity_id": w["entity_id"], "new": w["old"], "ok": True} for w in writes
                                          if w["confirmed_at"] in (None, NO_CONFIRMATION)])
-    values = zip(*(v if isinstance(v, tuple) else (v,) for v in (current, expected, unapplied)))
-    return all(c in (e, o) for c, e, o in values)
+    return _each_is(current, expected, unapplied)
 
 
 def _marker(conn, key: str, test) -> dict | None:
@@ -873,8 +884,7 @@ def _retry_restore(conn, settings: dict, now: datetime, get_numeric, writer, not
         return
     else:
         # P0: po częściowym zapisie każda encja z osobna ma wartość z testu albo wyjściową.
-        values = zip(*(v if isinstance(v, tuple) else (v,) for v in (current, expected, baseline)))
-        if all(c in (e, b) for c, e, b in values):
+        if _each_is(current, expected, baseline):
             try:
                 _write_to(conn, settings, test, current, baseline, now, writer)
             except ValueError as exc:
@@ -890,8 +900,8 @@ def _read_lost_since(conn, test, current, now: datetime) -> datetime | None:
     if current is not None:
         _clear_setting(conn, READ_LOST_KEY)
         return None
-    lost = dbm.get_setting(conn, READ_LOST_KEY)
-    if not lost or lost["test_id"] != test["id"]:
+    lost = _marker(conn, READ_LOST_KEY, test)
+    if lost is None:
         lost = {"test_id": test["id"], "since": _iso(now)}
         dbm.set_setting(conn, READ_LOST_KEY, lost)
     return datetime.fromisoformat(lost["since"])
@@ -996,7 +1006,7 @@ def tick(conn, settings: dict, now: datetime, get_numeric=ha_client.get_numeric_
             step = schedule[test["step"]]
             if now < datetime.fromisoformat(step["at"]):
                 return {"status": RUNNING, "next": step}
-            target_value = (step["value"], step["stop"]) if "stop" in step else step["value"]
+            target_value = _step_value(step)
             if target_value != current and not _write_to(conn, settings, test, current, target_value, now, writer):
                 return _abort(conn, settings, test, "HA odrzuciło zapis", now, writer, notify,
                               force=isinstance(target_value, tuple))

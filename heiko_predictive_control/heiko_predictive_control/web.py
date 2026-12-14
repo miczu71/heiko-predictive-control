@@ -59,7 +59,7 @@ def _running_test_view(conn) -> Optional[dict]:
             nxt = schedule[step]
             view["next_at"] = nxt["at"][11:16]
             view["next_iso"] = nxt["at"]
-            unit = {"slot12": " min", "slot52": " min", "dhw": " °C"}.get(engine.writes_target(defn)[0], "")
+            unit = experiments.TARGET_UNIT.get(engine.writes_target(defn)[0], "")
             view["next_value"] = (f"{nxt['value']:g}/{nxt['stop']:g}" if "stop" in nxt else f"{nxt['value']:g}{unit}")
     except (ValueError, KeyError, TypeError):
         logger.warning("pulpit: nieczytelny plan testu #%s", test["id"], exc_info=True)

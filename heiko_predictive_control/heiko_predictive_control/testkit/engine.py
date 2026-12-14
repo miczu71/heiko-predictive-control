@@ -272,8 +272,8 @@ def result(conn, settings: dict, test, now: datetime) -> dict:
 
 def _gap_warnings(conn, test) -> list[str]:
     """Przerwy w działaniu add-onu, po których test został wznowiony (doby z przerwą zostają w miarach)."""
-    stored = ex.dbm.get_setting(conn, ex.GAPS_KEY)
-    if not stored or stored["test_id"] != test["id"]:
+    stored = ex._marker(conn, ex.GAPS_KEY, test)
+    if not stored:
         return []
     out = []
     for gap in stored["gaps"]:
