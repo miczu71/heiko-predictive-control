@@ -121,3 +121,14 @@ startuję go od nowa. To wydanie to **0.31.0** (H4a–c + nowy Pulpit), a H2 prz
   szczegóły w `/config/docs/ROADMAP_heiko.md`).
 - H4a–d ZROBIONE 14.12. Dalej tylko na datę: H1c 17.12, H2 od 29.12 (0.31.0, po werdykcie `slot12_ab`), potem
   `wt land` `wt/h4` i wydanie 0.32.0 (CHANGELOG; obejrzeć kafel „Sezon” na żywych danych).
+- **H5c ZROBIONE 14.12:** wydanie 0.31.0 (simplify + code review z trzema recenzentami, poprawki), na żywo na 400 i 1280 px
+  bez błędów w konsoli. `pv_energy_entity` ustawione. Test `slot12_ab` wystartowany od nowa (id 15, doby 15–28.12).
+
+## Stan po 0.31.0 (14.12) — zastępuje wcześniejsze numery wersji
+- H1c: 17.12 (bez zmian, doby testu 15 są te same).
+- H2 (higiena testkitu): od 29.12, po werdykcie `slot12_ab`, jako **0.32.0**. H4 jest już wydane.
+- Do H2, odłożone z przeglądu 0.31.0: tytuł testu testkitu na Pulpicie to surowy klucz (`slot12_ab`); oś doby nie
+  pokazuje docisku G13 w urlopie; brak encji prognozy PV blokuje cache `/api/day_extras`; `comfort_alarm` nie ponawia
+  nieudanego powiadomienia; po zmianie daty otwarta karta trzyma stare wykresy przy błędzie odświeżania; raport
+  tygodniowy bez LTS pomija wiersz „na stopniodzień”; brak testów zachowania nowego JS i podpięcia zadań w `main.py`.
+
