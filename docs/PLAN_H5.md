@@ -103,3 +103,28 @@ zostaje — używa go `/ogrzewanie`).
 Testy (TDD dla pola taryfy): pełna doba, niepełna doba, brak zmiany ceny do północy, zmiana czasu nie dotyczy
 sezonu testu; `test_web.py` (id `day-tile`, `season-tile` z `hidden`, stany zapisów). Potem pełny zestaw i przegląd
 w przeglądarce na serwerze demo (`handoffs/heiko-pulpit-demo.py`) przy 400 i 1280 px, konsola bez błędów.
+
+## Zmiana zakresu (user, 14.12): oś doby „1–3 widoczne, reszta rozwijana”, całość w 0.31.0
+Zastępuje punkt 2 („Oś doby”) i 3 sekcji Wykonawca oraz zdanie „jedno nowe pole”. Reszta sekcji obowiązuje.
+Wzór: `~/.claude/mods-data/auto-handoff/handoffs/heiko-h5a-os-doby.{html,py}` + `heiko-h5a-os-lanes.json`
+(M = część widoczna, W = po rozwinięciu), zrzuty `/config/playwright/h5a-os-*.png`.
+
+**Widoczne w karcie** (wspólna oś 0–24, znacznik „teraz” przez wszystkie wiersze):
+- cena jako wysokość słupka (24 godziny, `TariffFeed.at`), podpis ceny nad każdym ciągłym odcinkiem;
+- pasy pracy: podłogówka, CWU, klima poddasza, z biegów doby łącznie z trwającymi (te same dane co `day_summary.build_today`);
+- wiersz „Plan”: okno G13 i zmiany przesunięcia, następny krok testu, odcięcia ogona, które już były (przyszłych nie zgadujemy);
+- dotknięcie słupka, pasa albo znacznika pokazuje godziny, kWh i zł w polu `aria-live` (elementy dostępne też z klawiatury);
+- pod osią lista zaplanowanych zmian i stany dawnych „Zapisów do pompy” (punkt 3 sekcji Wykonawca).
+
+**Rozwijane** (`<details>` „Temperatury, PV i koszt”; dane pobierane dopiero po rozwinięciu, osobne API tylko do odczytu),
+wykresy pod tą samą osią, wyższe niż w makiecie i z opisanymi skalami (opis nie zasłania linii):
+- temperatura zewnętrzna (`outdoor_temp_entity`) i najzimniejszy pokój stref dziennych wybierany z danych
+  (nie czujnik na sztywno), z progiem `g13_peak_min_room_c`;
+- PV: produkcja godzinowa (słupki) z licznika energii (w HA `sensor.energy_pv`; `inverter_pv_power` nie ma statystyk)
+  i prognoza (Solcast `sensor.solcast_pv_forecast_forecast_today`, atrybut `detailedHourly`). Encje jako nowe
+  ustawienia z domyślnymi w kodzie (publiczne repo: domyślne neutralne albo puste, wartość u usera w opcjach);
+  brak encji → wiersza nie ma;
+- koszt narastający dziś i wczoraj, liczony z biegów (nie z równego rozłożenia sumy dobowej jak w makiecie).
+
+Testy (TDD): budowa segmentów ceny i pasów (bieg przez północ, trwający, pusta doba), najzimniejszy pokój,
+brak encji PV/prognozy, niedostępne statystyki HA, koszt narastający zgodny z `day_summary`.
