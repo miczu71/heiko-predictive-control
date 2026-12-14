@@ -14,7 +14,7 @@ from heiko_predictive_control.testkit.builtin import BUILTIN
 
 TZ = ZoneInfo("Europe/Warsaw")
 SETTINGS = {"heiko_enabled": True, "advisor_notify_service": "notify.x", "timezone": "Europe/Warsaw",
-            "cycle_interval_min": 15}
+            "cycle_interval_min": 15, "pump_energy_entity": "sensor.energy"}
 T0 = datetime(2026, 10, 7, 10, 0)          # środa
 STEP = timedelta(minutes=15)
 KWH = {"A": 20.0, "B": 24.0}               # przy 4°C (HDD 10): A 2,0, B 2,4 kWh/HDD
