@@ -9,7 +9,7 @@ const day = iso => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
 
 function row([key, label], totals) {
   const d = totals[key];
-  return `<tr${key === "total" ? ' class="total"' : ""}><th scope="row">${esc(label)}</th><td>${nf(d.kwh)} kWh</td><td>${nf(d.pln)} zł</td></tr>`;
+  return `<tr${key === "total" ? ' class="total"' : ""}><th scope="row">${esc(label)}</th><td>${nf(d.kwh, 0)} kWh</td><td>${nf(d.pln, 0)} zł</td></tr>`;
 }
 
 function forecast(d) {
