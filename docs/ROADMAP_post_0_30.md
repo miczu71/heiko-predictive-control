@@ -81,6 +81,8 @@ Rollback każdego punktu: wydanie 0.31.0.
 **H4d. Szukanie słowa błędów w ramce chmury** — REA i zrzuty ramek, tylko odczyt, limit ok. 2 h, niezależne od testu.
 - Znane: kody i bity (`Err1`/`Err2`), nieznane: indeks w ramce realtime (`~/re/heiko/RAPORT_E2.md`).
 - Znalezione → sensor w `heiko-heatpump-ha` i alert w add-onie (osobny plan, po 28.12). Nie → notatka, punkt odłożony.
+- **ZROBIONE 14.12:** `Err1` = slot 0, `Err2` = slot 1 ramki realtime, **surowe uint32 LE** (nie float). Ustalone
+  statycznie; na żywym błędzie nie sprawdzone. Dalej: plan sensora w integracji (lista aktywnych kodów + opisy) i alertu.
 
 Kolejność: H4d i kod H4a–c w trakcie testu → 28.12 werdykt → H2 (0.31.0) → H4 (0.32.0).
 
