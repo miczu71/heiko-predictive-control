@@ -65,6 +65,10 @@ Rollback każdego punktu: wydanie 0.31.0.
 - DONE: testy warunków i wyjątków; **przed wydaniem przebieg po historii z bazy add-onu i liczba fałszywych alarmów**
   (pompa może normalnie stać z pokojem lekko poniżej celu). Jeśli są, wracam do progów z userem.
 
+- **ZROBIONE 14.12** (`PLAN_H4a.md`): commit `ee77ec7` na gałęzi `wt/h4`, 48 testów, verifier APPROVE. Przebieg
+  po historii 26.09–14.12 prawdziwą funkcją: 0 alarmów (bez wyjątku urlopu: 1). Kod H4a–c zbiera się na
+  `wt/h4`; na `main` (`wt land`) dopiero po wydaniu 0.31.0, żeby H4 nie weszło do 0.31.0. CHANGELOG przy wydaniu 0.32.0.
+
 **H4b. Kafel „Sezon”** (15.10–15.04).
 - Koszt i kWh od 15.10: podłogówka, CWU, klima poddasza, z rozbiciem (`costs.build`).
 - Prognoza do 15.04: kWh/HDD tego sezonu × HDD pozostałych dni z zimy 2025/26 (LTS temp. zewn.), po średniej cenie
