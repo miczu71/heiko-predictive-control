@@ -101,7 +101,8 @@ Zmienia wcześniejszą kolejność: H4 nie czeka na 28.12. Wydanie przerwie test
 startuję go od nowa. To wydanie to **0.31.0** (H4a–c + nowy Pulpit), a H2 przesuwa się na 0.32.0.
 - H5a: 3–4 warianty góry Pulpitu (prototyp + zrzuty), wybór usera. ZROBIONE 14.12: wybrany **B „Teraz i oś doby”**
   (sekcja Wykonawca w `PLAN_H5.md`).
-- H5b: wdrożenie wybranego wariantu na `wt/h4`.
+- H5b: wdrożenie wybranego wariantu na `wt/h4`. ZROBIONE 14.12: commity `5e33e41` (dane), `48cd9c9` (UI), pełny
+  zestaw zielony, verifier APPROVE, przegląd na demo 400/1280 px i ciemny motyw bez błędów w konsoli.
 - H5c: `wt land` → `simplify` → `code-review` → `release` → aktualizacja → nowy start `slot12_ab` → weryfikacja.
 
 ## Weryfikacja
