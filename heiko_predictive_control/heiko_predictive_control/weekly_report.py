@@ -75,7 +75,7 @@ def _message(cur: dict, prev: dict | None) -> str:
     lines = [
         _line("Zużycie", f"{_kwh(cur['kwh'])}, {_pln(cur['pln'])}",
               None if p is None else f"{_kwh(p['kwh'])}, {_pln(p['pln'])}"),
-        _line("Na stopniodzień", None if cur["kwh_hdd"] is None else f"{_dec(cur['kwh_hdd'])} kWh",
+        _line("Na stopniodzień", "brak danych" if cur["kwh_hdd"] is None else f"{_dec(cur['kwh_hdd'])} kWh",
               None if p is None or p["kwh_hdd"] is None else _dec(p["kwh_hdd"])),
         _line("Tania strefa", None if cur["cheap"] is None else _pct(cur["cheap"]),
               None if p is None or p["cheap"] is None else _pct(p["cheap"])),

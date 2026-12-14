@@ -47,8 +47,10 @@ def _running_test_view(conn) -> Optional[dict]:
     test = experiments.running_test(conn)
     if test is None:
         return None
+    from .testkit import engine                       # leniwie: testkit importuje SETTING_RANGES z web
     kind = experiments.KINDS.get(test["kind"])
-    view = {"title": kind.title if kind else test["kind"], "next_at": None, "next_value": None, "next_iso": None}
+    title = engine.frozen_def(test).get("title") or (kind.title if kind else test["kind"])
+    view = {"title": title, "next_at": None, "next_value": None, "next_iso": None}
     try:
         schedule = json.loads(test["schedule"])
         step = test["step"]
@@ -606,7 +608,7 @@ def create_app(db_path: str,
         if hit and time.monotonic() - hit[0] < day_extras.CACHE_TTL_S:
             return jsonify(hit[1])
         data, complete = day_extras.build(settings, house, now, get_state, ha_client.get_history,
-                                          ha_client.get_statistics)
+                                          ha_client.get_statistics, is_missing=ha_client.entity_missing)
         if complete:                       # po błędzie HA następne wejście pyta od nowa
             extras_cache.clear()
             extras_cache[key] = (time.monotonic(), data)

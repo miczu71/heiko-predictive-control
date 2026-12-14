@@ -107,13 +107,13 @@ def _actual(entity: str, now: datetime, get_statistics) -> tuple[list, bool]:
     return out, True
 
 
-def _forecast(entity: str, now: datetime, get_state) -> tuple[list | None, bool]:
-    """Dzisiejsze godziny z atrybutu `detailedHourly`. `get_state` nie odróżnia braku encji od błędu HA,
-    więc brak stanu liczy się jako błąd (bez cache)."""
+def _forecast(entity: str, now: datetime, get_state, is_missing) -> tuple[list | None, bool]:
+    """Dzisiejsze godziny z atrybutu `detailedHourly`. Brak stanu to błąd (bez cache), chyba że `is_missing`
+    potwierdzi, że encji po prostu nie ma."""
     try:
         state = get_state(entity)
         if state is None:
-            return None, False
+            return None, is_missing(entity)
         out = []
         for item in (state.get("attributes") or {}).get("detailedHourly") or []:
             t = datetime.fromisoformat(str(item["period_start"]))
@@ -126,7 +126,8 @@ def _forecast(entity: str, now: datetime, get_state) -> tuple[list | None, bool]
     return out or None, True
 
 
-def build(settings: dict, house, now: datetime, get_state, get_history, get_statistics) -> tuple[dict, bool]:
+def build(settings: dict, house, now: datetime, get_state, get_history, get_statistics,
+          is_missing=lambda entity: False) -> tuple[dict, bool]:
     """(dane, komplet). `now` ze strefą z ustawień; komplet = False po błędzie HA (nie cache'uj). Brak danych to pusta
     seria / None i etykieta w `unavailable`."""
     temps, complete = _temps(settings, house, now, get_state, get_history)
@@ -135,7 +136,8 @@ def build(settings: dict, house, now: datetime, get_state, get_history, get_stat
     entity = settings.get("pv_energy_entity") or ""
     if entity:
         actual, ok_actual = _actual(entity, now, get_statistics)
-        forecast, ok_forecast = _forecast(settings.get("pv_forecast_entity") or PV_FORECAST_DEFAULT, now, get_state)
+        forecast, ok_forecast = _forecast(settings.get("pv_forecast_entity") or PV_FORECAST_DEFAULT, now, get_state,
+                                          is_missing)
         complete = complete and ok_actual and ok_forecast
         pv = {"actual": actual, "forecast": forecast}
         if not actual:

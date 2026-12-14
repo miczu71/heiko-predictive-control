@@ -83,23 +83,29 @@ def timeline_view(conn, settings: dict, now: datetime) -> dict | None:
     from .testkit import engine                     # późny import, jak w _test_overlay
     settings = engine.effective(conn, settings, now)
     st = dbm.get_setting(conn, g13_exec.STATE_KEY) or {}
-    if _status(settings, st, now.date()) != "active" or experiments.g13_yield_test(conn) is not None:
+    status = _status(settings, st, now.date())
+    if status not in ("active", "vacation") or experiments.g13_yield_test(conn) is not None:
         return None                                    # test z pierwszeństwem: tryb dziś niczego nie przestawi
     window = g13_peak.window_from_feed(tariff_feed.for_settings(conn, settings), now.date())
     if window is None or window.empty:
         return None
-    cfg = g13_exec._config(settings)
-
     def signed(v: float) -> str:
         return "0" if v == 0 else f"{v:+g}".replace("-", "\u2212")
 
-    peak = f"przesunięcie krzywej {signed(cfg.peak_shift)}"
-    steps = [(window.start, signed(cfg.peak_shift), peak)]
-    if window.preheat_from < window.start:
-        steps.insert(0, (window.preheat_from, signed(cfg.preheat_shift),
-                         f"przesunięcie krzywej {signed(cfg.preheat_shift)}"))
-    if window.end < 24:
-        steps.append((window.end, "baz.", "powrót do bazowego"))
+    if status == "vacation":                           # urlop: docisk −3 w oknie szczytu (vacation_exec), poza nim krzywa urlopowa
+        peak = f"urlop: szczyt {signed(-vacation.SHIFT_LIMIT)}"
+        steps = [(window.start, signed(-vacation.SHIFT_LIMIT), peak)]
+        if window.end < 24:
+            steps.append((window.end, "urlop", "powrót do krzywej urlopowej"))
+    else:
+        cfg = g13_exec._config(settings)
+        peak = f"przesunięcie krzywej {signed(cfg.peak_shift)}"
+        steps = [(window.start, signed(cfg.peak_shift), peak)]
+        if window.preheat_from < window.start:
+            steps.insert(0, (window.preheat_from, signed(cfg.preheat_shift),
+                             f"przesunięcie krzywej {signed(cfg.preheat_shift)}"))
+        if window.end < 24:
+            steps.append((window.end, "baz.", "powrót do bazowego"))
     return {
         "band": {"from": window.start, "to": window.end,
                  "info": f"G13 {window.start:02d}:00–{window.end:02d}:00: {peak}"},

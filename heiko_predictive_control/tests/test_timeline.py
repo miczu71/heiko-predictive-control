@@ -155,3 +155,21 @@ def test_g13_hidden_while_a_test_takes_priority(conn, monkeypatch):
     monkeypatch.setattr(experiments, "g13_yield_test", lambda c: {"id": 1})
     t = build(conn)
     assert t["g13_band"] is None and not [m for m in t["marks"] if m["kind"] == "g13"]
+
+
+def test_running_testkit_kind_shows_title_not_key(conn):
+    seed(conn)
+    conn.execute("INSERT INTO tests (kind, status, started, schedule, step, baseline) "
+                 "VALUES ('slot12_ab', 'w_toku', '2026-11-06T09:00:00', ?, 0, 0)",
+                 (json.dumps([{"at": "2026-11-06T14:30", "value": 5}]),))
+    conn.commit()
+    t = build(conn)
+    assert t["next"][0]["text"] == "Test „Sprężarka na min. obrotach: 5 vs 60 min”: nastawa 5"
+
+
+def test_g13_band_shown_in_vacation_mode(conn):
+    seed(conn)
+    vacation = {**ON, "vacation_enabled": True, "vacation_from": "2026-11-01", "vacation_to": "2026-11-20"}
+    t = build(conn, settings=vacation)
+    assert t["g13_band"] == {"from": 16, "to": 21, "info": "G13 16:00–21:00: urlop: szczyt −3"}
+    assert [(m["h"], m["label"]) for m in t["marks"] if m["kind"] == "g13"] == [(16.0, "−3"), (21.0, "urlop")]

@@ -239,8 +239,11 @@ for (const type of ["click", "focusin"]) {
   });
 }
 document.addEventListener("hpc:live", ev => { if (ev.detail.timeline) { timeline = ev.detail.timeline; draw(); } });
-document.addEventListener("hpc:day", ev => { dayFailed = !ev.detail; day = ev.detail || day; draw(); });
-document.addEventListener("hpc:yesterday", ev => { yesterday = ev.detail || yesterday; draw(); });
+// Po nieudanym odświeżeniu zostają tylko dane z właściwej doby (po zmianie daty stare znikają).
+const isoDay = back => { const d = new Date(); d.setDate(d.getDate() - back); return d.toLocaleDateString("sv-SE"); };
+const sameDay = (data, back) => (data && data.day === isoDay(back) ? data : null);
+document.addEventListener("hpc:day", ev => { dayFailed = !ev.detail; day = ev.detail || sameDay(day, 0); draw(); });
+document.addEventListener("hpc:yesterday", ev => { yesterday = ev.detail || sameDay(yesterday, 1); draw(); });
 extras.addEventListener("toggle", () => {
   if (!extras.open) return;
   drawExtras();

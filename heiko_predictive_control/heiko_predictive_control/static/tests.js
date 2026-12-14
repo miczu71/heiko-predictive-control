@@ -73,7 +73,7 @@ function renderActive(t) {
     <header><span class="badge kind-test">w toku</span><strong>${esc(kind ? kind.title : t.kind)}</strong></header>
     <p class="sub">Start ${when(t.started)}${overlay ? "" : ` · wartość wyjściowa ${back} · teraz zlecone ${val(t.expected, t.expected_stop, t.target)}${waiting}`}</p>
     ${t.schedule.length ? stepsList(t.schedule, t.step) : daysList(t.arms_by_day, true)}
-    <div class="actions"><button type="button" class="danger" data-abort>${overlay ? "Przerwij test" : `Przerwij i przywróć ${back}`}</button>
+    <div class="actions"><button type="button" class="danger" data-abort>${overlay ? "Przerwij" : `Przerwij i przywróć ${back}`}</button>
       <span class="decision-status" role="status"></span></div></article>`);
 }
 

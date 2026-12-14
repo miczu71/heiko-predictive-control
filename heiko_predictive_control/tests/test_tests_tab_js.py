@@ -50,3 +50,44 @@ def test_passed_badge(passed, expected):
 def test_passed_badge_for_inertia_keeps_model_note():
     assert js("passedNote('bezwladnosc', {identified: false, confirmed: 2, writes: 2})") == \
         " · model niezidentyfikowany · zapisy 2/2 potwierdzone"
+
+
+RENDER_SCRIPT = """
+const fs = require("fs"), vm = require("vm");
+const el = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => "" : el, apply: () => el, set: () => true });
+const out = {};
+const ctx = { console, document: el, location: el, setTimeout, setInterval() {}, fetch: el,
+  HPC: { esc: s => String(s), put: (id, h) => { out[id] = h; }, term: (_, t) => t, getJSON: () => new Promise(() => {}), base: "" } };
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), ctx);
+vm.runInContext(process.argv[2], ctx);
+console.log(JSON.stringify(out["tests-active"]));
+"""
+
+
+def render_active(test):
+    data = {"kinds": [{"key": "slot12_ab", "title": "Slot 12: 5 vs 60 min"}], "confirm_min": 30}
+    expr = f"data = {json.dumps(data)}; renderActive({json.dumps(test)})"
+    out = subprocess.run(["node", "-e", RENDER_SCRIPT, str(TESTS_JS), expr], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def active(target, **extra):
+    t = {"kind": "slot12_ab", "target": target, "started": "2026-12-14T10:00:00", "baseline": 0,
+         "baseline_stop": None, "expected": 0, "expected_stop": None, "pending_since": None,
+         "schedule": [], "arms_by_day": {"2026-12-15": "A", "2026-12-16": "B"}, "step": 0}
+    t.update(extra)
+    return t
+
+
+def test_overlay_active_shows_only_abort_label():
+    html = render_active(active(None))
+    assert "wartość wyjściowa" not in html
+    assert "przywróć" not in html
+    assert ">Przerwij<" in html
+
+
+def test_write_active_keeps_restore_label():
+    html = render_active(active(20.0, baseline=20.0, expected=18.0))
+    assert "wartość wyjściowa" in html
+    assert ">Przerwij i przywróć" in html

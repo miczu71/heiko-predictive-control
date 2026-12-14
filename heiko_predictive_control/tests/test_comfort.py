@@ -205,3 +205,18 @@ def test_standby_alarm_with_30_min_interval():
     _cycle(conn, NOW - timedelta(minutes=30), 18.9)
     settings = {**SB_SETTINGS, "cycle_interval_min": 30}
     assert comfort.standby_alarm(conn, settings, NOW, notify=Sink()) == "alarm"
+
+
+def test_failed_notify_is_retried_next_cycle():
+    class FailSink(Sink):
+        def __call__(self, service, title, message):
+            self.sent.append((service, title, message))
+            return False
+
+    conn = _conn([18.0, 17.9, 17.8])
+    assert comfort.comfort_alarm(conn, SETTINGS, NOW, notify=FailSink()) is None     # nie wyszło: epizod niezaznaczony
+    sink = Sink()
+    assert comfort.comfort_alarm(conn, SETTINGS, NOW, notify=sink) == "alarm"       # ponowienie w następnym przebiegu
+    assert len(sink.sent) == 1
+    assert comfort.comfort_alarm(conn, SETTINGS, NOW, notify=sink) is None          # po sukcesie cisza
+    assert len(sink.sent) == 1

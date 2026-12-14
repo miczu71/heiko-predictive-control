@@ -40,6 +40,15 @@ def get_state(entity_id: str) -> dict | None:
     return None
 
 
+def entity_missing(entity_id: str) -> bool:
+    """True tylko, gdy HA odpowiada, że encji nie ma (404). Błąd połączenia i inne kody to False."""
+    try:
+        resp = requests.get(f"{_BASE}/states/{entity_id}", headers=_headers(), timeout=10)
+        return resp.status_code == 404
+    except requests.RequestException:
+        return False
+
+
 def get_numeric_state(entity_id: str) -> float | None:
     data = get_state(entity_id)
     if not data:

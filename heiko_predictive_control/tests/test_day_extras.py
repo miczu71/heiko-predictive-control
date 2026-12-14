@@ -92,6 +92,13 @@ def test_missing_forecast_entity_or_attribute():
         assert data["unavailable"] == ["prognoza PV"]
 
 
+def test_absent_forecast_entity_is_complete_but_ha_error_is_not():
+    for missing in (True, False):
+        _, ok = day_extras.build(SETTINGS, HOUSE, NOW, lambda e: None if e == FC else STATES.get(e), history,
+                                 statistics, is_missing=lambda e: missing)
+        assert ok is missing
+
+
 def test_default_forecast_entity():
     asked = []
 

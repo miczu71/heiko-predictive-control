@@ -233,7 +233,7 @@ def test_lts_unavailable_report_without_degree_days(conn, build):
     result, notify, _ = run(conn, MON_8, {}, lts=Lts(None))
     assert result == "sent"
     msg = notify.calls[0][2]
-    assert "Na stopniodzień" not in msg
+    assert "Na stopniodzień: brak danych" in msg
     assert msg.startswith("Zużycie: 85 kWh, 62 zł (poprzednio 76 kWh, 55 zł)")
 
 
