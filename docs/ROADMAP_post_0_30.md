@@ -85,6 +85,9 @@ Rollback każdego punktu: wydanie 0.31.0.
 - Wysłany raz na tydzień także po restarcie (znacznik w bazie).
 - DONE: testy terminu, braku duplikatu i tygodnia z dziurami w danych.
 
+- **ZROBIONE 14.12** (`PLAN_H4c.md`): commit `920ad76` na `wt/h4`, pełny zestaw 1482 testy, verifier APPROVE.
+  Spóźniony raport (add-on wyłączony w poniedziałek) idzie w dowolny dzień tego tygodnia.
+
 **H4d. Szukanie słowa błędów w ramce chmury** — REA i zrzuty ramek, tylko odczyt, limit ok. 2 h, niezależne od testu.
 - Znane: kody i bity (`Err1`/`Err2`), nieznane: indeks w ramce realtime (`~/re/heiko/RAPORT_E2.md`).
 - Znalezione → sensor w `heiko-heatpump-ha` i alert w add-onie (osobny plan, po 28.12). Nie → notatka, punkt odłożony.
@@ -107,3 +110,5 @@ Kolejność: H4d i kod H4a–c w trakcie testu → 28.12 werdykt → H2 (0.31.0)
 - H3 ZAMKNIĘTE (14.12, decyzja usera): następca `pompa_fix` zamknięty (robi to odcinanie ogona); miernik ciepła —
   na razie nie; karta podłogówki (4c) — ZROBIONE 14.12 (tylko dashboard HA,
   szczegóły w `/config/docs/ROADMAP_heiko.md`).
+- H4a–d ZROBIONE 14.12. Dalej tylko na datę: H1c 17.12, H2 od 29.12 (0.31.0, po werdykcie `slot12_ab`), potem
+  `wt land` `wt/h4` i wydanie 0.32.0 (CHANGELOG; obejrzeć kafel „Sezon” w przeglądarce).
