@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from . import (__version__, advisor, battery_replay, comfort, attic_runs, cycle, dhw_cycles, experiments, floor_learn, g13_exec, ha_client, heating_runs, kpi, layout,
+from . import (__version__, advisor, battery_replay, comfort, weekly_report, attic_runs, cycle, dhw_cycles, experiments, floor_learn, g13_exec, ha_client, heating_runs, kpi, layout,
                summaries, tail_cut, tariff_feed, telemetry, vacation, vacation_exec)
 from . import attic as attic_mod
 from . import db as dbm
@@ -405,6 +405,18 @@ def main() -> None:
         finally:
             c.close()
 
+    def run_weekly_report() -> None:
+        """Raport tygodniowy (H4c): powiadomienie w poniedziałek od 8:00, raz na tydzień; tylko odczyt i `notify`."""
+        c = dbm.get_conn(db_path)
+        try:
+            sent = weekly_report.run(c, dbm.get_all_settings(c), datetime.now())
+            if sent is not None:
+                logger.info("Raport tygodniowy wysłany")
+        except Exception:
+            logger.exception("Raport tygodniowy nieudany")
+        finally:
+            c.close()
+
     def run_tail_cut() -> None:
         """Odcinanie „ogona” grzania (domyślnie wyłączone): przełączenie Auto → CWU → Auto, co minutę."""
         c = dbm.get_conn(db_path)
@@ -485,6 +497,7 @@ def main() -> None:
     scheduler.add_job(run_telemetry, "interval", minutes=initial.get("cycle_interval_min") or 15,
                        next_run_time=datetime.now() + timedelta(seconds=10), max_instances=1, coalesce=True)
     scheduler.add_job(daily_summaries, "cron", hour=0, minute=20, max_instances=1, coalesce=True)
+    scheduler.add_job(run_weekly_report, "cron", minute=0, max_instances=1, coalesce=True)
     def startup_backfills() -> None:
         """Po starcie po kolei: replay składu baterii, potem streszczenia i backfille (korzystają ze składu)."""
         for job in (battery_mix_replay, daily_summaries, dhw_cycles_backfill, attic_runs_backfill, heating_runs_backfill):

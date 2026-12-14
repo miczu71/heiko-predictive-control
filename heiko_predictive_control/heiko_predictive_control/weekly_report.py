@@ -1,0 +1,130 @@
+"""Raport tygodniowy (H4c, `docs/PLAN_H4c.md`): w poniedziałek od 8:00 jedno powiadomienie o poprzednim tygodniu
+(zużycie, stopniodnie, tania strefa, poddasze) z nawiasem na tydzień wcześniej. **Tylko odczyt** pompy i HA; zapisuje
+wyłącznie znacznik wysyłki w `settings` bazy."""
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta
+
+from . import costs, ha_client, season, tariff_feed
+from . import db as dbm
+from .day_summary import _tz
+
+STATE_KEY = "weekly_report_state"
+SEND_HOUR = 8
+NON_CHEAP_ZONES = frozenset({"all", "no_tariff"})     # nie wchodzą do mianownika udziału taniej strefy
+
+
+def _kwh(v: float) -> str:
+    return f"{round(v)} kWh"
+
+
+def _pln(v: float) -> str:
+    return f"{round(v)} zł"
+
+
+def _dec(v: float) -> str:
+    return f"{v:.2f}".replace(".", ",")
+
+
+def _pct(v: float) -> str:
+    return f"{round(v * 100)}%"
+
+
+def _kwh_hdd(buckets: list[dict], temps: dict[date, float]) -> float | None:
+    """Σ kWh / Σ stopniodni po dobach z temperaturą i kWh > 0; None, gdy Σ stopniodni <= 0."""
+    kwh_sum = hdd_sum = 0.0
+    for b in buckets:
+        kwh = b["total"]["kwh"]
+        temp = temps.get(date.fromisoformat(b["key"]))
+        if temp is None or kwh <= 0:
+            continue
+        kwh_sum += kwh
+        hdd_sum += season._hdd(temp)
+    return kwh_sum / hdd_sum if hdd_sum > 0 else None
+
+
+def _cheap(zones: dict[str, dict]) -> float | None:
+    """Udział kWh stref spoza `KNOWN_PEAK_ZONES`; None bez innych stref niż `all`/`no_tariff` (G11)."""
+    named = {n: z["kwh"] for n, z in zones.items() if n not in NON_CHEAP_ZONES}
+    total = sum(named.values())
+    if not named or total <= 0:
+        return None
+    return sum(k for n, k in named.items() if n not in tariff_feed.KNOWN_PEAK_ZONES) / total
+
+
+def _summary(report: dict, temps: dict[date, float]) -> dict:
+    tot = report["totals"]
+    return {"kwh": tot["total"]["kwh"], "pln": tot["total"]["pln"],
+            "ac_kwh": tot["ac"]["kwh"], "ac_pln": tot["ac"]["pln"],
+            "days": sum(1 for b in report["buckets"] if b["total"]["kwh"] > 0),
+            "kwh_hdd": _kwh_hdd(report["buckets"], temps),
+            "cheap": _cheap(tot["total"]["zones"])}
+
+
+def _line(label: str, value: str | None, prev: str | None) -> str | None:
+    if value is None:
+        return None
+    return f"{label}: {value}" + (f" (poprzednio {prev})" if prev is not None else "")
+
+
+def _message(cur: dict, prev: dict | None) -> str:
+    p = prev
+    lines = [
+        _line("Zużycie", f"{_kwh(cur['kwh'])}, {_pln(cur['pln'])}",
+              None if p is None else f"{_kwh(p['kwh'])}, {_pln(p['pln'])}"),
+        _line("Na stopniodzień", None if cur["kwh_hdd"] is None else f"{_dec(cur['kwh_hdd'])} kWh",
+              None if p is None or p["kwh_hdd"] is None else _dec(p["kwh_hdd"])),
+        _line("Tania strefa", None if cur["cheap"] is None else _pct(cur["cheap"]),
+              None if p is None or p["cheap"] is None else _pct(p["cheap"])),
+        _line("Poddasze", f"{_kwh(cur['ac_kwh'])}, {_pln(cur['ac_pln'])}",
+              None if p is None else f"{_kwh(p['ac_kwh'])}, {_pln(p['ac_pln'])}"),
+    ]
+    out = [line for line in lines if line is not None]
+    if cur["days"] < 7:
+        out.append(f"Dane z {cur['days']}/7 dób.")
+    if p is not None and p["days"] < 7:
+        out.append(f"Poprzedni tydzień: dane z {p['days']}/7 dób.")
+    return "\n".join(out)
+
+
+def _temps(outdoor: str, start: date, end: date, tz, get_statistics) -> dict[date, float]:
+    """Średnie dobowe temperatury zewnętrznej z LTS za [start, end); pusty dict bez czujnika lub przy braku LTS."""
+    if not outdoor:
+        return {}
+    stats = get_statistics([outdoor], datetime.combine(start, time(0), tz).isoformat(),
+                           datetime.combine(end, time(0), tz).isoformat(), period="day")
+    if not stats:
+        return {}
+    return season._by_day(stats.get(outdoor, []), "mean", tz)
+
+
+def run(conn, settings: dict, now: datetime, notify=ha_client.notify,
+        get_statistics=ha_client.get_statistics) -> str | None:
+    """`"sent"` po udanej wysyłce; inaczej None (poza sezonem, przed 8:00, już wysłane w tym tygodniu, brak danych,
+    nieudana wysyłka — wtedy bez znacznika, więc ponowienie przy następnym przebiegu)."""
+    _, tz = _tz(settings)
+    local = now.astimezone(tz)
+    if season._season(local.date()) is None:
+        return None
+    this_mon = local.date() - timedelta(days=local.weekday())
+    if local < datetime.combine(this_mon, time(SEND_HOUR), tz):
+        return None
+    if (dbm.get_setting(conn, STATE_KEY) or {}).get("week") == this_mon.isoformat():
+        return None
+
+    cur_a, cur_b = this_mon - timedelta(days=7), this_mon - timedelta(days=1)
+    prev_a, prev_b = this_mon - timedelta(days=14), this_mon - timedelta(days=8)
+    outdoor = settings.get("heiko_bootstrap_outdoor_entity") or settings.get("outdoor_temp_entity", "")
+    temps = _temps(outdoor, prev_a, this_mon, tz, get_statistics)
+    cur = _summary(costs.build(conn, settings, cur_a, cur_b, local, "day"), temps)
+    if cur["days"] == 0:
+        return None
+    prev = _summary(costs.build(conn, settings, prev_a, prev_b, local, "day"), temps)
+    if prev["days"] == 0:
+        prev = None
+
+    title = f"Heiko Predictive: raport tygodniowy {cur_a:%d.%m}–{cur_b:%d.%m}"
+    if not notify(settings.get("notify_service", ""), title, _message(cur, prev)):
+        return None
+    dbm.set_setting(conn, STATE_KEY, {"week": this_mon.isoformat()})
+    return "sent"
