@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.1 — Opis wyniku na telefonie
+
+- Tekst opisu wyniku testu zawija się na wąskim ekranie zamiast wychodzić poza prawą krawędź.
+
 ## 0.30.0 — Zakładka Testy: opis wyników
 
 - Zakończony test A/B ma teraz opis słowami: który wariant jest zalecany, co zrobić (z porównaniem do bieżących Opcji), które miary przeczą zaleceniu oraz pod „Dlaczego” liczby, rozrzut dób i uzasadnienie pewności. Działa też dla testów zakończonych wcześniej.
