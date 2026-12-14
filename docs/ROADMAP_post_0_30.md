@@ -156,3 +156,8 @@ startuję go od nowa. To wydanie to **0.31.0** (H4a–c + nowy Pulpit), a H2 prz
 - Znane po weryfikacji: przywrócenie przyjęte przez HA na niedostępną encję liczy się jako udane (tylko powiadomienie
   o braku potwierdzenia, bez ponawiania) — do rozstrzygnięcia w `PLAN_H2_7`; bieg przecinający koniec ostatniego okna
   testu może nie być zapisany w chwili wyniku; pokrycie doby liczone wg bieżącego `cycle_interval_min`.
+- **Przegląd UI z `wt/h2` ZROBIONY 14.12** (demo, 400 i 1280 px, ciemny motyw, konsola czysta): docisk G13 w urlopie,
+  tytuł testu na Pulpicie i panel testu z nakładką bez „0°C” działają. Znaleziony błąd (jest też w 0.31.0, zgłosił
+  go też user): harmonogram testów slot12/slot52/CWU pokazywał stopnie zamiast minut („+60°C”). Naprawione w `9d16b0e`
+  (`wt/h2`), 290 testów w 4 plikach zielonych; pełny zestaw po tej poprawce nieuruchomiony. Błąd dotyczy tylko
+  wyświetlania, na żywo zniknie z 0.32.0.
