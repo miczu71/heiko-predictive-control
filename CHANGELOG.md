@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.32.0 — Testy odporne na restart i poprawki liczenia
+
+- **Restart add-onu nie przerywa testu**, jeśli przerwa trwała do 30 min, pompa ma wartość oczekiwaną przez test, przepadł najwyżej jeden krok harmonogramu i sterowanie jest włączone. Ręczna zmiana z czasu przerwy krótszej niż limit nie jest nadpisywana. Wynik testu dostaje ostrzeżenie o przerwie.
+- **Przywracanie wartości wyjściowej** jest pilnowane do potwierdzenia z pompy i ponawiane do 60 min. W tym czasie Szczyt G13 i tryb urlopowy nie ruszają tej nastawy, a nowego testu nie da się wystartować.
+- Test przerywa się, gdy sterowanej nastawy nie da się odczytać dłużej niż 30 min.
+- **Miary:** koszt podłogówki dzieli biegi przechodzące przez granicę doby; kWh na stopniodzień to suma kWh przez sumę stopniodni, tylko z dób z danymi pogodowymi ≥ 90%. Wyniki zakończonych testów bez zmian.
+- Testy z miarami kWh wymagają `pump_energy_entity`; definicja łącząca `writes` z `tail_cut_enabled` nie przechodzi walidacji.
+- Poprawki: harmonogram testu pokazuje minuty zamiast stopni, tytuł testu na Pulpicie, oś doby w urlopie, ponawianie powiadomień alarmu „stoi i stygnie”.
+
 ## 0.31.0 — Nowa góra Pulpitu, alarm „stoi i stygnie”, sezon i raport tygodniowy
 
 - **Pulpit:** karta „Teraz” z ceną i kosztem pompy, oś doby z cenami taryfy, pracą urządzeń i planem (G13, test, odcięcia ogona), rozwijane wykresy temperatur, PV i kosztu; tryby, „Doba” i „Sezon” jako zwijane wiersze.
