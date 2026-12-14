@@ -24,7 +24,7 @@ notatki pamięci `project_heiko_predictive_addon`; zmiany sterowania tylko, jeś
 
 **H1c. Punkt kontrolny slot12_ab po 1. dobie B (17.12):** zapis 60 potwierdzony, `compressor_starts` liczone, bez alertów.
 
-## Etap H2 — higiena testkitu, jedno wydanie 0.31.0 (od 29.12, po werdykcie slot12_ab)
+## Etap H2 — higiena testkitu, jedno wydanie 0.32.0 (od 29.12, po werdykcie slot12_ab)
 Zakres z list „Po E2” (`docs/ROADMAP_tail_ab.md`), „Znane” (`docs/ROADMAP_slot12_ab.md`, `docs/ROADMAP_new_tests.md`):
 1. `experiments.py:724` `tick`: limit czekania na odczyt encji (np. 30 min → przerwanie z przywróceniem + powiadomienie).
 2. Restart przy pustej liście stanów HA: ponowienie przywrócenia wartości wyjściowej, zanim test zostanie uznany za
@@ -37,7 +37,14 @@ Zakres z list „Po E2” (`docs/ROADMAP_tail_ab.md`), „Znane” (`docs/ROADMA
 5. Walidacja definicji: `writes` + `tail_cut_enabled` wymaga `pump_energy_entity`; podgląd w edytorze
    (`testkit/defs.preview`) przekazuje bieżącą nastawę do `_plan_def`.
 6. Test end-to-end `ogon_ab` (fałszywy zegar przez 2 doby A/B).
-Wykonawca: paczki dla `sonnet-worker` (1–3 ryzyko) i `haiku-worker` (4–5), TDD, verifier.
+7. **Wznawianie testu z zapisami po restarcie add-onu** (decyzja usera 14.12). Dziś `recover_on_start` przerywa każdy
+   taki test i przywraca wartość wyjściową. Docelowo wznawia, gdy po starcie da się potwierdzić, że nic się nie
+   rozjechało: encja ma czytelny odczyt równy ostatniemu potwierdzonemu zapisowi testu, przerwa w działaniu była krótka
+   (limit do ustalenia; automatyzacja w HA działa po 45 min ciszy), a w czasie przerwy nie przepadł krok harmonogramu
+   (albo da się go bezpiecznie wykonać). W każdym innym przypadku jak dziś: powrót i przerwanie z powiadomieniem.
+   Do rozstrzygnięcia w planie: ręczna zmiana na panelu w czasie przerwy, pusta lista stanów HA tuż po starcie
+   (punkt 2), oznaczenie w wyniku doby z przerwą. Zapisy do pompy: ryzyko, przed kodem osobny plan i zgoda.
+Wykonawca: paczki dla `sonnet-worker` (1–3 i 7 ryzyko) i `haiku-worker` (4–5), TDD, verifier.
 Wydanie: `simplify` → `code-review` → `release`; przed wydaniem sprawdzić, że żaden test nie trwa.
 Rollback: tag v0.30.1.
 
