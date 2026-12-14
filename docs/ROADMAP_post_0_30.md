@@ -96,6 +96,13 @@ Rollback każdego punktu: wydanie 0.31.0.
 
 Kolejność: H4d i kod H4a–c w trakcie testu → 28.12 werdykt → H2 (0.31.0) → H4 (0.32.0).
 
+## Etap H5 — nowa góra Pulpitu i wydanie 0.31.0 (decyzja usera 14.12, `PLAN_H5.md`)
+Zmienia wcześniejszą kolejność: H4 nie czeka na 28.12. Wydanie przerwie test `slot12_ab` (id 14); po aktualizacji
+startuję go od nowa. To wydanie to **0.31.0** (H4a–c + nowy Pulpit), a H2 przesuwa się na 0.32.0.
+- H5a: 3–4 warianty góry Pulpitu (prototyp + zrzuty), wybór usera.
+- H5b: wdrożenie wybranego wariantu na `wt/h4`.
+- H5c: `wt land` → `simplify` → `code-review` → `release` → aktualizacja → nowy start `slot12_ab` → weryfikacja.
+
 ## Weryfikacja
 - H1: liczby w raporcie odtwarzalne zapytaniem SQL zapisanym w raporcie; zgodne z `GET /api/tests` (wynik testu 13).
 - H2: `PYTHONPATH=. pytest` plik po pliku z `--basetemp=/dev/shm/...` (venv `uv venv` w scratchpadzie); po wydaniu
