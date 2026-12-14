@@ -175,3 +175,15 @@ startuję go od nowa. To wydanie to **0.31.0** (H4a–c + nowy Pulpit), a H2 prz
   między wywołaniem HA a zapisem wiersza w `pump_writes` nie zostawia śladu.
 - Dalej wyłącznie na datę: H1c 17.12; po werdykcie `slot12_ab` (od 29.12) wydanie 0.32.0 wg `PLAN_H2.md`.
   CHANGELOG ma wymienić też wznawianie testu po restarcie.
+
+## H2 ZAMKNIĘTE — wydanie 0.32.0 (14.12, decyzja usera: nie czekać do 29.12)
+- `simplify`, `code-review` i trzech recenzentów, poprawki F1–F9 (m.in. G13 i urlop czekają na przywrócenie, wznowienie
+  respektuje wyłączone sterowanie). Pełny zestaw: 1654 zielone + 1 test dodany potem (plik zielony).
+- Na żywo: 0.32.0, zakładka Testy pokazuje minuty (390 px bez przewijania w bok), wynik testu 13 bez zmian, log bez
+  błędów. Stary test `slot12_ab` przerwany przy aktualizacji bez zapisu, nowy **id 16**, te same doby 15–28.12.
+- **Nie sprawdzone na żywo:** wznawianie testu po restarcie (tylko testy automatyczne).
+- Dalej: H1c 17.12; werdykt `slot12_ab` 29.12. Przy trwającym teście nadal bez wydań.
+- Odłożone z przeglądów 0.32.0: po przerwie > 30 min start add-onu przywraca wartość bez odczytu (ręczna zmiana z
+  przerwy ginie, tak było i wcześniej); oś doby w urlopie może zapowiadać docisk G13, który jest wstrzymany; `kwh_hdd`
+  nie mówi, ile dób pominął; crash tuż po ostatnim zapisie powrotnym gubi wynik testu; raport tygodniowy przy zerze
+  stopniodni pisze „brak danych”.
