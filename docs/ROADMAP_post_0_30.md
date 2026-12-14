@@ -52,6 +52,38 @@ Po H1 krótka karta decyzji dla każdego:
   od testu (nie restartuje add-onu).
 User wybiera, co wchodzi do kolejnej roadmapy.
 
+## Etap H4 — nowe funkcje (wywiad 14.12), wydanie 0.32.0 po 0.31.0
+Tylko odczyt i powiadomienia, **zero nowych zapisów do pompy**. Kod w worktree może powstać w trakcie testu, wydanie
+i restarty dopiero po werdykcie `slot12_ab`. Nowe ustawienia mają domyślne w kodzie (`seed_from_options` nie zasiewa
+ich w istniejącej bazie). Przed kodowaniem każdy punkt dostaje `docs/PLAN_H4<x>.md` z sekcją Wykonawca.
+Rollback każdego punktu: wydanie 0.31.0.
+
+**H4a. Wcześniejszy alarm „stoi i stygnie”** (`comfort.py`, obok istniejącego alarmu 18,5°C/30 min, który zostaje).
+- Warunek: tryb pompy 0 (Standby) przez ≥ 3 h, najzimniejszy pokój ≥ 1°C poniżej celu (`heiko_room_target_c`),
+  na zewnątrz < 5°C. Jedno powiadomienie na epizod (`notify_service`), treść: sprawdź zegar na panelu (8.02/8.03).
+- Bez alarmu: urlop, grzanie wyłączone w add-onie, trwające odcięcie ogona.
+- DONE: testy warunków i wyjątków; **przed wydaniem przebieg po historii z bazy add-onu i liczba fałszywych alarmów**
+  (pompa może normalnie stać z pokojem lekko poniżej celu). Jeśli są, wracam do progów z userem.
+
+**H4b. Kafel „Sezon”** (15.10–15.04).
+- Koszt i kWh od 15.10: podłogówka, CWU, klima poddasza, z rozbiciem (`costs.build`).
+- Prognoza do 15.04: kWh/HDD tego sezonu × HDD pozostałych dni z zimy 2025/26 (LTS temp. zewn.), po średniej cenie
+  kWh tego sezonu; podpisana jako szacunek.
+- Porównanie z 2025/26 tylko dla pompy (`floor_learn.season_window`); poddasze tylko, jeśli licznik ma historię.
+- Bez kwoty-celu (470 zł z blueprintu to potencjał oszczędności, nie limit rachunku).
+- DONE: testy liczenia; sumy zgodne z `GET /api/costs` dla tego samego zakresu.
+
+**H4c. Raport tygodniowy** — poniedziałek 8:00, `notify_service`, tylko w sezonie 15.10–15.04.
+- Poprzedni tydzień pon.–nd. i porównanie z tygodniem wcześniej: kWh, zł, kWh/HDD, udział taniej strefy, poddasze.
+- Wysłany raz na tydzień także po restarcie (znacznik w bazie).
+- DONE: testy terminu, braku duplikatu i tygodnia z dziurami w danych.
+
+**H4d. Szukanie słowa błędów w ramce chmury** — REA i zrzuty ramek, tylko odczyt, limit ok. 2 h, niezależne od testu.
+- Znane: kody i bity (`Err1`/`Err2`), nieznane: indeks w ramce realtime (`~/re/heiko/RAPORT_E2.md`).
+- Znalezione → sensor w `heiko-heatpump-ha` i alert w add-onie (osobny plan, po 28.12). Nie → notatka, punkt odłożony.
+
+Kolejność: H4d i kod H4a–c w trakcie testu → 28.12 werdykt → H2 (0.31.0) → H4 (0.32.0).
+
 ## Weryfikacja
 - H1: liczby w raporcie odtwarzalne zapytaniem SQL zapisanym w raporcie; zgodne z `GET /api/tests` (wynik testu 13).
 - H2: `PYTHONPATH=. pytest` plik po pliku z `--basetemp=/dev/shm/...` (venv `uv venv` w scratchpadzie); po wydaniu
