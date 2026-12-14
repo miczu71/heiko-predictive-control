@@ -161,3 +161,7 @@ startuję go od nowa. To wydanie to **0.31.0** (H4a–c + nowy Pulpit), a H2 prz
   go też user): harmonogram testów slot12/slot52/CWU pokazywał stopnie zamiast minut („+60°C”). Naprawione w `9d16b0e`
   (`wt/h2`), 290 testów w 4 plikach zielonych; pełny zestaw po tej poprawce nieuruchomiony. Błąd dotyczy tylko
   wyświetlania, na żywo zniknie z 0.32.0.
+- **Odczyt testu 13 nowym kodem ZROBIONY 14.12** (kopia bazy, tylko odczyt): kod 0.31.0 odtwarza zapisany wynik
+  dokładnie; `wt/h2` daje ten sam werdykt przy nieco mniejszym zysku, a `floor_cost` przestaje przeczyć `kwh_hdd`
+  (zgodnie z H1a). Zapisany wynik nie jest przeliczany.
+- **Punkt 7: `PLAN_H2_7.md` napisany 14.12, CZEKA na zgodę usera** (kod jeszcze nie powstał).
