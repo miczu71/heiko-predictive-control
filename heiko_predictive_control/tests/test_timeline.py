@@ -164,7 +164,7 @@ def test_running_testkit_kind_shows_title_not_key(conn):
                  (json.dumps([{"at": "2026-11-06T14:30", "value": 5}]),))
     conn.commit()
     t = build(conn)
-    assert t["next"][0]["text"] == "Test „Sprężarka na min. obrotach: 5 vs 60 min”: nastawa 5"
+    assert t["next"][0]["text"] == "Test „Sprężarka na min. obrotach: 5 vs 60 min”: nastawa 5 min"
 
 
 def test_g13_band_shown_in_vacation_mode(conn):
