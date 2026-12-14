@@ -100,8 +100,9 @@ def _configured(settings: dict) -> dict[str, bool]:
 
 
 def _result(day: date, parts: dict[str, dict], configured: dict[str, bool], now: datetime,
-            in_progress: bool = False, error: str | None = None) -> dict:
-    out: dict = {"day": day.isoformat()}
+            in_progress: bool = False, error: str | None = None,
+           lanes: list | None = None, cost_cum: list | None = None) -> dict:
+    out: dict = {"day": day.isoformat(), "lanes": lanes or [], "cost_cum": cost_cum or []}
     for name in ("floor", "dhw", "ac"):
         out[name] = {**public(parts[name]), "configured": configured[name]}
     out["total"] = public(combine([parts["floor"], parts["dhw"], parts["ac"]]))
@@ -113,6 +114,37 @@ def _result(day: date, parts: dict[str, dict], configured: dict[str, bool], now:
     if error:
         out["error"] = error
     return out
+
+
+def _clock(t: datetime, day: date) -> tuple[float, str]:
+    """Czas lokalny -> (godzina zegara jako ułamek 0..24, „HH:MM”); północ kończąca dobę `day` to 24.0 / „24:00”."""
+    if t.date() > day:
+        return 24.0, "24:00"
+    return round(t.hour + t.minute / 60 + t.second / 3600, 4), t.strftime("%H:%M")
+
+
+def _axis(groups, day: date, tz, end_h: float) -> tuple[list[dict], list[list]]:
+    """(`lanes`, `cost_cum`) dla osi doby. `groups` to (kind, runy, klucz kWh). Koszt runu rozłożony liniowo na czas
+    jego trwania (brak wyceny = 0); punkty w pełnych godzinach do `end_h` i punkt końcowy w `end_h`."""
+    lanes, costs = [], []
+    for kind, records, kwh_key in groups:
+        for r in records:
+            (a, start), (b, end) = (_clock(datetime.fromisoformat(r[k]).astimezone(tz), day) for k in ("start", "end"))
+            kwh, pln = r.get(kwh_key), r.get("cost_pln")
+            lanes.append({"kind": kind, "from": a, "to": b, "start": start, "end": end,
+                          "kwh": None if kwh is None else round(kwh, 3), "pln": None if pln is None else round(pln, 2),
+                          "live": r.get("complete") is False})
+            costs.append((a, b, pln or 0.0))
+    lanes.sort(key=lambda x: x["from"])
+
+    def spent(h: float) -> float:
+        return round(sum(pln * (min(1.0, max(0.0, (h - a) / (b - a))) if b > a else float(h >= a))
+                         for a, b, pln in costs), 2)
+
+    hours = list(range(int(end_h) + 1))
+    if end_h > hours[-1]:
+        hours.append(end_h)
+    return lanes, [[h, spent(h)] for h in hours]
 
 
 def _tz(settings: dict) -> tuple[str, ZoneInfo]:
@@ -302,7 +334,9 @@ def build_day(conn, settings: dict, states, day: date, now: datetime,
              "ac": aggregate(ac, "energy_kwh")}
 
     in_progress = any(r.get("complete") is False for r in floor + dhw + ac)
-    result = _result(day, parts, configured, now, in_progress=in_progress)
+    lanes, cost_cum = _axis((("floor", floor, "energy_kwh"), ("dhw", dhw, "kwh_total"), ("ac", ac, "energy_kwh")),
+                            day, tz, _clock(window_end.astimezone(tz), day)[0])
+    result = _result(day, parts, configured, now, in_progress=in_progress, lanes=lanes, cost_cum=cost_cum)
     if cache is not None:
         cache[key] = (now, result)
     return result

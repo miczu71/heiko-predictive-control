@@ -1139,3 +1139,32 @@ def test_pump_card_status_follows_main_switch(tmp_path, enabled, status):
     html = client.get("/").get_data(as_text=True)
     card = html[html.index('data-card="loop_heiko"'):]
     assert re.search(r'<span class="status[^"]*">([^<]+)</span>', card).group(1) == status
+
+
+def test_api_live_and_dashboard_carry_timeline(tmp_path):
+    today = web._local_now(SETTINGS)
+
+    def seed(conn):
+        for h in range(24):
+            seed_hour(conn, today.replace(hour=h), 7 <= h < 13, 0.9 if 7 <= h < 13 else 0.6)
+
+    c = _live_tariff(tmp_path, seed=seed)
+    t = c.get("/api/live").get_json()["timeline"]
+    assert set(t) == {"now", "prices", "segments", "subtitle", "peak_hours_text", "g13_band", "marks", "next"}
+    assert len(t["prices"]) == 24 and t["peak_hours_text"] == "Godziny szczytu: 7:00–13:00"
+    assert c.get("/").status_code == 200
+
+
+def test_api_live_timeline_without_tariff(tmp_path):
+    t = _live_tariff(tmp_path).get("/api/live").get_json()["timeline"]
+    assert t["prices"] is None and t["segments"] is None and t["subtitle"] == ""
+
+
+def test_running_test_view_has_full_next_time(tmp_path):
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    conn.execute("INSERT INTO tests (kind, status, started, schedule, step, baseline) "
+                 "VALUES ('zapis', 'w_toku', '2026-11-03T09:55:00', ?, 0, 0)",
+                 (json.dumps([{"at": "2026-11-03T10:00:00", "value": 1.0}]),))
+    view = web._running_test_view(conn)
+    assert view["next_iso"] == "2026-11-03T10:00:00" and view["next_at"] == "10:00"

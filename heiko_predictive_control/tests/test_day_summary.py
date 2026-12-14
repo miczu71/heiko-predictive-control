@@ -315,3 +315,78 @@ def test_build_day_yesterday_without_history_falls_back_to_records(tmp_path):
 
     r = ds.build_day(conn, SETTINGS, STATES, y, now, get_history=boom)
     assert r["floor"]["kwh"] == 1.0 and r["floor"]["approx"] is True and "zapisanych runów" in r["error"]
+
+
+# ── i) oś doby: lanes i cost_cum ──
+
+DAY27 = datetime(2026, 10, 27).date()
+
+
+def _priced(conn, days=(26, 27), gross=1.0):
+    for d in days:
+        for h in range(24):
+            conn.execute("INSERT INTO tariff_hours (hour, tariff, zone, is_peak, level, gross, confidence, fetched_at) "
+                         "VALUES (?, 'G12w', 'offpeak', 0, 'cheap', ?, 'invoice', '2026-10-27T12:00:00')",
+                         (f"2026-10-{d:02d}T{h:02d}", gross))
+    conn.commit()
+
+
+def test_build_day_lanes_split_at_midnight_and_live_run(tmp_path):
+    conn = _db(tmp_path)
+    _priced(conn)
+    gh = _midnight_history()
+    d26 = ds.build_day(conn, SETTINGS_PUMP, STATES, DAY27 - timedelta(days=1), NOW, get_history=gh)
+    d27 = ds.build_day(conn, SETTINGS_PUMP, STATES, DAY27, NOW, get_history=gh)
+    [a] = [x for x in d26["lanes"] if x["kind"] == "floor"]
+    assert (a["from"], a["to"], a["start"], a["end"], a["live"]) == (22.0, 24.0, "22:00", "24:00", False)
+    [b] = [x for x in d27["lanes"] if x["kind"] == "floor"]
+    assert (b["from"], b["to"], b["start"], b["end"], b["live"]) == (0.0, 2.0, "00:00", "02:00", False)
+    assert b["kwh"] == d27["floor"]["kwh"] and b["pln"] == pytest.approx(d27["floor"]["pln"], abs=0.01)
+    assert set(b) == {"kind", "from", "to", "start", "end", "kwh", "pln", "live"}
+
+    live = ds.build_day(conn, SETTINGS_PUMP, STATES, DAY27, NOW, get_history=fake_history_factory())
+    [c] = live["lanes"]
+    assert (c["from"], c["to"], c["end"], c["live"]) == (12.0, 12.5, "12:30", True)
+
+
+def test_build_day_lanes_sorted_by_start_and_dhw_kwh(tmp_path):
+    conn = _db(tmp_path)
+    _priced(conn)
+    full = {MODE: [(z(1, 0), "1"), (z(2, 0), "0"), (z(8, 0), "2"), (z(9, 0), "0")],
+            "sensor.test_pump_energy": [(z(0, 0), "1.0"), (z(2, 0), "2.0"), (z(9, 0), "3.5")]}
+    r = ds.build_day(conn, SETTINGS_PUMP, STATES, DAY27, NOW, get_history=lambda e, s, t: {x: full.get(x, []) for x in e})
+    assert [x["kind"] for x in r["lanes"]] == ["dhw", "floor"]
+    assert r["lanes"][0]["kwh"] == r["dhw"]["kwh"] > 0
+
+
+def test_build_day_cost_cum_matches_total(tmp_path):
+    conn = _db(tmp_path)
+    _priced(conn)
+    r = ds.build_day(conn, SETTINGS_PUMP, STATES, DAY27, NOW, get_history=_midnight_history())
+    cum = r["cost_cum"]
+    assert [p[0] for p in cum] == [*range(13), 12.5]                 # pełne godziny + teraz
+    assert cum[0] == [0, 0.0] and r["total"]["pln"] > 0
+    assert cum[1][1] == pytest.approx(r["total"]["pln"] / 2, abs=0.02)      # run 00:00–02:00 rozłożony liniowo
+    assert cum[2][1] == pytest.approx(r["total"]["pln"], abs=0.02)
+    assert cum[-1][1] == pytest.approx(r["total"]["pln"], abs=0.02)
+
+    closed = ds.build_day(conn, SETTINGS_PUMP, STATES, DAY27 - timedelta(days=1), NOW, get_history=_midnight_history())
+    assert [p[0] for p in closed["cost_cum"]] == list(range(25))
+    assert closed["cost_cum"][-1][1] == pytest.approx(closed["total"]["pln"], abs=0.02)
+
+
+def test_build_day_empty_day_has_flat_cost(tmp_path):
+    conn = _db(tmp_path)
+    full = {MODE: [(z(0, 0), "0")]}
+    r = ds.build_day(conn, SETTINGS_PUMP, STATES, DAY27, NOW, get_history=lambda e, s, t: {x: full.get(x, []) for x in e})
+    assert r["lanes"] == [] and r["cost_cum"][-1] == [12.5, 0.0]
+    assert all(p[1] == 0.0 for p in r["cost_cum"])
+
+
+def test_build_day_without_history_has_empty_axis(tmp_path):
+    conn = _db(tmp_path)
+    for day in (DAY27, DAY27 - timedelta(days=1)):
+        r = ds.build_day(conn, SETTINGS_PUMP, STATES, day, NOW, get_history=lambda *a: {})
+        assert r["lanes"] == [] and r["cost_cum"] == []
+    r = ds.build_day(conn, {"timezone": "Europe/Warsaw"}, STATES, DAY27, NOW)
+    assert r["lanes"] == [] and r["cost_cum"] == []

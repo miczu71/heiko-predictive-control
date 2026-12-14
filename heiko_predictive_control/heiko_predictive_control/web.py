@@ -15,6 +15,7 @@ from flask import Flask, jsonify, render_template, request
 
 from . import (__version__, advisor, analysis, attic, attic_runs, catalog, comfort, costs, day_summary, dhw_cycles, dhw_model, experiments, floor_learn,
                ha_client, heating_runs, layout, live, rooms, season, stats, tariff_feed, telemetry)
+from . import day_extras, timeline
 from . import floor_model, g13_view, kpi, tail_cut, tail_cut_view, vacation_exec, vacation_view
 from . import db as dbm
 from .workday import default_is_workday
@@ -43,17 +44,18 @@ def _running_test_view(conn) -> Optional[dict]:
     if test is None:
         return None
     kind = experiments.KINDS.get(test["kind"])
-    view = {"title": kind.title if kind else test["kind"], "next_at": None, "next_value": None}
+    view = {"title": kind.title if kind else test["kind"], "next_at": None, "next_value": None, "next_iso": None}
     try:
         schedule = json.loads(test["schedule"])
         step = test["step"]
         if step < len(schedule):
             nxt = schedule[step]
             view["next_at"] = nxt["at"][11:16]
+            view["next_iso"] = nxt["at"]
             view["next_value"] = (f"{nxt['value']:g}/{nxt['stop']:g}" if "stop" in nxt else f"{nxt['value']:g}")
     except (ValueError, KeyError, TypeError):
         logger.warning("pulpit: nieczytelny plan testu #%s", test["id"], exc_info=True)
-        view["next_at"] = view["next_value"] = None
+        view["next_at"] = view["next_value"] = view["next_iso"] = None
     return view
 
 
@@ -198,6 +200,7 @@ def create_app(db_path: str,
             now_local = _local_now(settings)
             status = feed.status(now_local)
             hour = feed.at(now_local)
+            data["timeline"] = timeline.build(conn, settings, now_local, feed, _running_test_view)
         finally:
             conn.close()
         if hour is not None:
@@ -576,6 +579,24 @@ def create_app(db_path: str,
         if not lts_failed:
             season_cache.clear()
             season_cache[key] = (time.monotonic(), data)
+        return jsonify(data)
+
+    extras_cache: dict = {}                # data lokalna -> (czas, wynik)
+
+    @app.get("/api/day_extras")
+    def api_day_extras():
+        """Oś doby na Pulpicie: temperatury godzinowe, produkcja PV i prognoza (tylko dziś). Tylko odczyt."""
+        settings = get_settings()
+        now = datetime.now(ZoneInfo(settings.get("timezone") or "Europe/Warsaw"))
+        key = now.date().isoformat()
+        hit = extras_cache.get(key)
+        if hit and time.monotonic() - hit[0] < day_extras.CACHE_TTL_S:
+            return jsonify(hit[1])
+        data, complete = day_extras.build(settings, house, now, get_state, ha_client.get_history,
+                                          ha_client.get_statistics)
+        if complete:                       # po błędzie HA następne wejście pyta od nowa
+            extras_cache.clear()
+            extras_cache[key] = (time.monotonic(), data)
         return jsonify(data)
 
     @app.get("/api/changes")
