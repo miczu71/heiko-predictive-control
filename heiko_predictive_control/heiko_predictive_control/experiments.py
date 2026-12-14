@@ -399,6 +399,18 @@ def _abort_conditions(target: str | None) -> tuple:
                  for c in ABORT_CONDITIONS if "automatyzacja w HA ustawia przesunięcie 0" not in c)
 
 
+def _history_row(conn, settings: dict, row) -> dict:
+    """Wiersz historii z opisem słownym wyniku (liczonym przy odczycie, więc także dla starych testów)."""
+    from .testkit import engine
+    out = _as_dict(conn, row)
+    try:
+        out["explanation"] = engine.explain(engine.frozen_def(row), out.get("result") or {}, settings)
+    except Exception:                                  # nietypowy stary wynik nie może wyłożyć zakładki
+        logger.exception("Test #%s: nie udało się opisać wyniku", row["id"])
+        out["explanation"] = None
+    return out
+
+
 def overview(conn, settings: dict, now: datetime, get_state, get_numeric, is_workday) -> dict:
     """Dane zakładki „Testy”: definicje testów z podglądem harmonogramu i blokadą, test w toku, historia, dziennik zapisów."""
     from .testkit import engine
@@ -428,7 +440,7 @@ def overview(conn, settings: dict, now: datetime, get_state, get_numeric, is_wor
             "p0": list(p0) if p0 else None,
             "entity": curve_shift_entity(settings), "kinds": kinds, "abort_conditions": ABORT_CONDITIONS,
             "confirm_min": CONFIRM_MIN, "active": _as_dict(conn, running) if running else None,
-            "history": [_as_dict(conn, r) for r in history], "writes": [dict(r) for r in writes]}
+            "history": [_history_row(conn, settings, r) for r in history], "writes": [dict(r) for r in writes]}
 
 
 def start(conn, settings: dict, kind_key: str, now: datetime, get_state, get_numeric, is_workday) -> dict:
@@ -694,7 +706,7 @@ def _complete(conn, settings: dict, test, defn: dict, now: datetime, notify, tit
         _finish(conn, test, ABORTED, now, reason=f"błąd obliczenia wyniku: {exc}")
         return {"status": ABORTED, "reason": f"błąd obliczenia wyniku: {exc}"}
     _finish(conn, test, DONE, now, result=result)
-    _notify(settings, engine.done_message(defn, test, result), notify, title)
+    _notify(settings, engine.done_message(defn, test, result, settings), notify, title)
     return {"status": DONE, "result": result}
 
 

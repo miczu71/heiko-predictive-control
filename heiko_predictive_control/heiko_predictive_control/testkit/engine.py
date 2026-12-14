@@ -14,6 +14,7 @@ from datetime import date, datetime, time, timedelta
 from .. import experiments as ex
 from . import compat, measures, overlay, schedule
 from .builtin import BUILTIN
+from .explain import explain
 from .measures import Ctx, arm_days_from_plan
 from .params import PUMP_PARAMS
 
@@ -318,7 +319,7 @@ def passed(conn, defn: dict, rows=None) -> dict | None:
     return None
 
 
-def done_message(defn: dict, test, result: dict) -> str:
+def done_message(defn: dict, test, result: dict, settings: dict | None = None) -> str:
     primary = _primary(defn)
     if primary == "zone_spread":
         if result["verdict"] is None:
@@ -332,5 +333,7 @@ def done_message(defn: dict, test, result: dict) -> str:
         return f"Test „{title}” zakończony. Wynik w zakładce Testy."
     verdict = result.get("verdict") if isinstance(result.get("verdict"), dict) else {}
     warning = "".join(f" Uwaga: {w}." for w in result.get("warnings") or [])
+    story = explain(defn, result, settings or {})
+    advice = "".join(f" {t}" for t in (story["headline"], story["action"]) if t) if story else ""
     return (f"Test „{title}” zakończony: {verdict.get('winner') or 'brak rozstrzygnięcia'} "
-            f"(pewność {verdict.get('confidence') or 'brak'}). Wynik w zakładce Testy.{warning}")
+            f"(pewność {verdict.get('confidence') or 'brak'}).{advice} Wynik w zakładce Testy.{warning}")

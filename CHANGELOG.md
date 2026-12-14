@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.30.0 — Zakładka Testy: opis wyników
+
+- Zakończony test A/B ma teraz opis słowami: który wariant jest zalecany, co zrobić (z porównaniem do bieżących Opcji), które miary przeczą zaleceniu oraz pod „Dlaczego” liczby, rozrzut dób i uzasadnienie pewności. Działa też dla testów zakończonych wcześniej.
+- Powiadomienie po teście zawiera zalecenie i krok do wykonania.
+- Polskie nazwy kolumn w tabeli wyników; definicja testu przyjmuje opcjonalne `label` wariantu.
+- Długi opis na górze zakładki Testy jest zwinięty w „Jak działają testy”.
+- Werdykt i logika testów bez zmian, bez migracji bazy.
+
 ## 0.29.0 — Test „Sprężarka na min. obrotach: 5 vs 60 min”
 
 - Nowy wbudowany test A/B `slot12_ab` (zakładka Testy): na przemian przez 14 dób maks. czas pracy sprężarki na minimalnych obrotach (slot 12, panel: Ustawienia → 9 Tryby pracy) = wartość wyjściowa (5 min) i 60 min. Zapis przez encję `number` integracji `heiko_heatpump` ≥ 1.16.0; ostatnia doba wraca do wartości wyjściowej.

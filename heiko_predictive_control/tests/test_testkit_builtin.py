@@ -93,8 +93,8 @@ def test_slot12_ab_definition():
     d = BUILTIN["slot12_ab"]
     assert validate(d) == []
     assert d["design"] == "alternate" and d["days"] == {"filter": "all", "count": 14}
-    assert d["arms"] == {"A": {"writes": [{"param": "slot12", "value": "base"}]},
-                         "B": {"writes": [{"param": "slot12", "value": 60}]}}
+    assert {arm: body["writes"] for arm, body in d["arms"].items()} == {
+        "A": [{"param": "slot12", "value": "base"}], "B": [{"param": "slot12", "value": 60}]}
     assert d["requires"] == {"heiko_enabled": True} and d["coexist"] == ["g13_peak"]
     assert "compressor_starts" in d["measures"] and "room_day" in d["measures"]
     v = d["verdict"]

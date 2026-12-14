@@ -36,7 +36,7 @@ DESIGNS = {"single", "sequence", "alternate"}
 FILTERS = {"workday", "all", "peak_day"}
 COEXIST_ALLOWED = {"g13_peak"}
 REQUIRES_FIELDS = {"curve_on", "after", "heiko_enabled"}
-ARM_FIELDS = {"overrides", "writes"}
+ARM_FIELDS = {"label", "overrides", "writes"}
 WRITE_FIELDS = {"param", "value", "from", "to"}
 VERDICT_FIELDS = {"primary", "better", "min_gain", "guards", "weather_band_c", "min_n"}
 GUARD_FIELDS = {"measure", "op", "value"}
@@ -135,6 +135,9 @@ def _check_arms(arms: dict, errors: list[str]) -> None:
             errors.append(f"{ap}: oczekiwano obiektu")
             continue
         _unknown_fields(body, ARM_FIELDS, ap, errors)
+        label = body.get("label", "")
+        if not (isinstance(label, str) and len(label) <= 80):
+            errors.append(f"{ap}.label: oczekiwano tekstu do 80 znaków")
         overrides = body.get("overrides", {})
         if not isinstance(overrides, dict):
             errors.append(f"{ap}.overrides: oczekiwano obiektu")
