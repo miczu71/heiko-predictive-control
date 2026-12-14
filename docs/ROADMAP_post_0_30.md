@@ -144,3 +144,15 @@ startuję go od nowa. To wydanie to **0.31.0** (H4a–c + nowy Pulpit), a H2 prz
 - Decyzja usera 14.12: kod H2 powstaje w trakcie testu `slot12_ab` na gałęzi `wt/h2`; na `main` i do wydania 0.32.0
   dopiero po werdykcie (od 29.12). Paczki W1 (wykonawca testu), W2 (miary), W3 (UI i uwagi 0.31.0); punkt 7 osobno,
   po zgodzie na `PLAN_H2_7.md`.
+- **W1–W3 ZROBIONE 14.12** na `wt/h2` (nie na `main`): `f4829a2` (miary), `6c09641` (UI, uwagi 0.31.0), `1f7b023`
+  (wykonawca testu), `1e7f602` (poprawka E2E po złożeniu paczek). Verifier APPROVE na każdej paczce. Pełny zestaw po
+  złożeniu: 1570 zielonych, 1 czerwony (E2E bez `pump_energy_entity`), po poprawce ten plik zielony.
+- Punkt 5a rozdzielony zgodnie z „Po E2”: `writes` + `tail_cut_enabled: true` to błąd definicji; miary kWh bez
+  `pump_energy_entity` blokują Start. Nieudane przywrócenie ponawiane do 60 min.
+- Do sprawdzenia przed wydaniem: przegląd UI 400/1280 px i ciemny motyw (niezrobiony); odczyt zapisanego wyniku
+  testu 13 nowym kodem (kopia bazy, tylko odczyt).
+- Do CHANGELOG 0.32.0: bez `pump_energy_entity` nie wystartują testy z miarami kWh; własne definicje łączące
+  `writes` z `tail_cut_enabled: true` przestaną przechodzić walidację.
+- Znane po weryfikacji: przywrócenie przyjęte przez HA na niedostępną encję liczy się jako udane (tylko powiadomienie
+  o braku potwierdzenia, bez ponawiania) — do rozstrzygnięcia w `PLAN_H2_7`; bieg przecinający koniec ostatniego okna
+  testu może nie być zapisany w chwili wyniku; pokrycie doby liczone wg bieżącego `cycle_interval_min`.
