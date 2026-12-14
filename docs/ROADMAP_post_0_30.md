@@ -77,6 +77,9 @@ Rollback każdego punktu: wydanie 0.31.0.
 - Bez kwoty-celu (470 zł z blueprintu to potencjał oszczędności, nie limit rachunku).
 - DONE: testy liczenia; sumy zgodne z `GET /api/costs` dla tego samego zakresu.
 
+- **ZROBIONE 14.12** (`PLAN_H4b.md`): commit `5867175` na `wt/h4`, 196 testów, verifier APPROVE. Kafel w przeglądarce
+  niesprawdzony (renderowanie i ukrycie poza sezonem) — obejrzeć przy wydaniu 0.32.0.
+
 **H4c. Raport tygodniowy** — poniedziałek 8:00, `notify_service`, tylko w sezonie 15.10–15.04.
 - Poprzedni tydzień pon.–nd. i porównanie z tygodniem wcześniej: kWh, zł, kWh/HDD, udział taniej strefy, poddasze.
 - Wysłany raz na tydzień także po restarcie (znacznik w bazie).
