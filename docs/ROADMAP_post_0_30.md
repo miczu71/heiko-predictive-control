@@ -164,4 +164,4 @@ startuję go od nowa. To wydanie to **0.31.0** (H4a–c + nowy Pulpit), a H2 prz
 - **Odczyt testu 13 nowym kodem ZROBIONY 14.12** (kopia bazy, tylko odczyt): kod 0.31.0 odtwarza zapisany wynik
   dokładnie; `wt/h2` daje ten sam werdykt przy nieco mniejszym zysku, a `floor_cost` przestaje przeczyć `kwh_hdd`
   (zgodnie z H1a). Zapisany wynik nie jest przeliczany.
-- **Punkt 7: `PLAN_H2_7.md` napisany 14.12, CZEKA na zgodę usera** (kod jeszcze nie powstał).
+- **Punkt 7: `PLAN_H2_7.md`, zgoda usera 14.12** — kod w realizacji na `wt/h2`.

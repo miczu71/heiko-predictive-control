@@ -1,6 +1,6 @@
 # H2 punkt 7 — wznawianie testu z zapisami po restarcie add-onu
 
-Status: **czeka na zgodę** (dotyczy zapisów do pompy). Gałąź `wt/h2`, wydanie razem z 0.32.0.
+Status: **zgoda usera 14.12, w realizacji** (dotyczy zapisów do pompy). Gałąź `wt/h2`, wydanie razem z 0.32.0.
 
 ## Dziś
 - `recover_on_start` przerywa każdy test z zapisami (poza czekającym już tylko na dziennik CWU) i zapisuje wartość
