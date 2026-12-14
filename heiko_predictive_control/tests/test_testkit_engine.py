@@ -1061,3 +1061,42 @@ def test_floor_cost_makes_writing_test_wait_for_nightly_log():
     assert engine.needs_dhw_log(BUILTIN["slot12_ab"]) is True
     assert engine.needs_dhw_log({"measures": ["kwh_day"]}) is False
     assert engine.needs_dhw_log({"measures": ["dhw_cycle"]}) is True
+
+
+# ── H2/7: przerwa w działaniu add-onu jako ostrzeżenie w wyniku ─────────────────────────────────────────────────
+def test_restarted_write_test_finishes_with_gap_warning(conn):
+    pump = Pump()
+    _start(conn, pump)
+    _tick(conn, pump, T0)
+    _tick(conn, pump, T0 + timedelta(minutes=5))
+    ex.note_boot(conn, T0 + timedelta(minutes=12))
+    assert ex.recover_on_start(conn, SETTINGS, T0 + timedelta(minutes=12), pump.writer, pump.notify) is None
+    for m in (13, 15):
+        out = _tick(conn, pump, T0 + timedelta(minutes=m))
+    assert out["status"] == ex.DONE
+    assert json.loads(_test(conn)["result"])["warnings"] == ["Przerwa w działaniu add-onu: 07.10 10:05–10:12"]
+    assert dbm.get_setting(conn, ex.ALIVE_KEY) is None and dbm.get_setting(conn, ex.RESUME_KEY) is None
+    assert dbm.get_setting(conn, ex.GAPS_KEY) is None                     # wynik policzony przed sprzątaniem
+
+
+def test_gap_warning_follows_other_warnings_and_ignores_other_tests(conn):
+    result, _, row = _tail_result(conn, cut_days=5)
+    end = datetime(2026, 11, 1, 2, 0)
+    gaps = [["2026-10-08T23:50:00", "2026-10-09T00:10:00"]]
+    dbm.set_setting(conn, ex.GAPS_KEY, {"test_id": row["id"] + 1, "gaps": gaps})
+    assert engine.result(conn, SETTINGS, row, end)["warnings"] == result["warnings"]
+    dbm.set_setting(conn, ex.GAPS_KEY, {"test_id": row["id"], "gaps": gaps})
+    warnings = engine.result(conn, SETTINGS, row, end)["warnings"]
+    assert warnings == [*result["warnings"], "Przerwa w działaniu add-onu: 08.10 23:50–09.10 00:10"]
+
+
+@pytest.mark.parametrize("key,result", [
+    ("p0_ab", {"verdict": None}),
+    ("p0_ab", {"verdict": "5/5", "gain_c": 0.4, "confidence": "wysoka"}),
+    ("bezwladnosc", {}),
+    ("zapis", {}),
+])
+def test_done_message_of_builtins_carries_gap_warning(key, result):
+    warning = "Przerwa w działaniu add-onu: 07.10 10:05–10:12"
+    plain = engine.done_message(BUILTIN[key], {"kind": key}, result)
+    assert engine.done_message(BUILTIN[key], {"kind": key}, {**result, "warnings": [warning]}) == f"{plain} Uwaga: {warning}."

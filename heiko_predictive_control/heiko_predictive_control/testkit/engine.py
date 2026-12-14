@@ -265,6 +265,25 @@ def _primary(defn: dict) -> str | None:
 
 
 def result(conn, settings: dict, test, now: datetime) -> dict:
+    out = _result(conn, settings, test, now)
+    gaps = _gap_warnings(conn, test)
+    return {**out, "warnings": [*(out.get("warnings") or []), *gaps]} if gaps else out
+
+
+def _gap_warnings(conn, test) -> list[str]:
+    """Przerwy w działaniu add-onu, po których test został wznowiony (doby z przerwą zostają w miarach)."""
+    stored = ex.dbm.get_setting(conn, ex.GAPS_KEY)
+    if not stored or stored["test_id"] != test["id"]:
+        return []
+    out = []
+    for gap in stored["gaps"]:
+        start, end = (datetime.fromisoformat(t) for t in gap)
+        until = f"{end:%H:%M}" if end.date() == start.date() else f"{end:%d.%m %H:%M}"
+        out.append(f"Przerwa w działaniu add-onu: {start:%d.%m %H:%M}–{until}")
+    return out
+
+
+def _result(conn, settings: dict, test, now: datetime) -> dict:
     defn = frozen_def(test)
     primary = _primary(defn)
     base = compat.zapis_result(conn, test)
@@ -328,18 +347,18 @@ def passed(conn, defn: dict, rows=None) -> dict | None:
 
 def done_message(defn: dict, test, result: dict, settings: dict | None = None) -> str:
     primary = _primary(defn)
+    warning = "".join(f" Uwaga: {w}." for w in result.get("warnings") or [])
     if primary == "zone_spread":
         if result["verdict"] is None:
-            return "Test P0 zakończony bez werdyktu (za mało próbek w standby). Szczegóły w zakładce Testy."
+            return f"Test P0 zakończony bez werdyktu (za mało próbek w standby). Szczegóły w zakładce Testy.{warning}"
         kwh = f", koszt {result['extra_kwh_day']:+g} kWh/dobę" if "extra_kwh_day" in result else ""
         return (f"Test P0 zakończony: werdykt {result['verdict']} (rozrzut pokoi przy 5/5 "
                 f"{'niższy' if result['gain_c'] >= 0 else 'wyższy'} o {abs(result['gain_c']):g}°C{kwh}, "
-                f"pewność {result['confidence']}). Wynik w zakładce Testy.")
+                f"pewność {result['confidence']}). Wynik w zakładce Testy.{warning}")
     title = defn.get("title") or defn.get("key") or test["kind"]
     if primary in ("excitation", "writes_confirmed"):
-        return f"Test „{title}” zakończony. Wynik w zakładce Testy."
+        return f"Test „{title}” zakończony. Wynik w zakładce Testy.{warning}"
     verdict = result.get("verdict") if isinstance(result.get("verdict"), dict) else {}
-    warning = "".join(f" Uwaga: {w}." for w in result.get("warnings") or [])
     try:
         story = explain(defn, result, settings or {})
     except Exception:                                  # opis nie może skasować powiadomienia o końcu testu

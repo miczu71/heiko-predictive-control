@@ -102,3 +102,21 @@ def test_schedule_steps_use_unit_of_write_target(target, expected):
     assert f"<span>{expected}</span>" in render_active(active(target, schedule=STEPS))
     k = {"schedule": STEPS, "arms_by_day": {}, "target": target}
     assert f"<span>{expected}</span>" in js(f"planDetails({json.dumps(k)})")
+
+
+@pytest.mark.parametrize("result", [
+    {"writes": 2, "confirmed": 2, "max_confirm_min": 2},                                    # zapis
+    {"writes": 4, "confirmed": 4, "max_confirm_min": None, "excitation": {"transitions": 6, "mean_drop_c": 1}},
+    {"writes": 7, "confirmed": 7, "max_confirm_min": 3, "variants": {}, "verdict": None},   # P0
+])
+def test_history_of_builtin_tests_shows_gap_warning(result):
+    warning = "Przerwa w działaniu add-onu: 07.10 10:05–10:12"
+    row = {"kind": "x", "status": "zakończony", "started": None, "ended": None, "abort_reason": None,
+           "result": {**result, "warnings": [warning]}}
+    expr = ("document = {querySelectorAll: () => [], querySelector: () => null}; "
+            "HPC.collapsibleTable = (head, rows) => JSON.stringify(rows); "
+            "HPC.put = null; "
+            f"data = {json.dumps({'kinds': [], 'history': [row], 'writes': []})}; renderHistory()")
+    script = RENDER_SCRIPT.replace('out["tests-active"]', 'out["tests-history"]')
+    out = subprocess.run(["node", "-e", script, str(TESTS_JS), expr], capture_output=True, text=True, check=True)
+    assert f"; Uwaga: {warning}" in json.loads(json.loads(out.stdout))[0][4]

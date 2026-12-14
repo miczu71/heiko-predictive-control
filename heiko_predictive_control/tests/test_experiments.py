@@ -219,6 +219,7 @@ def test_overview_marks_passed_kind_and_moves_it_last(conn):
     ex.abort(conn, SETTINGS, T0 + timedelta(minutes=5), writer=pump.writer, notify=pump.notify)
     data = ex.overview(conn, SETTINGS, T0, pump.get_state, pump.get_numeric, workday)
     assert [k["passed"] for k in data["kinds"]] == [None] * 5        # przerwany ≠ wykonany (E1: +ogon_ab, slot12_ab)
+    _tick(conn, pump, T0 + timedelta(minutes=10))                    # H2/7: Start czeka na potwierdzenie przywrócenia
     _start(conn, pump, now=T0 + timedelta(minutes=20))
     for m in (20, 30, 35):
         _tick(conn, pump, T0 + timedelta(minutes=m))
@@ -923,6 +924,16 @@ def test_missing_reading_does_not_abort_test_waiting_only_for_nightly_log(conn):
     for m in (20, 60, 120):
         assert _tick(conn, pump, T0 + timedelta(minutes=m))["waiting"] == "zapis cykli CWU"
     assert _test(conn)["status"] == ex.RUNNING
+    # H2/7: restart w tym oknie, także po długiej przerwie, wznawia jak dotąd — bez nowych reguł i powiadomienia
+    notes = len(pump.notes)
+    assert _restart(conn, pump, T0 + timedelta(minutes=300)) is None
+    assert dbm.get_setting(conn, ex.RESUME_KEY) is None
+    assert _tick(conn, pump, T0 + timedelta(minutes=301))["waiting"] == "zapis cykli CWU"
+    assert len(pump.notes) == notes and dbm.get_setting(conn, ex.GAPS_KEY) is None
+    ex.note_boot(conn, T0 + timedelta(minutes=600))                   # `recover_on_start` pominięty
+    assert _tick(conn, pump, T0 + timedelta(minutes=601))["waiting"] == "zapis cykli CWU"
+    assert dbm.get_setting(conn, ex.RESUME_KEY) is None and dbm.get_setting(conn, ex.GAPS_KEY) is None
+    assert len(pump.notes) == notes
 
 
 # ── H2/2: nieudane przywrócenie ponawiane w kolejnych tickach (limit 60 min) ──────────────────────────────────
@@ -1068,3 +1079,470 @@ def test_start_blocked_for_energy_measure_without_pump_energy_entity(conn, measu
     res = _start(conn, Pump(), kind="energia_test", settings={**SETTINGS, "pump_energy_entity": ""})
     assert res["ok"] is False and "licznik" in res["error"] and "pump_energy_entity" in res["error"]
     assert _start(conn, Pump(), kind="energia_test")["ok"]
+
+
+# ── H2/7: wznawianie testu z zapisami po restarcie add-onu ───────────────────────────────────────────────────────
+def _restart(conn, pump, boot, settings=SETTINGS):
+    """Start add-onu jak w `main`: `note_boot` przed schedulerem, chwilę później `recover_on_start`."""
+    ex.note_boot(conn, boot)
+    return ex.recover_on_start(conn, settings, boot + timedelta(seconds=15), pump.writer, pump.notify)
+
+
+def _resumable(conn) -> Pump:
+    """Test „Bezwładność” na −1; ostatni tick (znacznik działania) o 6:05."""
+    pump = Pump(curve="on")
+    _inertia_on_minus_one(conn, pump)
+    pump.calls.clear()
+    return pump
+
+
+def _next_steps(conn, *steps):
+    """Podmienia kroki po pierwszym (wykonanym): `(godzina, minuta, wartość)`."""
+    first = json.loads(_test(conn)["schedule"])[0]
+    rest = [{"at": _at(h, m).isoformat(timespec="minutes"), "value": v} for h, m, v in steps]
+    conn.execute("UPDATE tests SET schedule = ?", (json.dumps([first, *rest]),))
+    conn.commit()
+
+
+def _next_steps_from_start(conn, *steps):
+    """Podmienia cały harmonogram: `(godzina, minuta, wartość)`."""
+    rows = [{"at": _at(h, m).isoformat(timespec="minutes"), "value": v} for h, m, v in steps]
+    conn.execute("UPDATE tests SET schedule = ?", (json.dumps(rows),))
+    conn.commit()
+
+
+def _resume_notes(pump) -> list:
+    return [n for n in pump.notes if "wznowiony" in n]
+
+
+def test_tick_marks_writing_test_alive_and_every_end_clears_markers(conn):
+    pump = _resumable(conn)
+    assert dbm.get_setting(conn, ex.ALIVE_KEY) == {"test_id": 1, "at": "2026-10-07T06:05:00"}
+    ex.note_boot(conn, _at(6, 10))
+    assert dbm.get_setting(conn, ex.RESUME_KEY) == {"test_id": 1, "from": "2026-10-07T06:05:00",
+                                                    "boot": "2026-10-07T06:10:00"}
+    ex.abort(conn, SETTINGS, _at(6, 11), writer=pump.writer, notify=pump.notify)
+    assert dbm.get_setting(conn, ex.ALIVE_KEY) is None and dbm.get_setting(conn, ex.RESUME_KEY) is None
+
+
+def test_resume_when_reading_equals_expected_with_one_notification(conn):
+    pump = _resumable(conn)
+    assert _restart(conn, pump, _at(6, 20)) is None
+    assert "next" in _tick(conn, pump, _at(6, 21))
+    _tick(conn, pump, _at(6, 26))
+    assert pump.calls == [] and _test(conn)["status"] == ex.RUNNING
+    assert _resume_notes(pump) == ["Add-on zrestartowany, test wznowiony (przerwa 15 min)"]
+    assert dbm.get_setting(conn, ex.RESUME_KEY) is None
+    assert dbm.get_setting(conn, ex.GAPS_KEY) == {"test_id": 1,
+                                                  "gaps": [["2026-10-07T06:05:00", "2026-10-07T06:20:00"]]}
+
+
+def test_gap_of_exactly_30_min_resumes(conn):
+    pump = _resumable(conn)
+    assert _restart(conn, pump, _at(6, 35)) is None and _test(conn)["status"] == ex.RUNNING
+
+
+@pytest.mark.parametrize("boot,minutes", [((6, 36), 31), ((5, 55), -10)])
+def test_long_or_negative_gap_aborts_and_restores(conn, boot, minutes):
+    pump = _resumable(conn)
+    out = _restart(conn, pump, _at(*boot))
+    assert out["status"] == ex.ABORTED and out["reason"] == f"restart add-onu (przerwa {minutes} min)"
+    assert pump.shift == 0.0 and dbm.get_setting(conn, ex.RESUME_KEY) is None
+
+
+def test_marker_of_another_test_does_not_resume(conn):
+    pump = _resumable(conn)
+    dbm.set_setting(conn, ex.ALIVE_KEY, {"test_id": 99, "at": "2026-10-07T06:05:00"})
+    out = _restart(conn, pump, _at(6, 10))
+    assert out["reason"] == "restart add-onu" and pump.shift == 0.0
+
+
+def test_double_restart_keeps_the_first_gap_start(conn):
+    pump = _resumable(conn)
+    _restart(conn, pump, _at(6, 15))
+    dbm.set_setting(conn, ex.ALIVE_KEY, {"test_id": 1, "at": "2026-10-07T06:16:00"})   # tick czekający na odczyt
+    assert _restart(conn, pump, _at(6, 25)) is None
+    _tick(conn, pump, _at(6, 26))
+    assert _resume_notes(pump) == ["Add-on zrestartowany, test wznowiony (przerwa 20 min)"]
+    assert dbm.get_setting(conn, ex.GAPS_KEY)["gaps"] == [["2026-10-07T06:05:00", "2026-10-07T06:25:00"]]
+
+
+def test_double_restart_over_30_min_in_total_aborts(conn):
+    pump = _resumable(conn)
+    assert _restart(conn, pump, _at(6, 15)) is None
+    out = _restart(conn, pump, _at(6, 50))
+    assert out["reason"] == "restart add-onu (przerwa 45 min)" and pump.shift == 0.0
+
+
+def test_two_restarts_with_a_resume_between_collect_both_gaps(conn):
+    pump = _resumable(conn)
+    _restart(conn, pump, _at(6, 10))
+    _tick(conn, pump, _at(6, 11))
+    _restart(conn, pump, _at(6, 20))
+    _tick(conn, pump, _at(6, 21))
+    assert dbm.get_setting(conn, ex.GAPS_KEY)["gaps"] == [["2026-10-07T06:05:00", "2026-10-07T06:10:00"],
+                                                          ["2026-10-07T06:11:00", "2026-10-07T06:20:00"]]
+
+
+def test_resume_waits_without_reading_then_aborts_after_30_min(conn):
+    pump = _resumable(conn)
+    _lose_reading(pump)
+    _restart(conn, pump, _at(6, 10))
+    assert _tick(conn, pump, _at(6, 11))["waiting"] == "odczyt przesunięcia"
+    assert _tick(conn, pump, _at(6, 41))["waiting"] == "odczyt przesunięcia"
+    assert pump.calls == [] and _resume_notes(pump) == []
+    out = _tick(conn, pump, _at(6, 42))
+    assert out["status"] == ex.ABORTED and "brak odczytu" in out["reason"]
+    assert pump.calls == [("number", "set_value", {"entity_id": SHIFT, "value": 0.0})]
+
+
+def _unconfirmed_before_restart(conn, confirm: bool) -> Pump:
+    pump = Pump(curve="on", confirm=confirm)
+    _start(conn, pump, kind="bezwladnosc", now=_at(5))
+    _tick(conn, pump, _at(6))
+    _restart(conn, pump, _at(6, 1))
+    return pump
+
+
+def test_resume_confirms_write_from_before_the_gap(conn):
+    pump = _unconfirmed_before_restart(conn, confirm=True)
+    assert "next" in _tick(conn, pump, _at(6, 3))
+    assert len(_resume_notes(pump)) == 1 and len(pump.calls) == 1
+
+
+def test_resume_aborts_when_write_from_before_the_gap_stays_unconfirmed(conn):
+    pump = _unconfirmed_before_restart(conn, confirm=False)
+    assert _tick(conn, pump, _at(6, 3))["waiting"] == "potwierdzenie zapisu"
+    assert _resume_notes(pump) == []
+    out = _tick(conn, pump, _at(6, 11))
+    assert out["status"] == ex.ABORTED and "nie potwierdziła" in out["reason"]
+
+
+def test_resume_executes_the_single_missed_step_at_once(conn):
+    pump = _resumable(conn)
+    _next_steps(conn, (6, 10, 0.0), (12, 0, -1.0), (15, 0, 0.0))
+    _restart(conn, pump, _at(6, 25))
+    assert _tick(conn, pump, _at(6, 26))["wrote"] == 0.0
+    assert pump.shift == 0.0 and len(_resume_notes(pump)) == 1
+
+
+def test_resume_aborts_when_two_steps_were_missed(conn):
+    pump = _resumable(conn)
+    _next_steps(conn, (6, 10, 0.0), (6, 15, -1.0), (12, 0, 0.0))
+    _restart(conn, pump, _at(6, 25))
+    out = _tick(conn, pump, _at(6, 26))
+    assert out["status"] == ex.ABORTED and "przepadłe kroki harmonogramu (2)" in out["reason"]
+    assert pump.shift == 0.0 and _resume_notes(pump) == []
+
+
+def test_resume_never_overwrites_manual_change_even_with_missed_steps(conn):
+    pump = _resumable(conn)
+    _next_steps(conn, (6, 10, 0.0), (6, 15, -1.0), (12, 0, 0.0))
+    pump.shift = 2.0
+    _restart(conn, pump, _at(6, 25))
+    assert _tick(conn, pump, _at(6, 26))["reason"] == "ręczna zmiana"
+    assert pump.calls == [] and pump.shift == 2.0 and dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+
+
+def _uncounted_write(conn) -> Pump:
+    """Crash między zapisem −1 a licznikiem kroku."""
+    pump = _resumable(conn)
+    conn.execute("UPDATE tests SET step = 0")
+    conn.commit()
+    _restart(conn, pump, _at(6, 10))
+    return pump
+
+
+def test_resume_aborts_and_restores_write_without_counted_step(conn):
+    pump = _uncounted_write(conn)
+    out = _tick(conn, pump, _at(6, 11))
+    assert out["status"] == ex.ABORTED and "restart" in out["reason"]
+    assert pump.calls == [("number", "set_value", {"entity_id": SHIFT, "value": 0.0})]
+
+
+def test_restore_of_uncounted_write_is_retried(conn):
+    pump = _uncounted_write(conn)
+    pump.accept = False
+    _tick(conn, pump, _at(6, 11))
+    pump.accept = True
+    _tick(conn, pump, _at(6, 15))
+    assert pump.shift == 0.0 and "nie nadpisuję" not in " ".join(pump.notes)
+
+
+def test_rejected_write_left_by_crash_does_not_block_resume_forever(conn):
+    pump = _resumable(conn)
+    _next_steps(conn, (6, 10, 0.0), (12, 0, -1.0), (15, 0, 0.0))
+    conn.execute("INSERT INTO pump_writes (ts, test_id, entity_id, old, new, ok) VALUES ('2026-10-07T06:10:00', 1, ?, -1, 0, 0)",
+                 (SHIFT,))
+    conn.commit()
+    _restart(conn, pump, _at(6, 15))
+    assert _tick(conn, pump, _at(6, 16))["wrote"] == 0.0 and pump.shift == 0.0
+
+
+def _p0_on_5_5(conn):
+    pump = P0Pump()
+    m2 = _run_to_second_block(conn, pump)
+    _p0_tick(conn, pump, m2)
+    _p0_tick(conn, pump, m2 + timedelta(minutes=5))
+    pump.log.clear()
+    return pump, m2
+
+
+def test_p0_resume_keeps_the_pair(conn):
+    pump, m2 = _p0_on_5_5(conn)
+    assert _restart(conn, pump, m2 + timedelta(minutes=15), P0_SETTINGS) is None
+    assert "next" in _p0_tick(conn, pump, m2 + timedelta(minutes=16))
+    assert pump.log == [] and len(_resume_notes(pump)) == 1
+
+
+def test_p0_crash_between_the_two_writes_restores_the_pair(conn):
+    pump = P0Pump()
+    m2 = _run_to_second_block(conn, pump)
+    _p0_tick(conn, pump, m2 - timedelta(minutes=5))                    # znacznik tuż przed krokiem
+    ex._write(conn, P0_SETTINGS, _test(conn)["id"], 1.0, 5.0, m2, pump.writer, entity=RUN, supersede=False)   # postój nie zdążył
+    pump.log.clear()
+    _restart(conn, pump, m2 + timedelta(minutes=3), P0_SETTINGS)
+    out = _p0_tick(conn, pump, m2 + timedelta(minutes=4))
+    assert out["status"] == ex.ABORTED and pump.vals == {RUN: 1.0, STOP: 6.0}
+
+
+# ── H2/7 D: przywrócenie na niedostępną encję ─────────────────────────────────────────────────────────────────
+def _abort_on_unavailable_entity(conn) -> Pump:
+    """Przerwanie o 6:10: HA przyjmuje zapis powrotu, ale encja jest niedostępna i nic się nie zmienia."""
+    pump = _resumable(conn)
+    _lose_reading(pump)
+    pump.confirm = False
+    ex.abort(conn, SETTINGS, _at(6, 10), writer=pump.writer, notify=pump.notify)
+    pump.confirm = True
+    pump.calls.clear()
+    return pump
+
+
+def test_accepted_restore_on_unavailable_entity_is_retried_when_it_returns(conn):
+    pump = _abort_on_unavailable_entity(conn)
+    for m in (15, 25):
+        _tick(conn, pump, _at(6, m))
+    assert pump.calls == [] and dbm.get_setting(conn, ex.PENDING_RESTORE_KEY)
+    assert "przywrócenie" in _blocked(conn, pump, _at(6, 25))
+    _lose_reading(pump, False)
+    _tick(conn, pump, _at(6, 30))
+    assert pump.calls == [("number", "set_value", {"entity_id": SHIFT, "value": 0.0})] and pump.shift == 0.0
+    _tick(conn, pump, _at(6, 35))
+    assert dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+
+
+def test_accepted_restore_without_confirmation_gives_up_after_60_min(conn):
+    pump = _abort_on_unavailable_entity(conn)
+    _tick(conn, pump, _at(7, 15))
+    assert "sprawdź pompę" in pump.notes[-1] and dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+    assert pump.calls == []
+
+
+def test_confirmed_restore_leaves_later_manual_change(conn):
+    pump = _resumable(conn)
+    ex.abort(conn, SETTINGS, _at(6, 10), writer=pump.writer, notify=pump.notify)
+    assert dbm.get_setting(conn, ex.PENDING_RESTORE_KEY)
+    pump.calls.clear()
+    _tick(conn, pump, _at(6, 15))
+    assert dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+    notes = len(pump.notes)
+    pump.shift = -1.0
+    _tick(conn, pump, _at(6, 20))
+    assert pump.calls == [] and len(pump.notes) == notes
+
+
+def test_confirmed_restore_is_not_compared_again(conn):
+    pump = _resumable(conn)
+    ex.abort(conn, SETTINGS, _at(6, 10), writer=pump.writer, notify=pump.notify)
+    conn.execute("UPDATE pump_writes SET confirmed_at = '2026-10-07T06:13:00' WHERE confirmed_at IS NULL")
+    conn.commit()
+    pump.calls.clear()
+    pump.shift = -1.0                                   # zmiana ręczna na wartość, której używał test
+    notes = len(pump.notes)
+    _tick(conn, pump, _at(6, 15))
+    assert pump.calls == [] and len(pump.notes) == notes
+    assert dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+
+
+# ── H2/7: limit przerwy także w `tick`, gdy job `recover_on_start` został pominięty ───────────────────────────
+@pytest.mark.parametrize("boot,minutes", [((6, 36), 31), ((5, 55), -10)])
+def test_tick_without_recover_aborts_after_long_or_negative_gap(conn, boot, minutes):
+    pump = _resumable(conn)
+    ex.note_boot(conn, _at(*boot))
+    out = _tick(conn, pump, _at(6, 40))
+    assert out["status"] == ex.ABORTED and out["reason"] == f"restart add-onu (przerwa {minutes} min)"
+    assert pump.calls == [("number", "set_value", {"entity_id": SHIFT, "value": 0.0})] and _resume_notes(pump) == []
+
+
+def test_tick_without_recover_resumes_after_30_min_gap(conn):
+    pump = _resumable(conn)
+    ex.note_boot(conn, _at(6, 35))
+    assert "next" in _tick(conn, pump, _at(6, 36))
+    assert pump.calls == [] and len(_resume_notes(pump)) == 1
+
+
+def test_tick_without_recover_counts_double_restart_from_the_first_gap_start(conn):
+    pump = _resumable(conn)
+    ex.note_boot(conn, _at(6, 20))
+    ex.note_boot(conn, _at(6, 50))
+    assert _tick(conn, pump, _at(6, 51))["reason"] == "restart add-onu (przerwa 45 min)"
+    assert pump.shift == 0.0
+
+
+def test_tick_after_long_gap_never_overwrites_manual_change(conn):
+    pump = _resumable(conn)
+    pump.shift = 2.0
+    ex.note_boot(conn, _at(7))
+    assert _tick(conn, pump, _at(7, 1))["reason"] == "ręczna zmiana"
+    assert pump.calls == [] and pump.shift == 2.0 and dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+
+
+def test_tick_after_long_gap_without_reading_restores_at_once(conn):
+    pump = _resumable(conn)
+    _lose_reading(pump)
+    ex.note_boot(conn, _at(7))
+    assert _tick(conn, pump, _at(7, 1))["reason"] == "restart add-onu (przerwa 55 min)"
+    assert pump.calls == [("number", "set_value", {"entity_id": SHIFT, "value": 0.0})]
+    assert dbm.get_setting(conn, ex.PENDING_RESTORE_KEY)
+
+
+def test_tick_after_long_gap_restores_write_without_counted_step(conn):
+    pump = _resumable(conn)
+    conn.execute("UPDATE tests SET step = 0")
+    conn.commit()
+    ex.note_boot(conn, _at(7))
+    assert _tick(conn, pump, _at(7, 1))["reason"] == "restart add-onu (przerwa 55 min)"
+    assert pump.shift == 0.0
+
+
+def test_tick_after_long_gap_reports_restart_for_unconfirmed_write(conn):
+    pump = Pump(curve="on", confirm=False)
+    _start(conn, pump, kind="bezwladnosc", now=_at(5))
+    _tick(conn, pump, _at(6))
+    ex.note_boot(conn, _at(7))
+    assert _tick(conn, pump, _at(7, 1))["reason"] == "restart add-onu (przerwa 60 min)"
+    assert pump.calls[-1][2]["value"] == 0.0
+
+
+@pytest.mark.parametrize("conditions", [ex.ABORT_CONDITIONS, ex.P0_ABORT_CONDITIONS, ex._abort_conditions("dhw")])
+def test_abort_conditions_describe_restart_truthfully(conditions):
+    text = [c for c in conditions if "restart" in c]
+    assert text == ["restart add-onu z przerwą ponad 30 min albo z przepadłymi ≥ 2 krokami harmonogramu — powrót do "
+                    "wartości wyjściowej"]
+
+
+def _return_write_not_applied(conn) -> Pump:
+    """Zapis powrotny −1 → 0 (krok zaliczony) nie wszedł do pompy przed restartem."""
+    pump = _resumable(conn)
+    _next_steps(conn, (6, 10, 0.0), (12, 0, -1.0), (15, 0, 0.0))
+    pump.confirm = False
+    _tick(conn, pump, _at(6, 10))
+    pump.confirm = True
+    pump.calls.clear()
+    ex.note_boot(conn, _at(7))
+    return pump
+
+
+def test_tick_after_long_gap_restores_value_left_by_own_unapplied_write(conn):
+    pump = _return_write_not_applied(conn)
+    assert _tick(conn, pump, _at(7, 1))["reason"] == "restart add-onu (przerwa 50 min)"
+    assert pump.shift == 0.0
+
+
+def test_tick_after_long_gap_keeps_foreign_value_despite_unconfirmed_write(conn):
+    pump = _return_write_not_applied(conn)
+    pump.shift = 2.0
+    assert _tick(conn, pump, _at(7, 1))["reason"] == "ręczna zmiana"
+    assert pump.calls == [] and pump.shift == 2.0
+
+
+# ── H2/7: zapis przyjęty, ale niezaliczony (crash przed licznikiem kroku) — przerwanie bez odczytu z pompy ─────
+def _uncount_step(conn):
+    conn.execute("UPDATE tests SET step = step - 1 WHERE status = ?", (ex.RUNNING,))
+    conn.commit()
+
+
+@pytest.mark.parametrize("boot", [(7, 0), None])                      # długa przerwa / brak znacznika
+def test_recover_restores_uncounted_first_step(conn, boot):
+    pump = _resumable(conn)
+    _uncount_step(conn)
+    if boot:
+        ex.note_boot(conn, _at(*boot))
+    out = ex.recover_on_start(conn, SETTINGS, _at(7, 1), pump.writer, pump.notify)
+    assert out["status"] == ex.ABORTED and pump.shift == 0.0
+    assert pump.calls == [("number", "set_value", {"entity_id": SHIFT, "value": 0.0})]
+    assert "Przywracam" in pump.notes[-1] and dbm.get_setting(conn, ex.PENDING_RESTORE_KEY)
+
+
+@pytest.mark.parametrize("boot", [timedelta(minutes=50), None])
+def test_recover_restores_uncounted_p0_step(conn, boot):
+    pump, m2 = _p0_on_5_5(conn)
+    _uncount_step(conn)
+    if boot:
+        ex.note_boot(conn, m2 + boot)
+    ex.recover_on_start(conn, P0_SETTINGS, m2 + timedelta(minutes=51), writer=pump.writer, notify=pump.notify)
+    assert pump.vals == {RUN: 1.0, STOP: 6.0} and "Przywracam" in pump.notes[-1]
+
+
+def test_recover_restores_p0_pair_after_partly_rejected_write(conn):
+    pump = P0Pump()
+    m2 = _run_to_second_block(conn, pump)
+    test_id = _test(conn)["id"]
+    ex._write(conn, P0_SETTINGS, test_id, 1.0, 5.0, m2, pump.writer, entity=RUN, supersede=False)
+    ex._write(conn, P0_SETTINGS, test_id, 6.0, 5.0, m2, lambda *a: False, entity=STOP, supersede=False)
+    ex.recover_on_start(conn, P0_SETTINGS, m2 + timedelta(minutes=50), writer=pump.writer, notify=pump.notify)
+    assert pump.vals == {RUN: 1.0, STOP: 6.0} and "Przywracam" in pump.notes[-1]
+
+
+@pytest.mark.parametrize("ticked", [False, True])                     # przed pierwszym krokiem / po kroku powrotnym
+def test_recover_without_uncounted_write_leaves_manual_change_at_baseline(conn, ticked):
+    pump = Pump(curve="on")
+    _start(conn, pump, kind="bezwladnosc", now=_at(5))
+    if ticked:
+        _next_steps_from_start(conn, (6, 0, -1.0), (6, 5, 0.0), (12, 0, -1.0), (15, 0, 0.0))
+        for at in (_at(6), _at(6, 5), _at(6, 8)):
+            _tick(conn, pump, at)
+    pump.calls.clear()
+    pump.shift = 2.0
+    out = ex.recover_on_start(conn, SETTINGS, _at(8), pump.writer, pump.notify)
+    assert out["status"] == ex.ABORTED and pump.calls == [] and pump.shift == 2.0
+
+
+def _uncounted_return_step_not_applied(conn) -> Pump:
+    """Zapis powrotny −1 → 0 przyjęty, niezaliczony i niewykonany przez pompę (encja niedostępna)."""
+    pump = _resumable(conn)
+    _next_steps(conn, (6, 10, 0.0), (12, 0, -1.0), (15, 0, 0.0))
+    pump.confirm = False
+    _tick(conn, pump, _at(6, 10))
+    _uncount_step(conn)
+    pump.calls.clear()
+    return pump
+
+
+def test_restore_after_uncounted_return_step_is_retried_until_applied(conn):
+    pump = _uncounted_return_step_not_applied(conn)
+    ex.recover_on_start(conn, SETTINGS, _at(7), pump.writer, pump.notify)   # nadal nie wchodzi
+    pump.confirm = True
+    _tick(conn, pump, _at(7, 15))
+    assert pump.shift == 0.0 and "nie nadpisuję" not in " ".join(pump.notes)
+
+
+def test_p0_restore_after_partly_uncounted_return_step_is_retried(conn):
+    pump, m2 = _p0_on_5_5(conn)
+    m3 = m2 + timedelta(days=1)
+    ex._write(conn, P0_SETTINGS, _test(conn)["id"], 5.0, 1.0, m3, pump.writer, entity=RUN, supersede=False)
+    ex.recover_on_start(conn, P0_SETTINGS, m3 + timedelta(minutes=50), writer=lambda *a: False, notify=pump.notify)
+    _p0_tick(conn, pump, m3 + timedelta(minutes=65))
+    assert pump.vals == {RUN: 1.0, STOP: 6.0} and "nie nadpisuję" not in " ".join(pump.notes)
+
+
+def test_lost_reading_after_restart_restores_uncounted_first_step(conn):
+    pump = _resumable(conn)
+    _uncount_step(conn)
+    _restart(conn, pump, _at(6, 10))
+    conn.execute("UPDATE pump_writes SET confirmed_at = '2026-10-07T06:05:00'")
+    conn.commit()
+    _lose_reading(pump)
+    _tick(conn, pump, _at(6, 11))
+    assert _tick(conn, pump, _at(6, 45))["status"] == ex.ABORTED
+    assert pump.calls == [("number", "set_value", {"entity_id": SHIFT, "value": 0.0})]

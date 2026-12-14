@@ -116,7 +116,7 @@ function renderHistory() {
         (r.variants ? `; ${VERDICT_NOTE(r)}` : "") +
         (r.max_confirm_min !== null ? `, maks. ${r.max_confirm_min} min` : "") +
         (r.excitation ? `; przejścia ${r.excitation.transitions}, spadek ${r.excitation.mean_drop_c}°C` : "") +
-        (r.refit ? `; model: ${r.refit.reason}` : "") : "—");
+        (r.refit ? `; model: ${r.refit.reason}` : "") + (r.warnings || []).map(w => `; Uwaga: ${w}`).join("") : "—");
       return [when(t.started), kind ? kind.title : (t.def && t.def.title) || t.kind, STATUS[t.status] || t.status, when(t.ended), outcome];
     }), { empty: "Żaden test jeszcze nie był uruchomiony." }));
   open.forEach(id => document.querySelector(`#tests-history details[data-story="${id}"]`)?.setAttribute("open", ""));

@@ -443,7 +443,8 @@ def main() -> None:
             c.close()
 
     def recover_tests() -> None:
-        """Test „w toku” sprzed restartu add-onu nie jest wznawiany — powrót do wartości wyjściowej."""
+        """Test „w toku” sprzed restartu add-onu: po długiej przerwie (albo bez znacznika) powrót do wartości
+        wyjściowej, po krótkiej o wznowieniu decyduje `run_tests`."""
         c = dbm.get_conn(db_path)
         try:
             info = experiments.recover_on_start(c, dbm.get_all_settings(c), datetime.now())
@@ -451,6 +452,16 @@ def main() -> None:
                 logger.warning("Test sprzed restartu: %s", info)
         except Exception:
             logger.exception("Powrót testu po restarcie nieudany")
+        finally:
+            c.close()
+
+    def note_boot() -> None:
+        """Przed schedulerem: przerwa w działaniu testu z zapisami (pierwszy `tick` nadpisałby znacznik)."""
+        c = dbm.get_conn(db_path)
+        try:
+            experiments.note_boot(c, datetime.now())
+        except Exception:
+            logger.exception("Zapis przerwy testu po restarcie nieudany")
         finally:
             c.close()
 
@@ -525,6 +536,7 @@ def main() -> None:
     scheduler.add_job(recheck_inertia, "date", run_date=datetime.now() + timedelta(seconds=40))
     scheduler.add_job(peak_baseline, "interval", hours=1, next_run_time=datetime.now() + timedelta(seconds=45),
                       max_instances=1, coalesce=True)
+    note_boot()
     scheduler.start()
 
     # Układ domu z prywatnej konfiguracji HA (repo add-onu jest publiczne).

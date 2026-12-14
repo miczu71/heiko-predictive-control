@@ -59,3 +59,11 @@ def test_run_heiko_job_calls_both_comfort_alarms(monkeypatch, tmp_path):
     monkeypatch.setattr(main.cycle, "run_heiko_cycle", lambda *a, **k: None)
     _job(s, "run_heiko")[0]()
     assert seen == ["comfort", "standby"]
+
+
+def test_note_boot_runs_before_scheduler_start(monkeypatch, tmp_path):
+    order = []
+    monkeypatch.setattr(main.experiments, "note_boot", lambda *a, **k: order.append("note_boot"))
+    monkeypatch.setattr(FakeScheduler, "start", lambda self: order.append("start"))
+    _start_main(monkeypatch, tmp_path)
+    assert order == ["note_boot", "start"]

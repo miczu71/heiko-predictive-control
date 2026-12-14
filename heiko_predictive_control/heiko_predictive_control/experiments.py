@@ -5,7 +5,8 @@ Twarde granice: zapis wyłącznie `number.set_value` na przesunięciu krzywej (z
 na parze czas pracy/postoju pompy obiegowej P0 (tylko pary 1/6 i 5/5) albo — H4, poza testami, `write_setting` po akceptacji
 propozycji Doradcy — na opóźnieniu grzałki AH (slot 52: 20–60 min, wielokrotność 5, krok ≤ 5), jeden test naraz, główny wyłącznik `heiko_enabled`. Zabezpieczenia: potwierdzenie zapisu z ramki pompy (10 min), ręczna zmiana wygrywa
 (test przerwany, nic nie nadpisujemy), komfort (najzimniejszy pokój < minimum > 30 min → powrót), restart add-onu
-w trakcie testu → powrót do wartości wyjściowej. Niezależny watchdog jest w HA (heartbeat > 45 min → przesunięcie 0) tylko dla przesunięcia krzywej — zawieszone 5/5
+w trakcie testu: po przerwie ≤ 30 min test jest wznawiany, jeśli pompa pokazuje oczekiwaną wartość (`note_boot`,
+`recover_on_start`, `tick`), a po dłuższej — powrót do wartości wyjściowej. Niezależny watchdog jest w HA (heartbeat > 45 min → przesunięcie 0) tylko dla przesunięcia krzywej — zawieszone 5/5
 to ok. 15 W, bez ryzyka. Od 0.22.0 `_write_mode` wywołuje też usługę `heiko_heatpump.set_mode` (tylko `dhw`/`auto`) dla `tail_cut`."""
 from __future__ import annotations
 
@@ -43,8 +44,12 @@ SLOT12_SUFFIX = "max_compressor_run_time_at_min_speed"   # slot 12: max czas pra
 CONFIRM_MIN = 10
 READ_LOST_MIN = 30                          # brak odczytu sterowanej encji dłużej — przerwanie testu z przywróceniem
 READ_LOST_KEY = "test_read_lost"            # `settings`: {test_id, since} — pierwszy brak odczytu (przeżywa restart)
-RESTORE_RETRY_MIN = 60                      # limit ponawiania nieudanego przywrócenia
-PENDING_RESTORE_KEY = "test_pending_restore"    # `settings`: {test_id, since, after_id} — przywrócenie ponawiane w `tick`
+RESTORE_RETRY_MIN = 60                      # limit ponawiania niepotwierdzonego przywrócenia
+PENDING_RESTORE_KEY = "test_pending_restore"    # `settings`: {test_id, since, after_id} — przywrócenie pilnowane w `tick`
+RESTART_MAX_GAP_MIN = 30                    # dłuższa przerwa w działaniu add-onu — bez wznawiania testu z zapisami
+ALIVE_KEY = "test_alive"                    # `settings`: {test_id, at} — ostatni `tick` testu z zapisami
+RESUME_KEY = "test_resume"                  # `settings`: {test_id, from, boot} — restart do zweryfikowania w `tick`
+GAPS_KEY = "test_gaps"                      # `settings`: {test_id, gaps: [[od, do]]} — przerwy wznowionego testu (do wyniku)
 # Integracja heiko_heatpump po `set_value` od razu pokazuje nową wartość (optymistycznie), a odczyt z ramki pompy
 # (`Curve_Parallel`, odpytanie co 60 s) zastępuje ją dopiero później — wcześniejsza zgodność nic nie potwierdza.
 FRAME_DELAY_MIN = 2
@@ -56,13 +61,16 @@ INERTIA_WINDOWS = ((6, 12), (15, 21))     # domyślne godziny −1 w dobie roboc
 INERTIA_MIN_WINDOW_H = 2                  # okno z feedu: odcinek drogich godzin [s, e) -> skok o s, powrót o e−1, min. tyle godzin
 INERTIA_DAYS = 3
 
+RESTART_CONDITION = (f"restart add-onu z przerwą ponad {RESTART_MAX_GAP_MIN} min albo z przepadłymi ≥ 2 krokami "
+                     "harmonogramu — powrót do wartości wyjściowej")
+
 ABORT_CONDITIONS = (
     "przycisk „Przerwij” — powrót do wartości wyjściowej",
     "najzimniejszy pokój poniżej minimum komfortu dłużej niż 30 min — powrót i powiadomienie",
     f"pompa nie potwierdzi zapisu w {CONFIRM_MIN} min — powrót i powiadomienie",
     f"brak odczytu nastawy dłużej niż {READ_LOST_MIN} min — powrót i powiadomienie",
     "ręczna zmiana przesunięcia (panel, HA) — test przerwany, add-on niczego nie nadpisuje",
-    "restart add-onu w trakcie testu — powrót do wartości wyjściowej",
+    RESTART_CONDITION,
     "add-on nie melduje się > 45 min — automatyzacja w HA ustawia przesunięcie 0",
 )
 
@@ -72,7 +80,7 @@ P0_ABORT_CONDITIONS = (
     f"pompa nie potwierdzi zapisu w {CONFIRM_MIN} min — powrót i powiadomienie",
     f"brak odczytu nastawy dłużej niż {READ_LOST_MIN} min — powrót i powiadomienie",
     "ręczna zmiana czasu pracy lub postoju P0 (panel, HA) — test przerwany, add-on niczego nie nadpisuje",
-    "restart add-onu w trakcie testu — powrót do wartości wyjściowej",
+    RESTART_CONDITION,
 )
 
 OVERLAY_ABORT_CONDITIONS = (                       # test bez `writes`: kończy go tylko to (`_tick_overlay`)
@@ -298,7 +306,7 @@ def running_test(conn):
 
 def writing_test(conn):
     """Test w toku, który zapisuje do pompy (jego zamrożona definicja ma `writes`; brak `def_json` = stary wiersz, tak).
-    Test samych nakładek nie wyłącza G13/tail_cut/urlopu i nie jest przerywany restartem. Tryb Szczyt G13 pyta
+    Test samych nakładek nie wyłącza G13/tail_cut/urlopu i restart add-onu go nie dotyczy. Tryb Szczyt G13 pyta
     o `g13_yield_test` (opt-in `coexist` dla zapisów innych niż krzywa); tail_cut i urlop — o to."""
     from .testkit import engine
     test = running_test(conn)
@@ -599,7 +607,8 @@ def _finish(conn, test, status: str, now: datetime, reason: str | None = None, r
     conn.execute("UPDATE tests SET status = ?, ended = ?, abort_reason = ?, result = ? WHERE id = ?",
                  (status, _iso(now), reason, json.dumps(result) if result else None, test["id"]))
     conn.commit()
-    _clear_setting(conn, READ_LOST_KEY)
+    for key in (READ_LOST_KEY, ALIVE_KEY, RESUME_KEY, GAPS_KEY):            # wynik (z przerwami) jest już policzony
+        _clear_setting(conn, key)
 
 
 def _clear_setting(conn, key: str) -> None:
@@ -612,8 +621,25 @@ def _baseline(test):
     return (test["baseline"], json.loads(test["schedule"])[-1]["stop"]) if isinstance(expected, tuple) else test["baseline"]
 
 
+def _count_uncounted(conn, test):
+    """Zapis kroku przyjęty, ale niezaliczony (crash przed licznikiem): zalicza go, żeby `_expected` mówiło, co ma pompa.
+    Krok powrotny zostaje niezaliczony — wartość sprzed niego różni się od wyjściowej, więc `_abort` zapisze powrót i
+    ponowi go także wtedy, gdy pompa nadal pokazuje tę wartość."""
+    schedule = json.loads(test["schedule"])
+    expected = _expected(test)
+    if test["step"] >= len(schedule) or _after_writes(expected, _last_writes(conn, test)) == expected:
+        return test
+    step = schedule[test["step"]]
+    if ((step["value"], step["stop"]) if "stop" in step else step["value"]) == _baseline(test):
+        return test
+    conn.execute("UPDATE tests SET step = step + 1 WHERE id = ?", (test["id"],))
+    conn.commit()
+    return running_test(conn)
+
+
 def _abort(conn, settings: dict, test, reason: str, now: datetime, writer, notify, force: bool = False) -> dict:
     """Przerwanie z powrotem do wartości wyjściowej (zmiana ręczna idzie osobną ścieżką w `tick` — bez zapisu)."""
+    test = _count_uncounted(conn, test)
     restored, expected, baseline = None, _expected(test), _baseline(test)
     what = TARGET_WHAT_ACC.get(_target(test), "przesunięcie")
     if expected != baseline or force:
@@ -622,7 +648,7 @@ def _abort(conn, settings: dict, test, reason: str, now: datetime, writer, notif
         except ValueError as exc:                          # np. brak encji P0 przy starcie HA — test i tak musi się zakończyć
             logger.error("Przywrócenie wartości wyjściowej niemożliwe: %s", exc)
             restored = False
-    if restored is False:                                  # przed `_finish`: restart w tym miejscu nie gubi przywrócenia
+    if restored is not None:                               # przed `_finish`: restart w tym miejscu nie gubi przywrócenia
         after_id = conn.execute("SELECT COALESCE(MAX(id), 0) FROM pump_writes").fetchone()[0]
         dbm.set_setting(conn, PENDING_RESTORE_KEY, {"test_id": test["id"], "since": _iso(now), "after_id": after_id})
     _finish(conn, test, ABORTED, now, reason)
@@ -645,14 +671,91 @@ def abort(conn, settings: dict, now: datetime, reason: str = "przerwany przez u�
         return _abort(conn, settings, test, reason, now, writer, notify)
 
 
-def recover_on_start(conn, settings: dict, now: datetime, writer=None, notify=None) -> dict | None:
-    """Po starcie add-onu test z zapisami nie jest wznawiany: powrót do wartości wyjściowej. Test samych nakładek nic
-    nie zapisuje do pompy, więc wznawia się z bazy; tak samo test, któremu został tylko dziennik cykli CWU."""
+def _is_own(current, expected, writes) -> bool:
+    """Odczyt to wartość oczekiwana albo sprzed niepotwierdzonego zapisu testu (nie wszedł); P0: każda encja osobno."""
+    unapplied = _after_writes(expected, [{"entity_id": w["entity_id"], "new": w["old"], "ok": True} for w in writes
+                                         if w["confirmed_at"] in (None, NO_CONFIRMATION)])
+    values = zip(*(v if isinstance(v, tuple) else (v,) for v in (current, expected, unapplied)))
+    return all(c in (e, o) for c, e, o in values)
+
+
+def _marker(conn, key: str, test) -> dict | None:
+    """Znacznik z `settings`, o ile dotyczy tego testu."""
+    marker = dbm.get_setting(conn, key)
+    return marker if marker and marker["test_id"] == test["id"] else None
+
+
+def _gap_minutes(resume: dict) -> int:
+    return int((datetime.fromisoformat(resume["boot"]) - datetime.fromisoformat(resume["from"])).total_seconds() / 60)
+
+
+def _restart_abort_reason(resume: dict) -> str | None:
+    """Powód przerwania, gdy przerwa jest ujemna (cofnięty zegar) albo dłuższa niż `RESTART_MAX_GAP_MIN`."""
+    gap = datetime.fromisoformat(resume["boot"]) - datetime.fromisoformat(resume["from"])
+    if timedelta(0) <= gap <= timedelta(minutes=RESTART_MAX_GAP_MIN):
+        return None
+    return f"restart add-onu (przerwa {_gap_minutes(resume)} min)"
+
+
+def note_boot(conn, now: datetime) -> None:
+    """Start add-onu, PRZED schedulerem (pierwszy `tick` nadpisuje `test_alive`): przerwę testu z zapisami zapisuje do
+    `test_resume`. Po restarcie przed weryfikacją początek przerwy zostaje, przesuwa się tylko jej koniec."""
     with _lock:
         test = writing_test(conn)
-        if test is None or _only_awaits_dhw_log(conn, test):
+        if test is None:
+            return
+        resume = _marker(conn, RESUME_KEY, test)
+        if resume is None:
+            alive = _marker(conn, ALIVE_KEY, test)
+            if alive is None:
+                return
+            resume = {"test_id": test["id"], "from": alive["at"]}
+        dbm.set_setting(conn, RESUME_KEY, {**resume, "boot": _iso(now)})
+
+
+def recover_on_start(conn, settings: dict, now: datetime, writer=None, notify=None) -> dict | None:
+    """Po starcie add-onu test z zapisami bez `test_resume` albo po przerwie ujemnej lub dłuższej niż
+    `RESTART_MAX_GAP_MIN` jest przerywany z powrotem do wartości wyjściowej; po krótszej o wznowieniu decyduje `tick`.
+    Test samych nakładek nic nie zapisuje do pompy, więc wznawia się z bazy; tak samo test, któremu został tylko
+    dziennik cykli CWU."""
+    with _lock:
+        test = writing_test(conn)
+        if test is None:
             return None
-        return _abort(conn, settings, test, "restart add-onu", now, writer, notify)
+        if _only_awaits_dhw_log(conn, test):
+            _clear_setting(conn, RESUME_KEY)
+            return None
+        resume = _marker(conn, RESUME_KEY, test)
+        if resume is None:
+            return _abort(conn, settings, test, "restart add-onu", now, writer, notify)
+        reason = _restart_abort_reason(resume)
+        return _abort(conn, settings, test, reason, now, writer, notify) if reason else None
+
+
+def _resumed(conn, settings: dict, test, resume: dict, notify) -> None:
+    """Weryfikacja po restarcie przeszła: przerwa trafia do `test_gaps` (ostrzeżenie w wyniku), jedno powiadomienie."""
+    gaps = _marker(conn, GAPS_KEY, test) or {"test_id": test["id"], "gaps": []}
+    gaps["gaps"].append([resume["from"], resume["boot"]])
+    dbm.set_setting(conn, GAPS_KEY, gaps)
+    _clear_setting(conn, RESUME_KEY)
+    _notify(settings, f"Add-on zrestartowany, test wznowiony (przerwa {_gap_minutes(resume)} min)", notify, _title(test))
+
+
+def _abort_manual(conn, settings: dict, test, what: str, current, expected, now: datetime, notify) -> dict:
+    """Ktoś zmienił nastawę: test przerwany, add-on niczego nie nadpisuje."""
+    _finish(conn, test, ABORTED, now, f"ręczna zmiana {what} na {_fmt(current)} (oczekiwane {_fmt(expected)})")
+    _notify(settings, f"Test przerwany ręcznie: {what} zmieniono na {_fmt(current)}. Add-on niczego nie nadpisuje.",
+            notify, _title(test))
+    return {"status": ABORTED, "reason": "ręczna zmiana"}
+
+
+def _after_writes(expected, writes):
+    """Wartość, którą pompa pokazuje po przyjętych zapisach `writes` nałożonych na `expected` (P0: każda encja osobno)."""
+    new = {w["entity_id"]: w["new"] for w in writes if w["ok"]}
+    if isinstance(expected, tuple):
+        return tuple(next((v for e, v in new.items() if e.endswith(suffix)), old)
+                     for suffix, old in zip((P0_RUN_SUFFIX, P0_STOP_SUFFIX), expected))
+    return next(iter(new.values()), expected)
 
 
 def _only_awaits_dhw_log(conn, test) -> bool:
@@ -721,9 +824,24 @@ def _current(target: str | None, settings: dict, get_numeric):
     return get_numeric(curve_shift_entity(settings))
 
 
+def _restore_confirmed(conn, test, baseline) -> bool:
+    """Ostatni zapis testu na każdej encji to przyjęta i potwierdzona z ramki wartość wyjściowa."""
+    rows = conn.execute("SELECT * FROM pump_writes WHERE id IN (SELECT MAX(id) FROM pump_writes WHERE test_id = ? "
+                        "GROUP BY entity_id)", (test["id"],)).fetchall()
+
+    def wanted(entity: str):
+        if not isinstance(baseline, tuple):
+            return baseline
+        return baseline[0] if entity.endswith(P0_RUN_SUFFIX) else baseline[1]
+
+    return bool(rows) and all(w["ok"] and w["confirmed_at"] not in (None, NO_CONFIRMATION, SUPERSEDED)
+                              and w["new"] == wanted(w["entity_id"]) for w in rows)
+
+
 def _retry_restore(conn, settings: dict, now: datetime, get_numeric, writer, notify) -> None:
-    """Ponawia nieudane przywrócenie z `_abort` (ten sam zapis), aż odczyt pokaże wartość wyjściową, ktoś zmieni
-    nastawę (ręcznie albo innym zapisem add-onu: G13, urlop, Doradca) albo minie `RESTORE_RETRY_MIN`."""
+    """Pilnuje przywrócenia z `_abort` (ponawia ten sam zapis), aż pompa potwierdzi wartość wyjściową albo odczyt ją
+    pokaże, ktoś zmieni nastawę (ręcznie albo innym zapisem add-onu: G13, urlop, Doradca) albo minie
+    `RESTORE_RETRY_MIN`."""
     pending = dbm.get_setting(conn, PENDING_RESTORE_KEY)
     if not pending:
         return
@@ -732,6 +850,9 @@ def _retry_restore(conn, settings: dict, now: datetime, get_numeric, writer, not
         _clear_setting(conn, PENDING_RESTORE_KEY)
         return
     target, expected, baseline = _target(test), _expected(test), _baseline(test)
+    if _restore_confirmed(conn, test, baseline):           # późniejsza ręczna zmiana zostaje
+        _clear_setting(conn, PENDING_RESTORE_KEY)
+        return
     foreign = any(w["entity_id"].endswith(TARGET_SUFFIXES[target]) for w in conn.execute(
         "SELECT entity_id FROM pump_writes WHERE id > ? AND test_id IS NOT ?", (pending["after_id"], test["id"])))
     if not foreign and any(w["ok"] and w["confirmed_at"] is None for w in _last_writes(conn, test)):
@@ -816,21 +937,36 @@ def tick(conn, settings: dict, now: datetime, get_numeric=ha_client.get_numeric_
         defn, title = engine.frozen_def(test), _title(test)
         if not engine.has_writes(defn):
             return _tick_overlay(conn, settings, test, defn, now, notify)
+        dbm.set_setting(conn, ALIVE_KEY, {"test_id": test["id"], "at": _iso(now)})
+        resume = _marker(conn, RESUME_KEY, test)          # nie None = pierwsza weryfikacja po restarcie add-onu
         target = engine.writes_target(defn)[0]
         what = TARGET_WHAT.get(target, "przesunięcia")
         current = _current(target, settings, get_numeric)
         lost_since = _read_lost_since(conn, test, current, now)
         expected, last = _expected(test), _last_writes(conn, test)
+        schedule = json.loads(test["schedule"])
+        uncounted = (resume is not None and current != expected and test["step"] < len(schedule)
+                     and current == _after_writes(expected, last))
+        too_long = _restart_abort_reason(resume) if resume else None   # także gdy job `recover_on_start` nie ruszył
+        if too_long:
+            if _only_awaits_dhw_log(conn, test):
+                _clear_setting(conn, RESUME_KEY)
+                resume = None
+            elif current is None or uncounted or _is_own(current, expected, last):
+                return _abort(conn, settings, test, too_long, now, writer, notify, force=current != _baseline(test))
+            else:
+                return _abort_manual(conn, settings, test, what, current, expected, now, notify)
         if any(w["confirmed_at"] == NO_CONFIRMATION for w in last):
             return _abort(conn, settings, test, f"pompa nie potwierdziła zapisu {_fmt(expected)} w {CONFIRM_MIN} min",
                           now, writer, notify)
-        if any(w["confirmed_at"] is None for w in last):
+        if any(w["ok"] and w["confirmed_at"] is None for w in last):     # odrzucony zapis (crash przed przerwaniem) nie czeka
             return {"status": RUNNING, "waiting": "potwierdzenie zapisu"}
-        schedule = json.loads(test["schedule"])
         # Po ostatnim kroku nastawa jest już bazowa i test czeka tylko na dziennik cykli CWU: zmiany ręczne w tym oknie
         # (i przy jego końcu) nie mogą przerwać testu i skasować wyniku.
         if test["step"] >= len(schedule) and engine.needs_dhw_log(defn):
             ready = engine.ready_at(defn, json.loads(test["arms_json"] or "{}"))
+            if resume:
+                _resumed(conn, settings, test, resume, notify)
             if ready is not None and now < ready:
                 return {"status": RUNNING, "waiting": "zapis cykli CWU"}
             return _complete(conn, settings, test, defn, now, notify, title)
@@ -841,14 +977,21 @@ def tick(conn, settings: dict, now: datetime, get_numeric=ha_client.get_numeric_
             logger.warning("Test #%d: brak odczytu %s — czekam", test["id"], what)
             return {"status": RUNNING, "waiting": f"odczyt {what}"}
         if current != expected:
-            _finish(conn, test, ABORTED, now, f"ręczna zmiana {what} na {_fmt(current)} (oczekiwane {_fmt(expected)})")
-            _notify(settings, f"Test przerwany ręcznie: {what} zmieniono na {_fmt(current)}. Add-on niczego nie nadpisuje.",
-                    notify, title)
-            return {"status": ABORTED, "reason": "ręczna zmiana"}
+            if uncounted:
+                return _abort(conn, settings, test, "restart add-onu (zapis bez zaliczonego kroku)", now, writer, notify,
+                              force=current != _baseline(test))
+            return _abort_manual(conn, settings, test, what, current, expected, now, notify)
+        if resume:
+            missed = sum(datetime.fromisoformat(s["at"]) <= now for s in schedule[test["step"]:])
+            if missed >= 2:
+                return _abort(conn, settings, test, f"restart add-onu: przepadłe kroki harmonogramu ({missed})", now,
+                              writer, notify)
         minimum = comfort.room_min(settings)
         if comfort.sustained_cold(comfort.recent_rows(conn, now), minimum):
             return _abort(conn, settings, test, f"najzimniejszy pokój poniżej {minimum:g}°C dłużej niż "
                           f"{comfort.ALARM_MINUTES} min", now, writer, notify)
+        if resume:
+            _resumed(conn, settings, test, resume, notify)
         if test["step"] < len(schedule):
             step = schedule[test["step"]]
             if now < datetime.fromisoformat(step["at"]):
