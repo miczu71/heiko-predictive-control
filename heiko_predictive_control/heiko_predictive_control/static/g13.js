@@ -36,10 +36,16 @@ function overlayLine(d) {
   return `<p class="sub test-overlay">Test w nakładce: <a href="${HPC.base}/tests">${esc(o.title)}</a>, wariant ${esc(o.arm)} — dziś ${opts}.</p>`;
 }
 
+function setShort(text) {
+  const el = document.getElementById("g13-short");
+  if (el) el.textContent = text;
+}
+
 function render(d) {
   badge.textContent = d.status_label;
   badge.className = "badge" + (BADGE[d.status] ? " " + BADGE[d.status] : "");
   summary.innerHTML = nextLine(d);
+  setShort(d.status === "active" && d.next ? `${d.next.at} → ${String(d.next.value).replace("-", "\u2212")}` : "");
   body.innerHTML = `${nowLine(d)}${overlayLine(d)}
     <table class="day-table"><thead><tr><th></th><th>Energia</th><th>Koszt</th></tr></thead>
     <tbody>${row("Dziś", d.today)}${row("7 dni", d.week)}</tbody></table>
@@ -51,6 +57,8 @@ async function load() {
   catch (e) {
     console.error(e);
     badge.textContent = "błąd";
+    badge.className = "badge warn";
+    setShort("");
     summary.textContent = "Nie udało się wczytać stanu trybu Szczyt G13.";
     body.innerHTML = "";
   }

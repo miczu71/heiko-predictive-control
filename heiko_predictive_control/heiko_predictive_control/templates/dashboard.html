@@ -7,96 +7,95 @@
   <p class="sub">Ścieżkę pliku ustawisz w konfiguracji add-onu (<code>house_layout_file</code>).</p>
 </section>
 {% endif %}
-<section class="stat-strip">
-  <div class="stat">
-    <span class="stat-label">Taryfa teraz</span>
-    <span class="stat-value {{ 'peak' if live.tariff.peak }}" id="tariff-label" data-live="tariff.label">{{ live.tariff.label }}</span>
-    <span class="stat-sub" data-live="tariff.price">{{ live.tariff.price }}</span>
-    <span class="stat-sub" data-live="tariff.note">{{ live.tariff.note }}</span>
+{% macro chev() %}<svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>{% endmacro %}
+<section class="now-card" aria-label="Teraz">
+  <div class="now-head">
+    <div>
+      <h2 class="now-title{{ ' peak' if live.tariff.peak }}" id="tariff-label" data-live="tariff.label">{{ live.tariff.label }}</h2>
+      <p class="now-sub"><span data-live="tariff.price">{{ live.tariff.price }}</span><span class="now-change" data-live="timeline.subtitle">{{ live.timeline.subtitle }}</span></p>
+      <p class="now-sub" data-live="tariff.note">{{ live.tariff.note }}</p>
+    </div>
+    <div class="now-cost">
+      <strong id="pump-cost">—</strong>
+      <p class="now-sub" id="pump-cost-sub">pompa dziś (podłoga i woda), wczoraj: —</p>
+    </div>
   </div>
-  <div class="stat">
-    <span class="stat-label">Pompa dziś</span>
-    <span class="stat-value" id="pump-cost">—</span>
-    <span class="stat-sub" id="pump-cost-sub">podłoga + ciepła woda · wczoraj: —</span>
-  </div>
-  <div class="stat">
-    <span class="stat-label">Zapisy do pompy</span>
+  <div class="daychart" id="daychart" role="group" aria-label="{{ live.timeline.peak_hours_text }}"></div>
+  <p class="axis-info" id="axis-info" aria-live="polite">Dotknij słupka, pasa albo znacznika, aby zobaczyć szczegóły.</p>
+  <details class="extras" id="extras">
+    <summary><span>Temperatury, PV i koszt</span>{{ chev() }}</summary>
+    <div class="daychart" id="extras-chart">ładowanie…</div>
+    <p class="axis-key">PV: słupki to produkcja, linia przerywana to prognoza. Koszt: linia ciągła to dziś, szara to wczoraj. Pokój: linia przerywana to próg minimum.</p>
+  </details>
+  <ul class="next-list" id="next-list"></ul>
+  <p class="writes">Zapisy do pompy:
     {% if writes.test %}
-    <span class="stat-value">{{ writes.test.title }}</span>
-    <span class="stat-sub">{% if writes.test.next_at %}następny krok {{ writes.test.next_at }} → {{ writes.test.next_value }}{% else %}ostatni krok wykonany{% endif %}{% if writes.pending %} · <a href="{{ base }}/advisor">propozycje Doradcy: {{ writes.pending }}</a>{% endif %}</span>
+    <strong>{{ writes.test.title }}</strong>,
+    {% if writes.test.next_at %}<span id="writes-test" data-next-at="{{ writes.test.next_at }}">następny krok {{ writes.test.next_at }} → {{ writes.test.next_value }}</span><span id="writes-test-day"></span>{% else %}ostatni krok wykonany{% endif %}
     {% elif writes.g13 %}
-    <span class="stat-value">Szczyt G13 · {{ writes.g13.shift|replace("-", "−") }}</span>
-    <span class="stat-sub">przesunięcie krzywej{% if writes.g13.base is not none %} (bazowe {{ writes.g13.base|replace("-", "−") }}){% endif %}: {{ writes.g13.phase }}{% if writes.pending %} · <a href="{{ base }}/advisor">propozycje Doradcy: {{ writes.pending }}</a>{% endif %}</span>
+    <strong>Szczyt G13 · {{ writes.g13.shift|replace("-", "−") }}</strong>,
+    przesunięcie krzywej{% if writes.g13.base is not none %} (bazowe {{ writes.g13.base|replace("-", "−") }}){% endif %}: {{ writes.g13.phase }}
+    {% elif writes.modes %}
+    <strong>brak</strong> kroku testu i G13 · włączone: {{ writes.modes|join(", ") }}
     {% else %}
-    <span class="stat-value">brak</span>
-    <span class="stat-sub">{% if writes.modes %}brak kroku testu i G13 · włączone: {{ writes.modes|join(", ") }}{% else %}pompa na własnej krzywej{% endif %}{% if writes.pending %} · <a href="{{ base }}/advisor">propozycje Doradcy: {{ writes.pending }}</a>{% endif %}</span>
+    <strong>brak</strong>, pompa na własnej krzywej
     {% endif %}
-  </div>
+    {% if writes.pending %} · <a href="{{ base }}/advisor">propozycje Doradcy: {{ writes.pending }}</a>{% endif %}
+  </p>
 </section>
+<script type="application/json" id="timeline-data">{{ live.timeline|tojson }}</script>
 
-<div class="mode-strip">
-<section class="mode-tile" id="g13-tile" aria-labelledby="g13-title">
-  <div class="mode-head">
-    <h2 id="g13-title">Szczyt G13</h2>
-    <span class="badge" id="g13-badge">ładowanie…</span>
-  </div>
-  <p class="sub" id="g13-summary" aria-live="polite"></p>
-  <details class="fold">
-    <summary>Szczegóły</summary>
+<div class="rows">
+<details class="rowfold" id="g13-tile">
+  <summary><span class="dot" aria-hidden="true"></span><span class="fold-name">Szczyt G13</span><span class="fold-state"><span class="badge" id="g13-badge">ładowanie…</span><span class="fold-short" id="g13-short"></span></span>{{ chev() }}</summary>
+  <div class="fold-content">
+    <p class="sub" id="g13-summary" aria-live="polite"></p>
     <p class="sub">Przedgrzewanie: podłogówka nie grzeje w szczycie popołudniowym (evening_peak).</p>
     <div id="g13-body" class="day-body"></div>
     <p class="sub"><a href="{{ base }}/options">Włącz lub ustaw w Opcjach →</a></p>
-  </details>
-</section>
-
-<section class="mode-tile" id="tail-cut-tile" aria-labelledby="tail-cut-title">
-  <div class="mode-head">
-    <h2 id="tail-cut-title">Ogon grzania</h2>
-    <span class="badge" id="tail-cut-badge">ładowanie…</span>
   </div>
-  <p class="sub" id="tail-cut-summary" aria-live="polite"></p>
-  <details class="fold">
-    <summary>Szczegóły</summary>
+</details>
+
+<details class="rowfold" id="tail-cut-tile">
+  <summary><span class="dot" aria-hidden="true"></span><span class="fold-name">Ogon grzania</span><span class="fold-state"><span class="badge" id="tail-cut-badge">ładowanie…</span><span class="fold-short" id="tail-cut-short"></span></span>{{ chev() }}</summary>
+  <div class="fold-content">
+    <p class="sub" id="tail-cut-summary" aria-live="polite"></p>
     <p class="sub">Odcinanie końcówki cyklu grzania.</p>
     <div id="tail-cut-body" class="day-body"></div>
     <p class="sub"><a href="{{ base }}/options">Włącz lub ustaw w Opcjach →</a></p>
-  </details>
-</section>
-
-<section class="mode-tile" id="vacation-tile" aria-labelledby="vacation-title">
-  <div class="mode-head">
-    <h2 id="vacation-title">Urlop</h2>
-    <span class="badge" id="vacation-badge">ładowanie…</span>
   </div>
-  <p class="sub" id="vacation-summary" aria-live="polite"></p>
-  <details class="fold">
-    <summary>Szczegóły</summary>
+</details>
+
+<details class="rowfold" id="vacation-tile">
+  <summary><span class="dot" aria-hidden="true"></span><span class="fold-name">Urlop</span><span class="fold-state"><span class="badge" id="vacation-badge">ładowanie…</span><span class="fold-short" id="vacation-short"></span></span>{{ chev() }}</summary>
+  <div class="fold-content">
+    <p class="sub" id="vacation-summary" aria-live="polite"></p>
     <p class="sub">Całodobowa obniżka krzywej grzewczej na czas nieobecności.</p>
     <div id="vacation-body" class="day-body"></div>
     <p class="sub"><a href="{{ base }}/options">Włącz lub ustaw w Opcjach →</a></p>
-  </details>
-</section>
-</div>
+  </div>
+</details>
 
-<section class="day-tile" id="day-tile" aria-labelledby="day-title">
-  <details class="day-fold">
-    <summary><h2 id="day-title">Doba: koszt ogrzewania</h2></summary>
+<details class="rowfold" id="day-tile">
+  <summary><span class="fold-name">Doba</span><span class="fold-state"><span id="day-short">ładowanie…</span></span>{{ chev() }}</summary>
+  <div class="fold-content">
     <div class="range-switch" role="group" aria-label="Doba">
       <button type="button" data-day="today" aria-pressed="true">Dziś</button>
       <button type="button" data-day="yesterday" aria-pressed="false">Wczoraj</button>
     </div>
     <div id="day-body" class="day-body" aria-live="polite">ładowanie…</div>
     <p class="sub"><a href="{{ base }}/ogrzewanie">Runy podłogówki wg stref taryfy →</a></p>
-  </details>
-</section>
+  </div>
+</details>
 
-<section class="day-tile" id="season-tile" aria-labelledby="season-title" hidden>
-  <details class="day-fold">
-    <summary><h2 id="season-title">Sezon grzewczy</h2></summary>
+<details class="rowfold" id="season-tile" hidden>
+  <summary><span class="fold-name" id="season-title">Sezon</span><span class="fold-state"><span id="season-short"></span></span>{{ chev() }}</summary>
+  <div class="fold-content">
     <div id="season-body" class="day-body" aria-live="polite">ładowanie…</div>
     <p class="sub"><a href="{{ base }}/koszty">Koszty w czasie →</a></p>
-  </details>
-</section>
+  </div>
+</details>
+</div>
 
 <section class="house-layout" data-heiko-profile="{{ settings.heiko_active_profile or 'ekonomia' }}">
   <div class="house-wrap">
@@ -117,6 +116,7 @@
 </section>
 {% endblock %}
 {% block scripts %}
+<script src="{{ base }}/static/timeline.js?v={{ version }}"></script>
 <script src="{{ base }}/static/dashboard.js?v={{ version }}"></script>
 <script src="{{ base }}/static/day.js?v={{ version }}"></script>
 <script src="{{ base }}/static/season.js?v={{ version }}"></script>

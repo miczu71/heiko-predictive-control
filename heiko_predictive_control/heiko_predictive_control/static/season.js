@@ -27,7 +27,15 @@ function compare(d) {
     + `Na stopniodzień: <strong>${nf(c.kwh_hdd)} kWh</strong>, rok wcześniej ${nf(c.prev_kwh_hdd)} kWh.</p>`;
 }
 
+function setShort(text) {
+  const el = document.getElementById("season-short");
+  if (el) el.textContent = text;
+}
+
 function render(d) {
+  const title = document.getElementById("season-title");
+  if (title) title.textContent = `Sezon od ${day(d.from)}`;
+  setShort(`${nf(d.totals.total.kwh, 0)} kWh · ${nf(d.totals.total.pln, 0)} zł`);
   body.innerHTML = `<p class="sub">Od ${day(d.from)} do dziś.</p>`
     + `<table class="day-table"><thead><tr><th></th><th>Energia</th><th>Koszt</th></tr></thead><tbody>${ROWS.map(r => row(r, d.totals)).join("")}</tbody></table>`
     + forecast(d) + compare(d);
@@ -39,7 +47,7 @@ async function load() {
     if (!d.active) return;
     render(d);
   }
-  catch (e) { console.error(e); body.innerHTML = `<p class="notice-inline">Nie udało się wczytać podsumowania sezonu.</p>`; }
+  catch (e) { console.error(e); setShort("błąd wczytywania"); body.innerHTML = `<p class="notice-inline">Nie udało się wczytać podsumowania sezonu.</p>`; }
   tile.hidden = false;
 }
 

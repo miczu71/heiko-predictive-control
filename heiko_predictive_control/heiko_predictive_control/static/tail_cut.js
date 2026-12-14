@@ -35,10 +35,22 @@ function showState() {
   if (html !== shown) summary.innerHTML = shown = html;
 }
 
+function setShort(text) {
+  const el = document.getElementById("tail-cut-short");
+  if (el) el.textContent = text;
+}
+
+// 1 odcięcie, 2–4 odcięcia, 5+ odcięć (z wyjątkiem 12–14).
+function cutsText(n) {
+  const few = n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14);
+  return `${n} ${n === 1 ? "odcięcie" : few ? "odcięcia" : "odcięć"} w 7 dni`;
+}
+
 function render(d) {
   badge.textContent = d.status_label;
   badge.className = "badge" + (BADGE[d.status] ? " " + BADGE[d.status] : "");
   const last = d.last_cut ? dm(d.last_cut) : "brak";
+  setShort(cutsText(d.cuts_7d));
   current = d;
   loadedAt = Date.now();
   showState();
@@ -56,6 +68,8 @@ async function load() {
     current = null;
     shown = "";
     badge.textContent = "błąd";
+    badge.className = "badge warn";
+    setShort("");
     summary.textContent = "Nie udało się wczytać stanu ogona grzania.";
     body.innerHTML = "";
   }

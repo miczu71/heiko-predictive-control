@@ -937,7 +937,7 @@ def test_api_season_does_not_cache_failed_lts(tmp_path, monkeypatch):
 
 def test_dashboard_has_hidden_season_tile(client):
     html = client.get("/").get_data(as_text=True)
-    assert re.search(r'<section class="day-tile" id="season-tile"[^>]* hidden>', html)
+    assert re.search(r'<details class="rowfold" id="season-tile"[^>]* hidden>', html)
     assert 'id="season-body"' in html and "static/season.js?v=" in html
 
 
@@ -1168,3 +1168,24 @@ def test_running_test_view_has_full_next_time(tmp_path):
                  (json.dumps([{"at": "2026-11-03T10:00:00", "value": 1.0}]),))
     view = web._running_test_view(conn)
     assert view["next_iso"] == "2026-11-03T10:00:00" and view["next_at"] == "10:00"
+
+
+def test_dashboard_has_axis_containers_and_rows(client):
+    html = client.get("/").get_data(as_text=True)
+    for element_id in ("daychart", "axis-info", "extras", "extras-chart", "next-list", "timeline-data",
+                       "pump-cost", "pump-cost-sub", "day-tile", "day-short", "season-short",
+                       "g13-short", "tail-cut-short", "vacation-short"):
+        assert f'id="{element_id}"' in html, element_id
+    assert re.search(r'id="axis-info" aria-live="polite"', html)
+    assert html.index("static/timeline.js?v=") < html.index("static/day.js?v=")
+    assert 'class="stat-strip"' not in html and "mode-strip" not in html and "day-tile\"" in html
+    seed = json.loads(html.split('id="timeline-data">')[1].split("</script>")[0])
+    assert set(seed) >= {"now", "prices", "segments", "marks", "next", "peak_hours_text"}
+    assert f'aria-label="{seed["peak_hours_text"]}"' in html
+    assert client.get("/static/timeline.js").status_code == 200
+
+
+def test_options_page_has_pv_fields(client):
+    html = client.get("/options").get_data(as_text=True)
+    assert 'name="pv_energy_entity" value=""' in html
+    assert re.search(r'name="pv_forecast_entity"\s+value="sensor.solcast_pv_forecast_forecast_today"', html)

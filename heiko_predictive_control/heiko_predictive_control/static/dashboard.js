@@ -68,6 +68,7 @@ async function refreshLive() {
   }
   const tariff = document.getElementById("tariff-label");
   if (tariff) tariff.classList.toggle("peak", data.tariff.peak === true);
+  document.dispatchEvent(new CustomEvent("hpc:live", { detail: data }));
 }
 
 // ── Plan pętli A: wykres przewidywanej temperatury, oszczędność, bloki, model ──

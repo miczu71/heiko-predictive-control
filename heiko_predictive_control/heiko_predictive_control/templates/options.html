@@ -61,6 +61,12 @@
       <label>Energia grzałki AH (faza C licznika pompy) — do dziennika cykli ciepłej wody
         <input type="text" name="ah_energy_entity" value="{{ settings.ah_energy_entity or '' }}"
                placeholder="sensor.energia_pompa_ciepla_energy_c"></label>
+      <label>Licznik produkcji PV (kWh) — wiersz PV na Pulpicie (puste = bez wiersza)
+        <input type="text" name="pv_energy_entity" value="{{ settings.get('pv_energy_entity') or '' }}"
+               placeholder="sensor.…"></label>
+      <label>Prognoza produkcji PV na dziś (Solcast)
+        <input type="text" name="pv_forecast_entity"
+               value="{{ settings.get('pv_forecast_entity', 'sensor.solcast_pv_forecast_forecast_today') }}"></label>
     </fieldset>
 
     <fieldset>

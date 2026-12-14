@@ -19,6 +19,20 @@ function windowText(d) {
   return "bez ograniczenia";
 }
 
+// Skrót w nagłówku: daty bez roku.
+function shortWindow(d) {
+  const dm = iso => fmtDate(iso).slice(0, 5);
+  if (d.from && d.to) return `${dm(d.from)} – ${dm(d.to)}`;
+  if (d.from) return `od ${dm(d.from)}`;
+  if (d.to) return `do ${dm(d.to)}`;
+  return "";
+}
+
+function setShort(text) {
+  const el = document.getElementById("vacation-short");
+  if (el) el.textContent = text;
+}
+
 function dhwText(d) {
   const warn = d.dhw_warn === "brak" ? " — brak odczytu nastawy CWU" : d.dhw_warn === "min" ? " — minimum encji CWU wyższe niż cel" : "";
   return `${esc(String(d.dhw))} °C${warn}`;
@@ -28,6 +42,7 @@ function render(d) {
   badge.textContent = d.status_label;
   badge.className = "badge" + (BADGE[d.status] ? " " + BADGE[d.status] : "");
   summary.textContent = d.summary || d.status_label;
+  setShort(d.status === "off" ? "" : shortWindow(d));
   if (d.status === "off") {
     body.innerHTML = `<p class="sub">Tryb wyłączony — pompa grzeje według własnej krzywej.</p>`;
     return;
@@ -51,6 +66,8 @@ async function load() {
   catch (e) {
     console.error(e);
     badge.textContent = "błąd";
+    badge.className = "badge warn";
+    setShort("");
     summary.textContent = "Nie udało się wczytać stanu trybu urlopowego.";
     body.innerHTML = "";
   }
