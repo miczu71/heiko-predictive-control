@@ -1,4 +1,5 @@
 """Tryb urlopowy — wykonanie: zapis przez experiments._write, ręczna zmiana, bezpiecznik, restart. Bez sieci."""
+import json
 from datetime import datetime, timedelta
 
 import pytest
@@ -582,3 +583,50 @@ def test_rejected_by_allowlist_does_not_take_foreign_write_id(conn):
     st = {"base": 99.0}
     vac._apply(conn, ON, st, 0.0, 99.0, at(12), pump.writer, pump.notify, quiet=True)
     assert st.get("last_write_id") != foreign
+
+
+# ── niedokończone przywrócenie po teście: tryb czeka jak przy trwającym teście ───────────────────────────────
+def _pending_restore(conn, kind, defn=None):
+    """Przerwany test z niepotwierdzonym przywróceniem (sam znacznik i wiersz testu)."""
+    conn.execute("INSERT INTO tests (kind, status, started, schedule, baseline, def_json) "
+                 "VALUES (?, 'przerwany', ?, '[]', 0, ?)", (kind, at(10).isoformat(), json.dumps(defn) if defn else None))
+    dbm.set_setting(conn, ex.PENDING_RESTORE_KEY, {"test_id": 1, "since": at(11).isoformat(), "after_id": 0})
+
+
+DHW_DEF = {"key": "d", "arms": {"A": {"writes": [{"param": "dhw", "value": 45}]}}}
+
+
+def test_pending_curve_restore_holds_vacation_curve_until_baseline_is_back(conn):
+    pump = Pump(shift=-1.0, accept=False)
+    schedule = json.dumps([{"at": at(10).isoformat(), "value": -1.0}, {"at": at(23).isoformat(), "value": 0.0}])
+    conn.execute("INSERT INTO tests (kind, status, started, schedule, baseline, step) VALUES ('bezwladnosc', 'w_toku', ?, ?, 0, 1)",
+                 (at(9).isoformat(), schedule))
+    ex.abort(conn, ON, at(11), writer=pump.writer, notify=pump.notify)
+    pump.accept = True
+    pump.calls.clear()
+    go(conn, pump, at(12), confirm=False)
+    assert pump.calls == [] and "base" not in state(conn)
+    go(conn, pump, at(12, 5))                          # tick przywraca bazową
+    go(conn, pump, at(12, 10))                         # potwierdzone — urlop rusza od bazowej testu
+    assert pump.calls == [0.0, -2.0] and state(conn)["base"] == 0.0
+    go(conn, pump, at(12, 20), settings=OFF)
+    assert pump.shift == 0.0
+
+
+def test_pending_curve_restore_keeps_vacation_return_state(conn):
+    pump = Pump(shift=-1.0)
+    _pending_restore(conn, "bezwladnosc")
+    saved = {"base": 0.0, "last_written": -1.0}
+    dbm.set_setting(conn, vac.STATE_KEY, saved)
+    assert go(conn, pump, at(12), settings=OFF, confirm=False) is None
+    assert pump.calls == [] and state(conn) == saved
+
+
+def test_pending_dhw_restore_holds_dhw_but_not_the_curve(conn):
+    pump = Pump(dhw=45.0)
+    _pending_restore(conn, "d", DHW_DEF)
+    go(conn, pump, at(12), confirm=False)
+    assert pump.dhw_calls == [] and "dhw_active" not in state(conn) and pump.calls == [-2.0]
+    dbm.set_setting(conn, vac.STATE_KEY, {"dhw_active": True})
+    go(conn, pump, at(13), settings=OFF, confirm=False)
+    assert pump.dhw_calls == [] and state(conn)["dhw_active"] is True

@@ -220,3 +220,10 @@ def test_failed_notify_is_retried_next_cycle():
     assert len(sink.sent) == 1
     assert comfort.comfort_alarm(conn, SETTINGS, NOW, notify=sink) is None          # po sukcesie cisza
     assert len(sink.sent) == 1
+
+
+def test_alarm_without_notify_service_marks_episode_and_logs_once(caplog):
+    conn, sink, settings = _conn([17.8, 17.8, 17.8]), Sink(), {**SETTINGS, "notify_service": ""}
+    assert comfort.comfort_alarm(conn, settings, NOW, notify=sink) == "alarm"
+    assert comfort.comfort_alarm(conn, settings, NOW, notify=sink) is None
+    assert sink.sent == [] and len([r for r in caplog.records if "Alarm komfortu" in r.getMessage()]) == 1

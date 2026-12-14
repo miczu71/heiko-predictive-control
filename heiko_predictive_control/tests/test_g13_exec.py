@@ -589,3 +589,38 @@ def test_vacation_without_heiko_enabled_does_not_block_g13(conn):
     pump = Pump()
     go(conn, pump, at(17), settings={**VAC, "heiko_enabled": False})
     assert pump.calls == []                                    # i tak nic (g13 też wymaga heiko_enabled)
+
+
+# ── niedokończone przywrócenie po teście: tryb czeka jak przy trwającym teście ───────────────────────────────
+def _aborted_curve_test_with_rejected_restore(conn, pump):
+    """Przerwany test krzywej (−1, wyjściowa 0), HA odrzuciło zapis powrotu."""
+    schedule = [{"at": at(11).isoformat(), "value": -1.0}, {"at": at(23).isoformat(), "value": 0.0}]
+    conn.execute("INSERT INTO tests (kind, status, started, schedule, baseline, step) VALUES ('bezwladnosc', 'w_toku', ?, ?, 0, 1)",
+                 (at(10).isoformat(), json.dumps(schedule)))
+    conn.commit()
+    pump.shift, pump.accept = -1.0, False
+    ex.abort(conn, ON, at(12), writer=pump.writer, notify=pump.notify)
+    pump.accept = True
+    pump.calls.clear()
+
+
+def test_pending_curve_restore_holds_g13_until_baseline_is_back(conn):
+    pump = Pump()
+    _aborted_curve_test_with_rejected_restore(conn, pump)
+    assert go(conn, pump, at(17), confirm=False) is None
+    assert pump.calls == [] and state(conn) == {}
+    go(conn, pump, at(17, 5))                          # tick przywraca bazową
+    assert pump.calls == [0.0]
+    go(conn, pump, at(17, 10))                         # potwierdzone — tryb rusza od bazowej testu
+    assert pump.calls == [0.0, -3.0] and state(conn)["base"] == 0.0
+    go(conn, pump, at(21, 5))
+    assert pump.shift == 0.0
+
+
+def test_pending_curve_restore_keeps_state_of_disabled_g13(conn):
+    pump = Pump()
+    _aborted_curve_test_with_rejected_restore(conn, pump)
+    saved = {"base": 0.0, "last_written": -1.0}
+    dbm.set_setting(conn, g13.STATE_KEY, saved)
+    assert go(conn, pump, at(17), settings=OFF, confirm=False) is None
+    assert pump.calls == [] and state(conn) == saved

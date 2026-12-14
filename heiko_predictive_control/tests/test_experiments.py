@@ -1,5 +1,6 @@
 """D3a: wykonawca testów — granice, potwierdzenia, zmiana ręczna, komfort, powrót po restarcie. Bez sieci (fałszywa pompa)."""
 import json
+import os
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -1546,3 +1547,165 @@ def test_lost_reading_after_restart_restores_uncounted_first_step(conn):
     _tick(conn, pump, _at(6, 11))
     assert _tick(conn, pump, _at(6, 45))["status"] == ex.ABORTED
     assert pump.calls == [("number", "set_value", {"entity_id": SHIFT, "value": 0.0})]
+
+
+# ── Poprawki z przeglądów H2 (F1–F9) ─────────────────────────────────────────────────────────────────────────
+DISABLED = {**SETTINGS, "heiko_enabled": False}
+
+
+def test_resume_with_control_disabled_aborts_and_restores(conn):
+    pump = _resumable(conn)
+    _restart(conn, pump, _at(6, 8), DISABLED)
+    out = _tick(conn, pump, _at(6, 10), DISABLED)
+    assert out == {"ok": True, "status": ex.ABORTED, "reason": "restart add-onu przy wyłączonym sterowaniu"}
+    assert pump.shift == 0.0 and _resume_notes(pump) == []
+
+
+def test_resume_with_control_disabled_never_overwrites_manual_change(conn):
+    pump = _resumable(conn)
+    pump.shift = 2.0
+    _restart(conn, pump, _at(6, 8), DISABLED)
+    assert _tick(conn, pump, _at(6, 10), DISABLED)["reason"] == "ręczna zmiana"
+    assert pump.calls == [] and pump.shift == 2.0
+
+
+def test_disabling_control_without_restart_does_not_abort(conn):
+    pump = _resumable(conn)
+    assert _tick(conn, pump, _at(6, 10), DISABLED)["status"] == ex.RUNNING
+
+
+DHW = "number.heiko_heat_pump_dhw_setpoint"
+
+
+def test_retry_restores_value_left_by_earlier_unapplied_write(conn, monkeypatch):
+    """CWU: wyjściowa 47, 47→45 weszło, 45→50 nie, powrót 50→47 też nie — pompa ma 45, to nadal wartość testu."""
+    with open(os.path.join(os.path.dirname(__file__), "dhw_setpoint_ab.json"), encoding="utf-8") as f:
+        defn = json.load(f)
+    monkeypatch.setattr(ex.ha_client, "get_all_states", lambda: [{"entity_id": DHW, "state": "1"}])
+    schedule = [{"at": _at(h).isoformat(timespec="minutes"), "value": v} for h, v in ((4, 45.0), (5, 50.0), (12, 47.0))]
+    conn.execute("INSERT INTO tests (kind, status, started, schedule, baseline, step, def_key, def_json) "
+                 "VALUES (?, ?, ?, ?, 47, 2, ?, ?)",
+                 (defn["key"], ex.RUNNING, _at(3).isoformat(), json.dumps(schedule), defn["key"], json.dumps(defn)))
+    for hour, old, new, confirmed in ((4, 47, 45, _at(4, 5).isoformat()), (5, 45, 50, ex.NO_CONFIRMATION)):
+        conn.execute("INSERT INTO pump_writes (ts, test_id, entity_id, old, new, ok, confirmed_at) VALUES (?, 1, ?, ?, ?, 1, ?)",
+                     (_at(hour).isoformat(), DHW, old, new, confirmed))
+    conn.commit()
+    writes = []
+
+    def writer(domain, service, data):
+        writes.append(data["value"])
+        return True
+
+    def tick(now):
+        ex.tick(conn, SETTINGS, now, lambda e: 45.0 if e == DHW else None, writer, lambda *a: True)
+
+    ex.abort(conn, SETTINGS, _at(6), writer=writer, notify=lambda *a: True)
+    tick(_at(6, 15))
+    assert writes == [47, 47] and dbm.get_setting(conn, ex.PENDING_RESTORE_KEY)
+
+
+def test_restore_attempted_once_when_limit_passed_without_any_retry(conn):
+    pump = Pump(curve="on")
+    _abort_with_rejected_restore(conn, pump)
+    _tick(conn, pump, _at(8))                                          # add-on/HA leżał ponad 60 min
+    assert pump.calls == [("number", "set_value", {"entity_id": SHIFT, "value": 0.0})]
+    _tick(conn, pump, _at(8, 5))
+    assert pump.shift == 0.0 and dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+
+
+def test_restore_gives_up_after_the_single_late_attempt(conn):
+    pump = Pump(curve="on")
+    _abort_with_rejected_restore(conn, pump)
+    pump.accept = False
+    for m in (0, 5, 10):
+        _tick(conn, pump, _at(8, m))
+    assert len(pump.calls) == 1 and "Nie udało się przywrócić" in pump.notes[-1]
+    assert dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+
+
+def _undeliverable(pump):
+    """Powiadomienia nie wychodzą; zwraca listę prób."""
+    tried = []
+
+    def notify(service, title, message):
+        tried.append(message)
+        return False
+    pump.notify = notify
+    return tried
+
+
+@pytest.mark.parametrize("first", [None, 2.0])          # brak odczytu do limitu albo ręczna zmiana
+def test_undelivered_final_message_is_repeated_and_nothing_is_written(conn, first):
+    pump = Pump(curve="on")
+    _abort_with_rejected_restore(conn, pump)
+    delivered = pump.notify
+    tried = _undeliverable(pump)
+    pump.get_numeric = lambda e: first
+    _tick(conn, pump, _at(7, 15))
+    _lose_reading(pump, False)
+    pump.shift = -1.0                                                   # wartość testu wraca — po werdykcie bez zapisu
+    _tick(conn, pump, _at(7, 20))
+    assert pump.calls == [] and len(tried) == 2 and tried[0] == tried[1]
+    assert dbm.get_setting(conn, ex.PENDING_RESTORE_KEY)
+    pump.notify = delivered
+    _tick(conn, pump, _at(7, 25))
+    assert pump.calls == [] and pump.notes[-1] == tried[0]
+    assert dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+
+
+def test_undeliverable_final_message_does_not_block_forever(conn):
+    pump = Pump(curve="on")
+    _abort_with_rejected_restore(conn, pump)
+    tried = _undeliverable(pump)
+    pump.get_numeric = lambda e: 2.0            # obca wartość — werdykt „nie przywracam”
+    _tick(conn, pump, _at(7, 15))
+    _tick(conn, pump, _at(9, 14))
+    assert ex.restore_pending(conn, "curve")
+    _tick(conn, pump, _at(9, 15))
+    assert not ex.restore_pending(conn, "curve") and len(tried) == 3 and pump.calls == []
+
+
+def test_undelivered_foreign_write_message_is_repeated(conn):
+    pump = Pump(curve="on")
+    _abort_with_rejected_restore(conn, pump)
+    ex._write(conn, SETTINGS, None, pump.shift, -2.0, _at(6, 12), pump.writer, max_step=ex.G13_MAX_STEP)
+    _undeliverable(pump)
+    _tick(conn, pump, _at(6, 30))
+    assert dbm.get_setting(conn, ex.PENDING_RESTORE_KEY)
+
+
+def test_missing_notify_service_counts_as_handled(conn):
+    pump = Pump(curve="on")
+    _abort_with_rejected_restore(conn, pump)
+    _undeliverable(pump)
+    pump.shift = 2.0
+    _tick(conn, pump, _at(6, 15), {**SETTINGS, "advisor_notify_service": ""})
+    assert dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+
+
+def test_unconfirmed_restore_attempts_send_only_the_final_message(conn):
+    pump = _resumable(conn)
+    pump.confirm = False
+    ex.abort(conn, SETTINGS, _at(6, 10), writer=pump.writer, notify=pump.notify)
+    notes = len(pump.notes)
+    for minutes in range(5, 100, 5):
+        _tick(conn, pump, _at(6, 10) + timedelta(minutes=minutes))
+    assert len(pump.calls) > 2                                          # zapis powrotu i ponowienia
+    assert len(pump.notes) == notes + 1 and "Nie udało się przywrócić" in pump.notes[-1]
+    assert conn.execute("SELECT 1 FROM pump_writes WHERE confirmed_at = ?", (ex.NO_CONFIRMATION,)).fetchone()
+    assert dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+
+
+def test_restart_before_first_tick_keeps_the_test(conn):
+    pump = Pump(curve="on")
+    _start(conn, pump, kind="bezwladnosc", now=_at(5))
+    assert _restart(conn, pump, _at(5, 3)) is None
+    assert _test(conn)["status"] == ex.RUNNING
+
+
+def test_boot_clears_missing_reading_marker(conn):
+    pump = _resumable(conn)
+    _lose_reading(pump)
+    _tick(conn, pump, _at(6, 10))
+    _restart(conn, pump, _at(6, 20))
+    assert _tick(conn, pump, _at(6, 45))["status"] == ex.RUNNING

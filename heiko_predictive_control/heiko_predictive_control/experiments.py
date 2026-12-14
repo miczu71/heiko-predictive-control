@@ -45,6 +45,7 @@ CONFIRM_MIN = 10
 READ_LOST_MIN = 30                          # brak odczytu sterowanej encji dłużej — przerwanie testu z przywróceniem
 READ_LOST_KEY = "test_read_lost"            # `settings`: {test_id, since} — pierwszy brak odczytu (przeżywa restart)
 RESTORE_RETRY_MIN = 60                      # limit ponawiania niepotwierdzonego przywrócenia
+FINAL_NOTIFY_MIN = 120                     # tyle ponawiamy niedostarczony komunikat końcowy o przywracaniu
 PENDING_RESTORE_KEY = "test_pending_restore"    # `settings`: {test_id, since, after_id} — przywrócenie pilnowane w `tick`
 RESTART_MAX_GAP_MIN = 30                    # dłuższa przerwa w działaniu add-onu — bez wznawiania testu z zapisami
 ALIVE_KEY = "test_alive"                    # `settings`: {test_id, at} — ostatni `tick` testu z zapisami
@@ -316,6 +317,15 @@ def writing_test(conn):
     return test if engine.has_writes(engine.frozen_def(test)) else None
 
 
+def restore_pending(conn, target: str) -> bool:
+    """Trwa przywracanie po teście o celu `target` — tryby piszące tę nastawę czekają jak przy teście w toku."""
+    pending = dbm.get_setting(conn, PENDING_RESTORE_KEY)
+    if not pending:
+        return False
+    test = conn.execute("SELECT * FROM tests WHERE id = ?", (pending["test_id"],)).fetchone()
+    return test is not None and _target(test) == target
+
+
 def read_g13_state(conn) -> dict:
     """Stan trybu Szczyt G13 z bazy (`{}` = brak albo uszkodzony — wtedy ostrzeżenie w logu)."""
     from . import g13_exec                              # późny import: g13_exec importuje ten moduł
@@ -493,6 +503,8 @@ def start(conn, settings: dict, kind_key: str, now: datetime, get_state, get_num
                            (kind_key, RUNNING, _iso(now), json.dumps(schedule), baseline[0] if p0 else baseline, kind_key,
                             json.dumps(defn), json.dumps(arms)))
         conn.commit()
+        if engine.has_writes(defn):                     # restart przed pierwszym `tick` nie może przerwać testu
+            dbm.set_setting(conn, ALIVE_KEY, {"test_id": cur.lastrowid, "at": _iso(now)})
         logger.info("Test %s (#%d) uruchomiony, wartość wyjściowa %s, %d kroków, %d dób", kind_key, cur.lastrowid,
                     _fmt(baseline), len(schedule), len(arms))
         return {"ok": True, "id": cur.lastrowid}
@@ -602,11 +614,13 @@ def _title(test) -> str:
         target, "Heiko: test nakładki ustawień")
 
 
-def _notify(settings: dict, message: str, notify, title: str = "Heiko: test przesunięcia krzywej") -> None:
+def _notify(settings: dict, message: str, notify, title: str = "Heiko: test przesunięcia krzywej") -> bool:
+    """False tylko przy nieudanej wysyłce; brak skonfigurowanej usługi = obsłużone."""
     service = settings.get("advisor_notify_service") or ""
     if not service:
         logger.warning("%s: brak usługi powiadomień (advisor_notify_service) — pominięto: %s", title, message)
-    (notify or ha_client.notify)(service, title, message)
+    sent = (notify or ha_client.notify)(service, title, message)
+    return not service or bool(sent)
 
 
 def _finish(conn, test, status: str, now: datetime, reason: str | None = None, result: dict | None = None) -> None:
@@ -712,6 +726,7 @@ def note_boot(conn, now: datetime) -> None:
     """Start add-onu, PRZED schedulerem (pierwszy `tick` nadpisuje `test_alive`): przerwę testu z zapisami zapisuje do
     `test_resume`. Po restarcie przed weryfikacją początek przerwy zostaje, przesuwa się tylko jej koniec."""
     with _lock:
+        _clear_setting(conn, READ_LOST_KEY)             # czas wyłączenia nie liczy się do braku odczytu
         test = writing_test(conn)
         if test is None:
             return
@@ -726,7 +741,8 @@ def note_boot(conn, now: datetime) -> None:
 
 def recover_on_start(conn, settings: dict, now: datetime, writer=None, notify=None) -> dict | None:
     """Po starcie add-onu test z zapisami bez `test_resume` albo po przerwie ujemnej lub dłuższej niż
-    `RESTART_MAX_GAP_MIN` jest przerywany z powrotem do wartości wyjściowej; po krótszej o wznowieniu decyduje `tick`.
+    `RESTART_MAX_GAP_MIN` jest przerywany z powrotem do wartości wyjściowej; po krótszej o wznowieniu decyduje `tick`
+    (przy wyłączonym `heiko_enabled` też przerywa, ale po odczycie — ręcznej zmiany nie nadpisuje).
     Test samych nakładek nic nie zapisuje do pompy, więc wznawia się z bazy; tak samo test, któremu został tylko
     dziennik cykli CWU."""
     with _lock:
@@ -782,6 +798,8 @@ def _confirm_writes(conn, settings: dict, get_numeric, now: datetime, notify) ->
     deadline = _iso(now - timedelta(minutes=CONFIRM_MIN))
     after_frame = _iso(now - timedelta(minutes=FRAME_DELAY_MIN))
     current: dict[str, float | None] = {}
+    pending = dbm.get_setting(conn, PENDING_RESTORE_KEY)
+    restoring = pending["test_id"] if pending else None    # o tym przywróceniu mówi tylko `_retry_restore`
     for w in conn.execute("SELECT w.*, t.status AS test_status FROM pump_writes w LEFT JOIN tests t ON t.id = w.test_id "
                           "WHERE w.ok = 1 AND w.confirmed_at IS NULL").fetchall():
         value = current.setdefault(w["entity_id"], get_numeric(w["entity_id"]))
@@ -789,7 +807,8 @@ def _confirm_writes(conn, settings: dict, get_numeric, now: datetime, notify) ->
             conn.execute("UPDATE pump_writes SET confirmed_at = ? WHERE id = ?", (_iso(now), w["id"]))
         elif w["ts"] < deadline:
             conn.execute("UPDATE pump_writes SET confirmed_at = ? WHERE id = ?", (NO_CONFIRMATION, w["id"]))
-            if w["test_status"] != RUNNING:            # test w toku przerwie `tick` (z własnym powiadomieniem)
+            if w["test_status"] != RUNNING and (restoring is None or w["test_id"] != restoring):
+                # test w toku przerwie `tick` (z własnym powiadomieniem)
                 if w["entity_id"].endswith(SLOT52_SUFFIX):
                     _notify(settings, f"Pompa nie potwierdziła zapisu opóźnienia grzałki (slot 52) = {w['new']:g} — sprawdź ręcznie.",
                             notify, "Heiko Doradca: zapis slotu 52")
@@ -849,10 +868,27 @@ def _restore_confirmed(conn, test, baseline) -> bool:
                               and w["new"] == wanted(w["entity_id"]) for w in rows)
 
 
+def _restorable(conn, test, current, expected, baseline) -> bool:
+    """Czy odczyt to nadal wartość testu (ponowienie niczego ręcznego nie nadpisze): oczekiwana, wyjściowa albo sprzed
+    któregoś zapisu testu po ostatnim potwierdzonym na tej encji (pompa mogła go nie przyjąć); P0: encje osobno."""
+    olds: dict[str, set] = {}
+    for w in conn.execute("SELECT entity_id, old, ok, confirmed_at FROM pump_writes WHERE test_id = ? ORDER BY id",
+                          (test["id"],)):
+        if w["ok"] and w["confirmed_at"] not in (None, NO_CONFIRMATION, SUPERSEDED):
+            olds.pop(w["entity_id"], None)
+        else:
+            olds.setdefault(w["entity_id"], set()).add(w["old"])
+    if not isinstance(expected, tuple):
+        return current in {expected, baseline}.union(*olds.values())
+    return all(c in {e, b}.union(*(v for k, v in olds.items() if k.endswith(suffix)))
+               for c, e, b, suffix in zip(current, expected, baseline, (P0_RUN_SUFFIX, P0_STOP_SUFFIX)))
+
+
 def _retry_restore(conn, settings: dict, now: datetime, get_numeric, writer, notify) -> None:
     """Pilnuje przywrócenia z `_abort` (ponawia ten sam zapis), aż pompa potwierdzi wartość wyjściową albo odczyt ją
     pokaże, ktoś zmieni nastawę (ręcznie albo innym zapisem add-onu: G13, urlop, Doradca) albo minie
-    `RESTORE_RETRY_MIN`."""
+    `RESTORE_RETRY_MIN` (bez wcześniejszej próby — jeszcze jedna). Znacznik znika po końcowym komunikacie dopiero,
+    gdy został dostarczony."""
     pending = dbm.get_setting(conn, PENDING_RESTORE_KEY)
     if not pending:
         return
@@ -870,29 +906,42 @@ def _retry_restore(conn, settings: dict, now: datetime, get_numeric, writer, not
         return                                             # optymistyczny stan HA to nie potwierdzenie
     what = TARGET_WHAT_ACC.get(target, "przesunięcie")
     current = _current(target, settings, get_numeric)
-    if foreign:                                            # nastawą zarządza już ktoś inny — nawet przy wartości z testu
-        if current != baseline:
-            value = "brak odczytu" if current is None else _fmt(current)
-            _notify(settings, f"Nie przywracam ({what} {_fmt(baseline)}): po przerwaniu testu add-on zapisał tę nastawę "
-                              f"z innego powodu (teraz: {value}) — nie nadpisuję, sprawdź pompę.", notify, _title(test))
-    elif current == baseline:
-        logger.info("Test #%d: nastawa wróciła do %s — koniec ponawiania", test["id"], _fmt(baseline))
-    elif now - datetime.fromisoformat(pending["since"]) > timedelta(minutes=RESTORE_RETRY_MIN):
-        _notify(settings, f"Nie udało się przywrócić ({what} {_fmt(baseline)}) przez {RESTORE_RETRY_MIN} min — "
-                          "sprawdź pompę.", notify, _title(test))
-    elif current is None:
+    if current == baseline:
+        if not foreign:
+            logger.info("Test #%d: nastawa wróciła do %s — koniec ponawiania", test["id"], _fmt(baseline))
+        _clear_setting(conn, PENDING_RESTORE_KEY)
         return
-    else:
-        # P0: po częściowym zapisie każda encja z osobna ma wartość z testu albo wyjściową.
-        if _each_is(current, expected, baseline):
+    message = pending.get("final")                          # werdykt zapadł, a wysyłka się nie udała — bez zapisów
+    if message is None:
+        expired = now - datetime.fromisoformat(pending["since"]) > timedelta(minutes=RESTORE_RETRY_MIN)
+        if foreign:                                        # nastawą zarządza już ktoś inny — nawet przy wartości z testu
+            value = "brak odczytu" if current is None else _fmt(current)
+            message = (f"Nie przywracam ({what} {_fmt(baseline)}): po przerwaniu testu add-on zapisał tę nastawę "
+                       f"z innego powodu (teraz: {value}) — nie nadpisuję, sprawdź pompę.")
+        elif expired and (current is None or pending.get("retried")):   # po limicie jeszcze jedna próba, gdy żadnej nie było
+            message = f"Nie udało się przywrócić ({what} {_fmt(baseline)}) przez {RESTORE_RETRY_MIN} min — sprawdź pompę."
+        elif current is None:
+            return
+        elif _restorable(conn, test, current, expected, baseline):
+            dbm.set_setting(conn, PENDING_RESTORE_KEY, {**pending, "retried": True})
             try:
                 _write_to(conn, settings, test, current, baseline, now, writer)
             except ValueError as exc:
                 logger.error("Ponowienie przywrócenia niemożliwe: %s", exc)
             return                                         # koniec dopiero po odczycie wartości wyjściowej
-        _notify(settings, f"Nie przywracam ({what} {_fmt(baseline)}): pompa ma teraz {_fmt(current)} (ani wartość z "
-                          "testu, ani wyjściowa) — nie nadpisuję, sprawdź pompę.", notify, _title(test))
-    _clear_setting(conn, PENDING_RESTORE_KEY)
+        else:
+            message = (f"Nie przywracam ({what} {_fmt(baseline)}): pompa ma teraz {_fmt(current)} (ani wartość z "
+                       "testu, ani wyjściowa) — nie nadpisuję, sprawdź pompę.")
+    if _notify(settings, message, notify, _title(test)):
+        _clear_setting(conn, PENDING_RESTORE_KEY)
+        return
+    since = pending.get("final_since") or _iso(now)
+    if now - datetime.fromisoformat(since) < timedelta(minutes=FINAL_NOTIFY_MIN):
+        dbm.set_setting(conn, PENDING_RESTORE_KEY, {**pending, "final": message, "final_since": since})
+    else:                              # znacznik blokuje Start, G13 i urlop — nie może wisieć przez zepsute powiadomienia
+        logger.error("Test #%d: nie udało się wysłać przez %d min, kończę bez powiadomienia: %s",
+                     test["id"], FINAL_NOTIFY_MIN, message)
+        _clear_setting(conn, PENDING_RESTORE_KEY)
 
 
 def _read_lost_since(conn, test, current, now: datetime) -> datetime | None:
@@ -957,13 +1006,16 @@ def tick(conn, settings: dict, now: datetime, get_numeric=ha_client.get_numeric_
         schedule = json.loads(test["schedule"])
         uncounted = (resume is not None and current != expected and test["step"] < len(schedule)
                      and current == _after_writes(expected, last))
-        too_long = _restart_abort_reason(resume) if resume else None   # także gdy job `recover_on_start` nie ruszył
-        if too_long:
+        stop_reason = None
+        if resume:                                        # przerwa: także gdy job `recover_on_start` nie ruszył
+            stop_reason = _restart_abort_reason(resume) or (
+                None if settings.get("heiko_enabled") else "restart add-onu przy wyłączonym sterowaniu")
+        if stop_reason:
             if _only_awaits_dhw_log(conn, test):
                 _clear_setting(conn, RESUME_KEY)
                 resume = None
             elif current is None or uncounted or _is_own(current, expected, last):
-                return _abort(conn, settings, test, too_long, now, writer, notify, force=current != _baseline(test))
+                return _abort(conn, settings, test, stop_reason, now, writer, notify, force=current != _baseline(test))
             else:
                 return _abort_manual(conn, settings, test, what, current, expected, now, notify)
         if any(w["confirmed_at"] == NO_CONFIRMATION for w in last):

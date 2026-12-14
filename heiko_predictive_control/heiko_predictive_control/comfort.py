@@ -79,11 +79,12 @@ def comfort_alarm(conn, settings: dict, now: datetime, notify=ha_client.notify) 
     msg = f"{last['min_room_name'] or 'Pokój'} ma {last['min_room_c']:.1f}°C (minimum {minimum:.1f}°C) od ponad {ALARM_MINUTES} min."
     if last["reduced_active"]:
         msg += " Ograniczona nastawa jest aktywna — rozważ jej wyłączenie na panelu pompy (menu 5.1)."
-    if not notify(settings.get("notify_service", ""), "Heiko Predictive: pokój za zimny", msg):
+    service = settings.get("notify_service", "")
+    if service and not notify(service, "Heiko Predictive: pokój za zimny", msg):
         logger.warning("Alarm komfortu: powiadomienie nie wyszło, ponowię przy następnym cyklu: %s", msg)
         return None
     dbm.set_setting(conn, _STATE_KEY, {"active": True, "since": rows[0]["ts"]})
-    logger.warning("Alarm komfortu: %s", msg)
+    logger.warning("Alarm komfortu%s: %s", "" if service else " (brak notify_service, bez powiadomienia)", msg)
     return "alarm"
 
 

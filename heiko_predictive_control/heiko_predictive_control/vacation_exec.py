@@ -204,7 +204,7 @@ def _dhw_enter(conn, settings: dict, st: dict, now: datetime, get_numeric, get_s
 
 def _dhw_exit(conn, settings: dict, st: dict, now: datetime, get_numeric, writer, notify) -> None:
     """Koniec trybu: jednorazowo `DHW_AFTER`, niezależnie od krzywej i od ręcznych zmian nastawy."""
-    if experiments.writing_test(conn) is not None:
+    if experiments.writing_test(conn) is not None or experiments.restore_pending(conn, "dhw"):
         return
     dhw = dhw_entity(settings)
     current = get_numeric(dhw)
@@ -247,7 +247,7 @@ def _run(conn, settings, now, get_numeric, get_state, writer, notify, away_call)
         if st.get("dhw_active"):
             _dhw_exit(conn, settings, st, now, get_numeric, writer, notify)
             before = dict(st)                          # stan CWU zapisany w helperze; krzywa porównuje już tylko swoje zmiany
-        if base is None or experiments.writing_test(conn) is not None:
+        if base is None or experiments.writing_test(conn) is not None or experiments.restore_pending(conn, "curve"):
             return None
         current = get_numeric(entity)
         if current is None:
@@ -270,7 +270,7 @@ def _run(conn, settings, now, get_numeric, get_state, writer, notify, away_call)
     if experiments.writing_test(conn) is not None:
         return None
 
-    if not st.get("dhw_active"):                       # CWU jest od krzywej niezależne (też przy `suspended_day`)
+    if not st.get("dhw_active") and not experiments.restore_pending(conn, "dhw"):    # CWU jest od krzywej niezależne (też przy `suspended_day`)
         _dhw_enter(conn, settings, st, now, get_numeric, get_state, writer, notify)
         before = dict(st)
     if not st.get("announced"):
@@ -278,6 +278,8 @@ def _run(conn, settings, now, get_numeric, get_state, writer, notify, away_call)
         st["announced"] = today
         dbm.set_setting(conn, STATE_KEY, st)
         before = dict(st)
+    if experiments.restore_pending(conn, "curve"):     # test jeszcze nie oddał krzywej — jej wartość to nie baza
+        return None
 
     mode = conn.execute("SELECT id, ok, confirmed_at FROM pump_writes WHERE test_id IS NULL AND entity_id LIKE ? "
                         "ORDER BY id DESC LIMIT 1", (_SHIFT_LIKE,)).fetchone()
