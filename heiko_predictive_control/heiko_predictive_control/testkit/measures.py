@@ -18,6 +18,9 @@ from .. import experiments as ex
 from .. import dhw_cycles, floor_learn, heating_runs, summaries
 from .verdict import decide
 
+RUN_LOOKBACK = timedelta(hours=24)      # tak daleko przed oknem doby szukamy biegu grzania, który w nie wchodzi
+MIN_OUTDOOR_COVERAGE = 0.9              # `kwh_hdd`: część cykli doby z temp. zewnętrzną, poniżej której doba odpada
+
 _WINDOW_RE = re.compile(r"(\d{2}):(\d{2})\s*(?:→|-)\s*(\d{2}):(\d{2})")   # ta sama gramatyka co schema.WINDOW_RE
 
 
@@ -86,6 +89,15 @@ def _hdd(conn, start: datetime, end: datetime) -> float | None:
     return None if out is None else max(0.0, floor_learn.HEATING_MAX_OUTDOOR_C - out)
 
 
+def _outdoor_coverage(ctx: Ctx, start: datetime, end: datetime) -> float:
+    """Jaka część okresów cyklu pętli A w oknie ma próbkę temp. zewn. (cykl co `cycle_interval_min`, jak w `main`).
+    Liczone są okresy, nie wiersze: dodatkowe cykle (np. po restarcie) nie zakrywają luki."""
+    step = timedelta(minutes=int(ctx.settings.get("cycle_interval_min") or 15))
+    rows = ctx.conn.execute("SELECT ts FROM cycles WHERE loop = 'heiko' AND outdoor_temp_c IS NOT NULL "
+                            "AND ts >= ? AND ts < ?", (start.isoformat(), end.isoformat()))
+    return len({(datetime.fromisoformat(r[0]) - start) // step for r in rows}) / ((end - start) / step)
+
+
 def outdoor_c(ctx: Ctx, days: list[ArmDay]) -> float | None:
     """Kowariata: średnia z dobowych średnich temp. zewn. (nie miara)."""
     temps = [t for t in (_avg_outdoor(ctx.conn, d.start, d.end) for d in days) if t is not None]
@@ -128,16 +140,30 @@ def _has_energy_row(conn, day: date) -> bool:
                         (day.isoformat(),)).fetchone() is not None
 
 
+def _window_runs(conn, start_utc: datetime, end_utc: datetime) -> list[tuple[dict, float]]:
+    """(bieg, część jego czasu w oknie) dla biegów grzania wchodzących w okno; także zaczętych przed oknem."""
+    out = []
+    for r in heating_runs.load_range(conn, start_utc - RUN_LOOKBACK, end_utc):
+        start, end = datetime.fromisoformat(r["start"]), datetime.fromisoformat(r["end"])
+        if end > start:
+            share = (min(end, end_utc) - max(start, start_utc)) / (end - start)
+        else:
+            share = 1.0 if start >= start_utc else 0.0
+        if share > 0:
+            out.append((r, share))
+    return out
+
+
 def floor_cost(ctx: Ctx, days: list[ArmDay], window: str, per: str | None = None) -> dict:
     per_day = []
     for d in days:
         start, end = _window(d.start.date(), window)
-        runs = heating_runs.load_range(ctx.conn, _to_utc(start, ctx.tz), _to_utc(end, ctx.tz))
-        if any(r.get("cost_pln") is None for r in runs):              # koszt nieznany to nie zero
+        runs = _window_runs(ctx.conn, _to_utc(start, ctx.tz), _to_utc(end, ctx.tz))
+        if any(r.get("cost_pln") is None for r, _ in runs):              # koszt nieznany to nie zero
             continue
         if not runs and not _has_energy_row(ctx.conn, d.start.date()):
             continue
-        cost = sum(r["cost_pln"] for r in runs)
+        cost = sum(r["cost_pln"] * share for r, share in runs)
         if per == "hdd":
             hdd = _hdd(ctx.conn, start, end)
             if hdd is None or hdd < 1.0:
@@ -170,17 +196,21 @@ def safety_trips(ctx: Ctx, days: list[ArmDay]) -> dict:
 
 
 def kwh_hdd(ctx: Ctx, days: list[ArmDay]) -> dict:
-    """Energia pompy na stopniodzień (kWh/HDD) — miara główna „Ogona”; doby z HDD < 1 pomijane (jak floor_cost)."""
+    """Energia pompy na stopniodzień — miara główna „Ogona”: suma kWh / suma HDD wariantu (`per_day` = ilorazy dobowe,
+    do wglądu). Pomijane doby z HDD < 1 i z pokryciem temp. zewnętrznej poniżej `MIN_OUTDOOR_COVERAGE`."""
     if ctx.now is None and ctx.default_day_kwh:           # domyślny hook dotyka HA i wymaga `now` — doby pomijamy
         return {"value": None, "n": 0, "per_day": []}
     per_day = []
+    total_kwh = total_hdd = 0.0
     for d in days:
         kwh = ctx.day_kwh(ctx.conn, ctx.settings, d.start.date(), ctx.now)
         hdd = _hdd(ctx.conn, d.start, d.end)
-        if kwh is None or hdd is None or hdd < 1.0:
+        if kwh is None or hdd is None or hdd < 1.0 or _outdoor_coverage(ctx, d.start, d.end) < MIN_OUTDOOR_COVERAGE:
             continue
+        total_kwh += kwh
+        total_hdd += hdd
         per_day.append({"day": d.start.date().isoformat(), "value": round(kwh / hdd, 3)})
-    value = round(mean(p["value"] for p in per_day), 3) if per_day else None
+    value = round(total_kwh / total_hdd, 3) if per_day else None
     return {"value": value, "n": len(per_day), "per_day": per_day}
 
 

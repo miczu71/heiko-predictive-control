@@ -23,6 +23,9 @@ logger = logging.getLogger(__name__)
 SUPPORTED_PARAMS = ("curve_shift", "p0_run", "p0_stop", "slot52", "dhw", "slot12")      # nastawy dozwolone w `writes` definicji
 DEFAULT_WINDOW = "00:00→00:00"
 
+# Miary o zmienionym sposobie liczenia: nowy wynik niesie `measure_version`; zapisany bez tego pola to wersja 1.
+MEASURE_VERSIONS = {"floor_cost": 2, "kwh_hdd": 2}
+
 # Opis miary głównej w kartach (definicje spoza `experiments.KINDS` nie mają własnego tekstu).
 MEASURE_TEXT = {
     "floor_cost": "średni dobowy koszt ogrzewania podłogowego wariantu (niższy lepszy), ze strażnikami komfortu",
@@ -33,7 +36,7 @@ MEASURE_TEXT = {
     "excitation": "dostateczne wymuszenie (przejścia i spadek celu wody) do uczenia modelu",
     "inertia_refit": "dopasowanie modelu bezwładności podłogi (RMSE)",
     "writes_confirmed": "zapisy potwierdzone z ramki pompy w czasie",
-    "kwh_hdd": "energia pompy na stopniodzień grzania (kWh/HDD, niższy lepszy); doby z HDD poniżej 1 pomijane",
+    "kwh_hdd": "energia pompy na stopniodzień grzania (kWh/HDD, niższy lepszy); suma kWh przez sumę HDD, pomijane doby z HDD poniżej 1 i z danymi z mniej niż 90% doby",
     "room_day": "komfort z całej doby: średnia dobowych średnich i najniższe minimum najzimniejszego pokoju",
     "tail_cuts": "średnia liczba odcięć ogona grzania na dobę (potwierdzone przełączenia na CWU)",
     "dhw_cycle": "średnia energia porannego cyklu CWU (start 4, 6 lub 8, kWh, niższy lepszy); bez kąpieli i grzania z PV",
@@ -274,6 +277,10 @@ def result(conn, settings: dict, test, now: datetime) -> dict:
     arms = json.loads(_field(test, "arms_json") or "{}")
     ctx = Ctx(conn, settings, now, test, day_kwh=ex._day_kwh)
     out = {**base, **measures.evaluate(defn, ctx, arm_days_from_plan(arms, day_window(defn)))}
+    for data in out["arms"].values():
+        for name, values in data["measures"].items():
+            if name in MEASURE_VERSIONS:
+                values["measure_version"] = MEASURE_VERSIONS[name]
     warnings = _idle_tail_warnings(defn, out["arms"])
     return {**out, "warnings": warnings} if warnings else out
 

@@ -960,6 +960,30 @@ def test_tail_result_without_warning_when_every_a_day_cut(conn):
     assert "Uwaga" not in engine.done_message(engine.frozen_def(row), row, result)
 
 
+# ── wersja miary ─────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_new_results_carry_measure_version_for_floor_cost_and_kwh_hdd(conn):
+    result, _, _ = _tail_result(conn, cut_days=7)
+    for arm in result["arms"].values():
+        versions = {name: m.get("measure_version") for name, m in arm["measures"].items()}
+        assert versions.pop("floor_cost") == 2 and versions.pop("kwh_hdd") == 2
+        assert set(versions.values()) == {None}
+
+
+def test_stored_result_without_measure_version_is_shown_unchanged(conn):
+    old = {"arms": {arm: {"days": 1, "outdoor_c": 4.0, "value": value, "n": 1, "measures": {
+        "kwh_hdd": {"value": value, "n": 1, "per_day": [{"day": "2026-09-01", "value": value}]},
+        "floor_cost": {"value": 3.0, "n": 1, "per_day": []}}} for arm, value in (("A", 2.0), ("B", 2.5))},
+        "test": {}, "verdict": {"winner": "A", "gain": 0.5, "confidence": "niska", "reason": "x", "outdoor_c": 4.0}}
+    conn.execute("INSERT INTO tests (kind, status, started, ended, schedule, baseline, def_key, def_json, result) "
+                 "VALUES ('ogon_ab', ?, '2026-09-01T10:00:00', '2026-09-03T00:45:00', '[]', 0, 'ogon_ab', ?, ?)",
+                 (ex.DONE, json.dumps(BUILTIN["ogon_ab"]), json.dumps(old)))
+    conn.commit()
+    pump = Pump()
+    data = ex.overview(conn, SETTINGS, T0, pump.get_state, pump.get_numeric, workday)
+    assert data["history"][0]["result"] == old
+
+
 # ── slot 12: max czas pracy sprężarki na minimalnych obrotach ───────────────────────────────────────────────
 
 SLOT12_ENT = "number.heiko_heat_pump_max_compressor_run_time_at_min_speed"

@@ -41,12 +41,18 @@ def cycle(conn, ts, outdoor=None, min_room=None, loop="heiko", **cols):
     conn.commit()
 
 
-def run(conn, start_utc, cost, complete=True):
-    data = {"start": start_utc.isoformat(), "end": (start_utc + timedelta(hours=1)).isoformat(),
+def run(conn, start_utc, cost, complete=True, hours=1.0):
+    data = {"start": start_utc.isoformat(), "end": (start_utc + timedelta(hours=hours)).isoformat(),
             "complete": complete, "cost_pln": cost}
     conn.execute("INSERT INTO heating_runs (start, end, data) VALUES (?, ?, ?)",
                  (start_utc.isoformat(), data["end"], json.dumps(data)))
     conn.commit()
+
+
+def full_day(conn, d, outdoor, n=96, step_min=15):
+    """`n` kolejnych cykli doby co `step_min` minut (pełna doba co 15 min = 96)."""
+    for i in range(n):
+        cycle(conn, datetime.combine(d, time()) + timedelta(minutes=step_min * i, seconds=1), outdoor=outdoor)
 
 
 def energy_row(conn, d, kwh=1.0):
@@ -188,6 +194,34 @@ def test_floor_cost_per_hdd_and_rounding(conn):
     assert ms.floor_cost(ctx(conn), [d4], "13:00→13:00", per="hdd")["value"] == 0.105
 
 
+def test_floor_cost_splits_run_across_midnight_by_time_between_alternating_arms(conn):
+    d1, d2, d3 = date(2026, 10, 5), date(2026, 10, 6), date(2026, 10, 7)
+    run(conn, local_to_utc(datetime(2026, 10, 4, 23)), 4.0, hours=4)     # przed testem: 3/4 kosztu w dobie d1
+    run(conn, local_to_utc(datetime(2026, 10, 5, 23)), 4.0, hours=2)     # po połowie d1 / d2
+    run(conn, local_to_utc(datetime(2026, 10, 6, 22)), 8.0, hours=4)     # po połowie d2 / d3
+    days = ms.arm_days_from_plan({d1.isoformat(): "A", d2.isoformat(): "B", d3.isoformat(): "A"})
+    a = ms.floor_cost(ctx(conn), [days[0], days[2]], "00:00→00:00")
+    assert a["per_day"] == [{"day": "2026-10-05", "value": 5.0}, {"day": "2026-10-07", "value": 4.0}]
+    assert a["value"] == 4.5 and a["n"] == 2
+    b = ms.floor_cost(ctx(conn), [days[1]], "00:00→00:00")
+    assert b == {"value": 6.0, "n": 1, "per_day": [{"day": "2026-10-06", "value": 6.0}]}
+
+
+def test_floor_cost_unknown_cost_only_matters_when_run_touches_the_window(conn):
+    d1, d2 = day(date(2026, 10, 6)), day(date(2026, 10, 8))
+    run(conn, local_to_utc(datetime(2026, 10, 5, 23)), None, hours=2)    # wchodzi w d1 -> doba pominięta
+    run(conn, local_to_utc(datetime(2026, 10, 6, 14)), 1.0)
+    run(conn, local_to_utc(datetime(2026, 10, 7, 22)), None, hours=2)    # kończy się równo na początku d2
+    run(conn, local_to_utc(datetime(2026, 10, 8, 14)), 2.0)
+    res = ms.floor_cost(ctx(conn), [d1, d2], "00:00→00:00")
+    assert res["per_day"] == [{"day": "2026-10-08", "value": 2.0}]
+
+
+def test_floor_cost_run_ended_before_window_is_not_data_for_the_day(conn):
+    run(conn, local_to_utc(datetime(2026, 10, 5, 20)), 3.0)
+    assert ms.floor_cost(ctx(conn), [day(date(2026, 10, 6))], "00:00→00:00")["n"] == 0
+
+
 # --- min_room_at, safety_trips ---
 
 def test_min_room_at_takes_worst_day_within_half_hour_and_ignores_null(conn):
@@ -321,22 +355,45 @@ def _write(conn, ts, new=3, ok=1, confirmed="auto", entity=None):
     conn.commit()
 
 
-def test_kwh_hdd_divides_day_kwh_by_heating_degree_days(conn):
-    cycle(conn, datetime(2026, 10, 9, 12), outdoor=4.0)     # HDD = 14 - 4 = 10
-    cycle(conn, datetime(2026, 10, 10, 12), outdoor=10.0)   # HDD = 4
-    kwh = {FRI: 20.0, FRI + timedelta(days=1): 8.0}
+def test_kwh_hdd_is_sum_of_kwh_over_sum_of_heating_degree_days(conn):
+    full_day(conn, FRI, 4.0)                                 # HDD = 14 - 4 = 10
+    full_day(conn, FRI + timedelta(days=1), 12.0)            # HDD = 2
+    kwh = {FRI: 20.0, FRI + timedelta(days=1): 3.0}
     c = ctx(conn, day_kwh=lambda _c, _s, d, _n: kwh.get(d))
     out = ms.kwh_hdd(c, [day(FRI), day(FRI + timedelta(days=1))])
     assert out["n"] == 2
-    assert out["value"] == 2.0
-    assert out["per_day"] == [{"day": "2026-10-09", "value": 2.0}, {"day": "2026-10-10", "value": 2.0}]
+    assert out["value"] == 1.917                             # 23 / 12, nie średnia ilorazów (1,75)
+    assert out["per_day"] == [{"day": "2026-10-09", "value": 2.0}, {"day": "2026-10-10", "value": 1.5}]
 
 
 def test_kwh_hdd_skips_days_with_hdd_below_one_or_unknown(conn):
-    cycle(conn, datetime(2026, 10, 9, 12), outdoor=13.5)    # HDD 0,5 → pominięta
-    c = ctx(conn, day_kwh=lambda *a: 5.0)                  # doba 10.10 bez cykli → HDD None → pominięta
+    full_day(conn, FRI, 13.5)                                # HDD 0,5 → pominięta
+    c = ctx(conn, day_kwh=lambda *a: 5.0)                   # doba 10.10 bez cykli → HDD None → pominięta
     out = ms.kwh_hdd(c, [day(FRI), day(FRI + timedelta(days=1))])
     assert out == {"value": None, "n": 0, "per_day": []}
+
+
+@pytest.mark.parametrize("n,counted", [(87, 1), (86, 0)])   # 90% z 96 cykli co 15 min = 86,4
+def test_kwh_hdd_needs_90_percent_outdoor_coverage(conn, n, counted):
+    full_day(conn, FRI, 4.0, n=n)
+    for i in range(n, 96):                                   # cykl bez temp. zewn. nie jest próbką
+        cycle(conn, datetime.combine(FRI, time()) + timedelta(minutes=15 * i))
+    assert ms.kwh_hdd(ctx(conn, day_kwh=lambda *a: 10.0), [day(FRI)])["n"] == counted
+
+
+def test_kwh_hdd_coverage_follows_cycle_interval_option(conn):
+    full_day(conn, FRI, 4.0, n=48, step_min=30)
+    kwh = lambda *a: 10.0
+    assert ms.kwh_hdd(ctx(conn, day_kwh=kwh), [day(FRI)])["n"] == 0
+    half_hour = {**SETTINGS, "cycle_interval_min": 30}
+    assert ms.kwh_hdd(ctx(conn, day_kwh=kwh, settings=half_hour), [day(FRI)])["n"] == 1
+
+
+def test_kwh_hdd_extra_cycles_do_not_fill_the_gap(conn):
+    full_day(conn, FRI, 4.0, n=48)                           # pół doby
+    for i in range(48):                                      # np. seria restartów: dodatkowe cykle w tych samych slotach
+        cycle(conn, datetime.combine(FRI, time()) + timedelta(minutes=15 * i, seconds=90), outdoor=4.0)
+    assert ms.kwh_hdd(ctx(conn, day_kwh=lambda *a: 10.0), [day(FRI)])["n"] == 0
 
 
 def test_kwh_hdd_default_hook_without_now_gives_no_value(conn):
