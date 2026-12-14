@@ -70,3 +70,36 @@ Roadmapa: `docs/ROADMAP_post_0_30.md` — dopisuję etap **H5** (ten plan) i kop
 ## Kolejność i auto-handoff
 Teraz: kopia planu do `docs/PLAN_H5.md`, wpis H5 w ROADMAP, commit docs na `main`, `stage-end` (handoff + marker
 `nextStage: "H5a"`). Po H5a stop na wybór wariantu; H5b → H5c idą bez przerwy aż do weryfikacji na żywo.
+
+## Wybór (H5a, 14.12): wariant B „Teraz i oś doby”
+Wzór wyglądu (HTML i generator): `~/.claude/mods-data/auto-handoff/handoffs/heiko-h5a-prototype.{html,py}`
+(funkcje `b()` i `axis()`, style `.vb-*`, `.axis`, `.rowfold`, `.dot`), przełącznik `?variant=B`.
+Prototyp ma dane wpisane na sztywno; w kodzie wszystko z danych. Zrzuty: `/config/playwright/h5a-B-*.png`.
+
+## Wykonawca (H5b)
+`sonnet-worker` w `/tmp/claude-wt/h4`, potem `verifier`. Układ od góry, zamiast `stat-strip`, `mode-strip` i obu `day-tile`:
+
+1. **Karta „Teraz”**: nazwa strefy (klasa `peak` w szczycie), pod nią cena i „tanieje o HH:00” / „drożeje o HH:00”
+   (brak zmiany do końca doby → sama cena); po prawej (na telefonie pod spodem) koszt pompy dziś i wczoraj
+   (`#pump-cost`, `#pump-cost-sub`). Nota o nieaktualnej taryfie (`tariff.note`) zostaje.
+2. **Oś doby**: 24 h z `TariffFeed.at()` dla każdej godziny (strefy szczytowe wg `is_peak`, bez wpisanych na sztywno
+   godzin G13), znacznik „teraz”, godziny granic pod osią; bez napisów w segmentach; `aria-label` z godzinami szczytów.
+   Niepełna doba w harmonogramie → osi nie ma, reszta karty działa.
+3. **Zaplanowane zmiany** pod osią: następna zmiana G13 (z `g13_view`) i następny krok testu (`writes.test`).
+   Wszystkie stany dawnego „Zapisy do pompy” zostają: test, G13 teraz (przesunięcie, bazowe, faza), brak
+   (włączone tryby albo „pompa na własnej krzywej”), link „propozycje Doradcy: N”.
+4. **Wiersze** `<details>` (od 861 px w dwóch kolumnach): Szczyt G13, Ogon grzania, Urlop, Doba, Sezon. Nagłówek:
+   kropka stanu (klasa badge ok/warn/brak), nazwa, status · skrót; treść jak dziś (te same id `*-body`, przełącznik
+   Dziś/Wczoraj, linki). Skrót „Doby” to suma dzisiejsza, „Sezonu” kWh i zł od 15.10; Sezon poza sezonem ukryty.
+   Komunikaty stanu (`*-summary`, `aria-live`, odliczanie ogona) widoczne po rozwinięciu; błąd ładowania widać
+   w nagłówku.
+
+Python: jedno nowe pole w kontekście taryfy (`web.live_data`, więc także w `/api/live`): segmenty doby, chwila
+„teraz” (ułamek doby w strefie czasowej add-onu) i następna zmiana. Oś i podpis odświeżają się z `/api/live`.
+API i zapisy do pompy bez zmian. Kolory i typografia z `app.css` (jasny i ciemny motyw), ikony tylko SVG, bez
+przewijania w poziomie przy 400 px. Style po starych klasach, których nic już nie używa, usunąć (`.stat-strip`
+zostaje — używa go `/ogrzewanie`).
+
+Testy (TDD dla pola taryfy): pełna doba, niepełna doba, brak zmiany ceny do północy, zmiana czasu nie dotyczy
+sezonu testu; `test_web.py` (id `day-tile`, `season-tile` z `hidden`, stany zapisów). Potem pełny zestaw i przegląd
+w przeglądarce na serwerze demo (`handoffs/heiko-pulpit-demo.py`) przy 400 i 1280 px, konsola bez błędów.
