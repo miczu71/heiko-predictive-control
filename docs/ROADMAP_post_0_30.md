@@ -139,3 +139,8 @@ startuję go od nowa. To wydanie to **0.31.0** (H4a–c + nowy Pulpit), a H2 prz
   nieudanego powiadomienia; po zmianie daty otwarta karta trzyma stare wykresy przy błędzie odświeżania; raport
   tygodniowy bez LTS pomija wiersz „na stopniodzień”; brak testów zachowania nowego JS i podpięcia zadań w `main.py`.
 
+
+## Stan H2 (od 14.12) — `PLAN_H2.md`
+- Decyzja usera 14.12: kod H2 powstaje w trakcie testu `slot12_ab` na gałęzi `wt/h2`; na `main` i do wydania 0.32.0
+  dopiero po werdykcie (od 29.12). Paczki W1 (wykonawca testu), W2 (miary), W3 (UI i uwagi 0.31.0); punkt 7 osobno,
+  po zgodzie na `PLAN_H2_7.md`.
