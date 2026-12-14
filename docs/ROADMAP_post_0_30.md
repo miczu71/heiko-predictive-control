@@ -63,4 +63,5 @@ User wybiera, co wchodzi do kolejnej roadmapy.
 - H1b ZROBIONE: skoki mocy (>800 W) pojawiają się przy stałej nastawie (36 z 38), częściej w chłodne dni (≤0,5°C: 16–32%
   cykli pracy, ≥3°C: ok. 5%). Próbkowanie 5 min nie odróżnia odszraniania od zwykłej pracy. Sterowania nie zmieniamy.
 - H1c CZEKA: 17.12, po pierwszej dobie B testu `slot12_ab`.
-- H3: karta przedstawiona, czeka decyzja usera.
+- H3 ZAMKNIĘTE (14.12, decyzja usera): następca `pompa_fix` zamknięty (robi to odcinanie ogona); miernik ciepła —
+  na razie nie; karta podłogówki (4c) — opcjonalna, niezależna od testów, niezaplanowana.
