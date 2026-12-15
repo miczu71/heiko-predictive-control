@@ -98,3 +98,9 @@ C2: usunąć `dhw_restart_dt` z `advisor_managed_keys`. C1: `git revert` commita
 - ZROBIONE i zweryfikowane: `automation.cwu_poza_szczytem_g13` w HA (ΔT 15 K w szczycie potwierdzone w śladzie 17:40; pełny test 16.12: 14:30→2, 16:00→15, 21:00→8). Kopia planu w repo, backup `/config/docs/grzej_nadwyzka_pv_backup_2026-12-15.json`.
 - NIEZROBIONE (klasyfikator zablokował zapisy; user potem: „robimy wszystko”): C2, C3, C1 — patrz handoff `~/.claude/mods-data/auto-handoff/handoffs/2026-12-15-cwu-peak-E0.md`.
 - Zmiana wobec planu C1: zamiast „temperatura wody o 16:00” kolumna `peak_water_start_c` (water_start_c pierwszego cyklu w szczycie) — dziennik cykli nie ma wody o 16:00.
+
+## Status (15.12.2026, koniec sesji 2)
+- C2 ZROBIONE: `advisor_managed_keys` = `dhw_setpoint,backup_heater,dhw_restart_dt` (GET potwierdza; brak czekającej propozycji dhw_restart_dt).
+- C3 ZROBIONE: `grzej_wode_przy_nadwyzce_z_pv_v2` z gałęzią B (hash 3623caef82abf4f6; kopia sprzed: /config/docs/grzej_nadwyzka_pv_backup_2026-12-15.json); obie karty (lovelace/pompa views[4], lovelace/miczong views[22]) pokazują ścieżki A/B (szablon sprawdzony `ha_eval_template`; kopia pól: /config/playwright/cwu-karty-backup-2026-12-15.json). Brak wizualnej weryfikacji kart w przeglądarce.
+- C1 ZROBIONE w kodzie, commit f140e1e (lokalnie, bez pusha i bez wydania), wersja 0.33.0, pełny pytest 1668 zielonych, verifier APPROVE (uwagi nieblokujące poprawione). Odchylenia od planu: `week.peak_start_days`/`workdays` zamiast `peak_starts_workdays`; bez `pv_share`.
+- ZOSTAJE: `code-review` (jawne repo + `<baza>..HEAD`, baza cf60a0e), render kafla 390/1280 px (Playwright), potem `release` dopiero po weryfikacji 16.12 (ΔT: 14:30→2, 16:00→15, 21:00→8; brak „Sanitary Hot Water” 16–21), nie w oknie 23:30–00:30; po wydaniu `GET /api/tests` id 16 w_toku, `GET /api/cwu_peak`. Przegląd skuteczności ok. 22.12.
