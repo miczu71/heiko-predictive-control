@@ -16,7 +16,7 @@ from flask import Flask, jsonify, render_template, request
 from . import (__version__, advisor, analysis, attic, attic_runs, catalog, comfort, costs, day_summary, dhw_cycles, dhw_model, experiments, floor_learn,
                ha_client, heating_runs, layout, live, rooms, season, stats, tariff_feed, telemetry)
 from . import day_extras, timeline
-from . import floor_model, g13_view, kpi, tail_cut, tail_cut_view, vacation_exec, vacation_view
+from . import cwu_peak_view, floor_model, g13_view, kpi, tail_cut, tail_cut_view, vacation_exec, vacation_view
 from . import db as dbm
 from .workday import default_is_workday
 
@@ -270,6 +270,17 @@ def create_app(db_path: str,
         conn = db_conn()
         try:
             return jsonify(g13_view.build(conn, settings, now))
+        finally:
+            conn.close()
+
+    @app.get("/api/cwu_peak")
+    def api_cwu_peak():
+        """Kafel „CWU a szczyt G13” na pulpicie: starty CWU w szczycie, koszt i histereza CWU z ostatnich 7 dób."""
+        settings = get_settings()
+        now = _local_now(settings)
+        conn = db_conn()
+        try:
+            return jsonify(cwu_peak_view.build(conn, settings, now))
         finally:
             conn.close()
 

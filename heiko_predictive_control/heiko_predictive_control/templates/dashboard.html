@@ -56,6 +56,15 @@
   </div>
 </details>
 
+<details class="rowfold" id="cwu-peak-tile">
+  <summary><span class="dot" aria-hidden="true"></span><span class="fold-name">CWU a szczyt G13</span><span class="fold-state"><span class="badge" id="cwu-peak-badge">ładowanie…</span><span class="fold-short" id="cwu-peak-short"></span></span>{{ chev() }}</summary>
+  <div class="fold-content">
+    <p class="sub" id="cwu-peak-summary" aria-live="polite"></p>
+    <p class="sub">Czy ciepła woda startuje w szczycie wieczornym. Histerezą CWU steruje automatyzacja w Home Assistant, tu tylko skutek.</p>
+    <div id="cwu-peak-body" class="day-body"></div>
+  </div>
+</details>
+
 <details class="rowfold" id="tail-cut-tile">
   <summary><span class="dot" aria-hidden="true"></span><span class="fold-name">Ogon grzania</span><span class="fold-state"><span class="badge" id="tail-cut-badge">ładowanie…</span><span class="fold-short" id="tail-cut-short"></span></span>{{ chev() }}</summary>
   <div class="fold-content">
@@ -121,6 +130,7 @@
 <script src="{{ base }}/static/day.js?v={{ version }}"></script>
 <script src="{{ base }}/static/season.js?v={{ version }}"></script>
 <script src="{{ base }}/static/g13.js?v={{ version }}"></script>
+<script src="{{ base }}/static/cwu_peak.js?v={{ version }}"></script>
 <script src="{{ base }}/static/tail_cut.js?v={{ version }}"></script>
 <script src="{{ base }}/static/vacation.js?v={{ version }}"></script>
 {% endblock %}

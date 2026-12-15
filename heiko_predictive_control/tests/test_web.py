@@ -957,6 +957,14 @@ def test_api_g13_and_dashboard_tile(client):
     assert 'id="g13-tile"' in client.get("/").get_data(as_text=True)
 
 
+def test_api_cwu_peak_and_dashboard_tile(client):
+    data = client.get("/api/cwu_peak").get_json()
+    assert len(data["days"]) == 7 and data["restart_dt"] is None
+    assert set(data["week"]) >= {"cycles", "peak_starts", "peak_start_days", "workdays"}
+    html = client.get("/").get_data(as_text=True)
+    assert 'id="cwu-peak-tile"' in html and "static/cwu_peak.js?v=" in html
+
+
 def test_dashboard_writes_tile_without_test_says_none(client):
     html = client.get("/").get_data(as_text=True)
     assert "pompa na własnej krzywej" in html and "Szczyt G13 ·" not in html

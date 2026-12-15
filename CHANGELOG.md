@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.0 — Kafel „CWU a szczyt G13”
+
+- **Nowy kafel na Pulpicie** pod „Szczyt G13”: czy ciepła woda startuje w szczycie wieczornym (`evening_peak`). Pokazuje bieżącą histerezę CWU (`dhw_restart_dt`: blokada szczytu / dogrzewanie / normalnie) oraz tabelę 7 dób: cykle, starty w szczycie, energia i koszt w szczycie, temperaturę wody na starcie takiego cyklu, cykle z nadwyżki PV i zakres ΔT. W podsumowaniu liczba dni roboczych ze startem w szczycie. Dane z dziennika cykli i dziennika zmian parametrów, nowa trasa `GET /api/cwu_peak`.
+- Histerezą CWU steruje automatyzacja w Home Assistant; add-on jej nie zapisuje. Klucz `dhw_restart_dt` można dopisać do `advisor_managed_keys`, wtedy Doradca zamiast propozycji „ΔT +1” podaje sam tekst.
+- Zmiana tylko wyświetlająca, sterowanie pompą bez zmian.
+
 ## 0.32.1 — Pas dogrzewania na osi doby
 
 - **Oś doby, wiersz „Plan”:** dogrzewanie przed szczytem G13 (np. +1 od 13:00 do 16:00) ma teraz własny jaśniejszy pas, tak jak szczyt (−3). Dotąd było tylko cienką kreską o godzinie startu. Pas pojawia się tylko, gdy przesunięcie dogrzewania jest dodatnie, a w trybie urlopowym go nie ma. Zmiana dotyczy wyłącznie wyświetlania, sterowanie pompą bez zmian.

@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from heiko_predictive_control import floor_plan as fp
+from heiko_predictive_control import advisor, floor_plan as fp
 from heiko_predictive_control.analyzers import Snapshot, anomalies, curve, dhw, p0
 from heiko_predictive_control.floor_model import FloorModel
 
@@ -149,6 +149,13 @@ def test_dhw_many_cycles_propose_higher_hysteresis():
     (d,) = dhw.analyze(snap(summaries=_days(6, 5), params={"dhw_restart_dt": 5.0}))
     assert (d.param_key, d.from_value, d.to_value, d.kind) == ("dhw_restart_dt", 5.0, 6.0, "zmiana")
     assert d.ttl_h == 72 and d.evidence["cycles_per_day"] == 5.0
+
+
+def test_dhw_hysteresis_proposal_becomes_alert_when_key_is_managed():
+    """HA (`cwu_poza_szczytem_g13`) steruje dhw_restart_dt: Doradca zostaje przy tekście, bez wartości do zapisu."""
+    (d,) = dhw.analyze(snap(summaries=_days(6, 5), params={"dhw_restart_dt": 5.0}))
+    d = advisor.apply_managed(d, frozenset({"dhw_restart_dt"}))
+    assert d.kind == "alert" and d.to_value is None and d.param_key == "dhw_restart_dt"
 
 
 @pytest.mark.parametrize("kw", [
