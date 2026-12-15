@@ -66,14 +66,16 @@ function laneRows() {
 }
 
 function planRow(t, width) {
-  const band = t.g13_band
-    ? button("band", "band", `left:${pct(t.g13_band.from)};width:${pct(t.g13_band.to - t.g13_band.from)}`, t.g13_band.info) : "";
-  if (!band && !t.marks.length) return "";
+  const span = (key, cls, b) => b
+    ? button(key, cls, `left:${pct(b.from)};width:${pct(b.to - b.from)}`, b.info) : "";
+  const band = span("band", "band", t.g13_band);
+  const preheat = span("preheat", "band preheat", t.g13_preheat);
+  if (!band && !preheat && !t.marks.length) return "";
   const marks = t.marks.map((m, i) => button(`m${i}`, "mark", `left:${pct(m.h)}`, m.info)).join("");
   const labels = placeLabels(t.marks.map(m => ({ h: m.h, text: m.label })), width, 2).filter(l => l.row !== null);
   const texts = labels.map(l => `<em style="left:${l.left};top:${18 + l.row * 15}px">${esc(l.text)}</em>`).join("");
   const height = labels.some(l => l.row === 1) ? 50 : 35;
-  return chartRow("Plan", band + marks + texts, "cr-plan", `height:${height}px`);
+  return chartRow("Plan", preheat + band + marks + texts, "cr-plan", `height:${height}px`);
 }
 
 // Godziny pod osią: 0 i 24 zawsze, potem granice odcinków ceny, o ile się mieszczą (bez cennika co 6 h).

@@ -78,8 +78,8 @@ def now_view(conn, settings: dict, now: datetime) -> dict | None:
 
 
 def timeline_view(conn, settings: dict, now: datetime) -> dict | None:
-    """Dzisiejsze okno i kroki trybu dla osi doby: `band`, `marks` i `next` (wszystkie kroki, z godziną `h`; przyszłe
-    wybiera wołający). Jak `now_view` tylko przy działającym trybie; bez harmonogramu albo szczytu None."""
+    """Dzisiejsze okno i kroki trybu dla osi doby: `band`, `preheat` (pas dogrzewania albo None), `marks` i `next`
+    (wszystkie kroki, z godziną `h`; przyszłe wybiera wołający). Jak `now_view` tylko przy działającym trybie; bez harmonogramu albo szczytu None."""
     from .testkit import engine                     # późny import, jak w _test_overlay
     settings = engine.effective(conn, settings, now)
     st = dbm.get_setting(conn, g13_exec.STATE_KEY) or {}
@@ -92,6 +92,7 @@ def timeline_view(conn, settings: dict, now: datetime) -> dict | None:
     def signed(v: float) -> str:
         return "0" if v == 0 else f"{v:+g}".replace("-", "\u2212")
 
+    preheat = None                                     # pas dogrzewania (przed szczytem); tylko w trybie zwykłym
     if status == "vacation":                           # urlop: docisk −3 w oknie szczytu (vacation_exec), poza nim krzywa urlopowa
         peak = f"urlop: szczyt {signed(-vacation.SHIFT_LIMIT)}"
         steps = [(window.start, signed(-vacation.SHIFT_LIMIT), peak)]
@@ -104,11 +105,16 @@ def timeline_view(conn, settings: dict, now: datetime) -> dict | None:
         if window.preheat_from < window.start:
             steps.insert(0, (window.preheat_from, signed(cfg.preheat_shift),
                              f"przesunięcie krzywej {signed(cfg.preheat_shift)}"))
+            if cfg.preheat_shift > 0:                  # pas tylko, gdy krzywa faktycznie jest podnoszona
+                preheat = {"from": window.preheat_from, "to": window.start,
+                           "info": f"G13 {window.preheat_from:02d}:00–{window.start:02d}:00: "
+                                       f"dogrzewanie, przesunięcie krzywej {signed(cfg.preheat_shift)}"}
         if window.end < 24:
             steps.append((window.end, "baz.", "powrót do bazowego"))
     return {
         "band": {"from": window.start, "to": window.end,
                  "info": f"G13 {window.start:02d}:00–{window.end:02d}:00: {peak}"},
+        "preheat": preheat,
         "marks": [{"h": float(h), "label": label, "info": f"{h:02d}:00: G13 {what}", "kind": "g13"}
                   for h, label, what in steps],
         "next": [{"h": h, "text": f"G13: {what}"} for h, _, what in steps],

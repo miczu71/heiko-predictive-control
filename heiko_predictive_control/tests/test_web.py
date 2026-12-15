@@ -1159,7 +1159,7 @@ def test_api_live_and_dashboard_carry_timeline(tmp_path):
 
     c = _live_tariff(tmp_path, seed=seed)
     t = c.get("/api/live").get_json()["timeline"]
-    assert set(t) == {"now", "prices", "segments", "subtitle", "peak_hours_text", "g13_band", "marks", "next"}
+    assert set(t) == {"now", "prices", "segments", "subtitle", "peak_hours_text", "g13_band", "g13_preheat", "marks", "next"}
     assert len(t["prices"]) == 24 and t["peak_hours_text"] == "Godziny szczytu: 7:00–13:00"
     assert c.get("/").status_code == 200
 

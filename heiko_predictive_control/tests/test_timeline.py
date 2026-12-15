@@ -88,6 +88,7 @@ def test_g13_band_marks_and_next(conn):
     seed(conn)
     t = build(conn)
     assert t["g13_band"] == {"from": 16, "to": 21, "info": "G13 16:00–21:00: przesunięcie krzywej −3"}
+    assert t["g13_preheat"] == {"from": 13, "to": 16, "info": "G13 13:00–16:00: dogrzewanie, przesunięcie krzywej +1"}
     assert t["marks"] == [
         {"h": 13.0, "label": "+1", "info": "13:00: G13 przesunięcie krzywej +1", "kind": "g13"},
         {"h": 16.0, "label": "−3", "info": "16:00: G13 przesunięcie krzywej −3", "kind": "g13"},
@@ -100,9 +101,10 @@ def test_g13_band_marks_and_next(conn):
 
 def test_g13_zero_shift_label_and_off(conn):
     seed(conn)
-    assert build(conn, {**ON, "g13_peak_preheat_shift": 0})["marks"][0]["label"] == "0"
+    zero = build(conn, {**ON, "g13_peak_preheat_shift": 0})
+    assert zero["marks"][0]["label"] == "0" and zero["g13_preheat"] is None     # bez podniesienia nie ma „dogrzewania”
     off = build(conn, {})
-    assert off["g13_band"] is None and off["marks"] == [] and off["next"] == []
+    assert off["g13_band"] is None and off["g13_preheat"] is None and off["marks"] == [] and off["next"] == []
 
 
 def test_running_test_today(conn):
@@ -173,3 +175,4 @@ def test_g13_band_shown_in_vacation_mode(conn):
     t = build(conn, settings=vacation)
     assert t["g13_band"] == {"from": 16, "to": 21, "info": "G13 16:00–21:00: urlop: szczyt −3"}
     assert [(m["h"], m["label"]) for m in t["marks"] if m["kind"] == "g13"] == [(16.0, "−3"), (21.0, "urlop")]
+    assert t["g13_preheat"] is None                   # urlop: bez dogrzewania

@@ -62,10 +62,10 @@ def _peak_text(prices: list[dict]) -> str:
 def _g13(conn, settings: dict, now: datetime):
     view = g13_view.timeline_view(conn, settings, now)
     if view is None:
-        return None, [], []
+        return None, None, [], []
     midnight = datetime.combine(now.date(), time())
     upcoming = [(midnight + timedelta(hours=n["h"]), f"{n['h']:02d}:00", n["text"], "g13") for n in view["next"]]
-    return view["band"], view["marks"], upcoming
+    return view["band"], view["preheat"], view["marks"], upcoming
 
 
 def _test(conn, now: datetime, test_view):
@@ -99,11 +99,12 @@ def build(conn, settings: dict, now: datetime, feed, test_view) -> dict:
                  "segments": None if prices is None else _segments(prices),
                  "subtitle": "" if prices is None else _subtitle(prices, now.hour),
                  "peak_hours_text": "" if prices is None else _peak_text(prices),
-                 "g13_band": None, "marks": [], "next": []}
+                 "g13_band": None, "g13_preheat": None, "marks": [], "next": []}
     upcoming: list[tuple[datetime, str, str, str]] = []
     try:
-        band, marks, steps = _g13(conn, settings, now)
+        band, preheat, marks, steps = _g13(conn, settings, now)
         out["g13_band"] = band
+        out["g13_preheat"] = preheat
         out["marks"] += marks
         upcoming += steps
     except Exception:

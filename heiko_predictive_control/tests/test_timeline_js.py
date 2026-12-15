@@ -39,9 +39,9 @@ console.log(JSON.stringify(get("daychart").innerHTML));
 """
 
 
-def chart_after(events):
+def chart_after(events, seed=SEED):
     out = subprocess.run(
-        ["node", "-e", SCRIPT, str(TIMELINE_JS), json.dumps(SEED), json.dumps(events)],
+        ["node", "-e", SCRIPT, str(TIMELINE_JS), json.dumps(seed), json.dumps(events)],
         capture_output=True, text=True, check=True,
     )
     return json.loads(out.stdout)
@@ -63,3 +63,16 @@ def test_failed_refresh_keeps_data_of_the_same_day():
 def test_successful_day_refresh_shows_new_data():
     html = chart_after([["hpc:day", {"error": "STALE-DAY", "lanes": []}], ["hpc:day", {"lanes": []}]])
     assert "STALE-DAY" not in html
+
+
+def test_plan_row_draws_preheat_band_before_peak_band():
+    band = {"from": 16, "to": 21, "info": "SZCZYT"}
+    pre = {"from": 13, "to": 16, "info": "DOGRZEWANIE"}
+    html = chart_after([], {**SEED, "g13_band": band, "g13_preheat": pre})
+    assert 'class="band preheat"' in html and 'class="band"' in html
+    assert html.index("DOGRZEWANIE") < html.index("SZCZYT")
+
+
+def test_plan_row_without_preheat_key_still_renders_band():
+    html = chart_after([], {**SEED, "g13_band": {"from": 16, "to": 21, "info": "SZCZYT"}})
+    assert "SZCZYT" in html and "preheat" not in html

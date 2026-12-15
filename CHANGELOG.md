@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.32.1 — Pas dogrzewania na osi doby
+
+- **Oś doby, wiersz „Plan”:** dogrzewanie przed szczytem G13 (np. +1 od 13:00 do 16:00) ma teraz własny jaśniejszy pas, tak jak szczyt (−3). Dotąd było tylko cienką kreską o godzinie startu. Pas pojawia się tylko, gdy przesunięcie dogrzewania jest dodatnie, a w trybie urlopowym go nie ma. Zmiana dotyczy wyłącznie wyświetlania, sterowanie pompą bez zmian.
+
 ## 0.32.0 — Testy odporne na restart i poprawki liczenia
 
 - **Restart add-onu nie przerywa testu**, jeśli przerwa trwała do 30 min, pompa ma wartość oczekiwaną przez test, przepadł najwyżej jeden krok harmonogramu i sterowanie jest włączone. Ręczna zmiana z czasu przerwy krótszej niż limit nie jest nadpisywana. Wynik testu dostaje ostrzeżenie o przerwie.

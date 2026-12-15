@@ -555,6 +555,7 @@ img { max-width: 100%; }
 .cr-lane button.live { background-image: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--card-bg) 55%, transparent) 3px 6px); box-shadow: 0 0 0 1px var(--text); }
 .cr-plan .plot button { position: absolute; top: 0; height: 16px; }
 .cr-plan button.band { background: color-mix(in srgb, var(--peak) 35%, var(--card-bg)); border-radius: 3px; }
+.cr-plan button.band.preheat { background: color-mix(in srgb, var(--peak) 15%, var(--card-bg)); }
 .cr-plan button.mark { width: 24px; margin-left: -12px; }
 .cr-plan button.mark::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; margin-left: -1.5px; background: var(--accent); }
 .cr-plan em, .hrs span { position: absolute; font-style: normal; font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
