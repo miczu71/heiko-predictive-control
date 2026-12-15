@@ -16,6 +16,9 @@ function dayRow(d) {
   if (d.workday === false) {
     return `<tr><th scope="row">${date}</th><td>${d.cycles}</td><td colspan="4">bez szczytu</td><td>${d.pv_cycles}</td><td>${dtRange(d)}</td></tr>`;
   }
+  if (d.workday == null) {
+    return `<tr><th scope="row">${date}</th><td>${d.cycles}</td><td colspan="4">brak harmonogramu taryfy</td><td>${d.pv_cycles}</td><td>${dtRange(d)}</td></tr>`;
+  }
   const start = d.peak_starts ? `<strong>${d.peak_starts}</strong>` : "0";
   const water = d.peak_water_start_c == null ? "—" : `${nf(d.peak_water_start_c, 1)} °C`;
   return `<tr><th scope="row">${date}</th><td>${d.cycles}</td><td>${start}</td><td>${nf(d.peak_kwh)} kWh</td><td>${nf(d.peak_pln)} zł</td><td>${water}</td><td>${d.pv_cycles}</td><td>${dtRange(d)}</td></tr>`;

@@ -39,10 +39,13 @@ def _utc(ts: str) -> datetime:
     return when.replace(tzinfo=timezone.utc) if when.tzinfo is None else when.astimezone(timezone.utc)
 
 
-def _changes(conn) -> list[tuple[datetime, float]]:
-    """Zmiany histerezy CWU z dziennika `param_changes`, rosnąco; wiersze bez liczby pomijane."""
+def _changes(conn, since: datetime) -> list[tuple[datetime, float]]:
+    """Zmiany histerezy CWU z `param_changes` od `since` plus ostatnia sprzed niej (wartość przenoszona), rosnąco; wiersze bez liczby pomijane."""
     out = []
-    for row in conn.execute("SELECT ts, new FROM param_changes WHERE key = ?", (RESTART_KEY,)):
+    since_ts = since.astimezone(timezone.utc).isoformat()
+    rows = list(conn.execute("SELECT ts, new FROM param_changes WHERE key = ? AND ts >= ?", (RESTART_KEY, since_ts)))
+    rows += conn.execute("SELECT ts, new FROM param_changes WHERE key = ? AND ts < ? ORDER BY ts DESC LIMIT 1", (RESTART_KEY, since_ts))
+    for row in rows:
         value = _num(row["new"])
         if value is not None:
             out.append((_utc(row["ts"]), value))
@@ -83,7 +86,7 @@ def build(conn, settings: dict, now: datetime) -> dict:
     first = today - timedelta(days=WEEK_DAYS - 1)
     cycles = dhw_cycles.load_range(conn, day_bounds(first, tz_name)[0], day_bounds(today, tz_name)[1])
     feed = tariff_feed.for_settings(conn, settings)
-    changes = _changes(conn)
+    changes = _changes(conn, day_bounds(first, tz_name)[0])
     days = []
     for i in range(WEEK_DAYS):
         day = first + timedelta(days=i)
