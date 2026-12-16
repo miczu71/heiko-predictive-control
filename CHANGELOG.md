@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.33.2 — Tabela porównania „Sezon” mieści się na telefonie
+
+- Tabela porównania z zeszłym rokiem miała na 390 px ukrytą kolumnę „Zmiana”. Krótsze nagłówki i etykiety (`Rok temu`, `kWh/stopniodzień`), a wiersz „Po wyrównaniu pogody” zajmuje trzy kolumny na etykietę. Zmiana tylko wyświetlająca.
+
 ## 0.33.1 — Kafel „Sezon”: porównanie z zeszłym rokiem w zł i %
 
 - **Zwinięty kafel „Sezon od 15.10”** ma pod sumą krótką notkę, np. „vs zeszły rok: 68 zł i 16% gorzej po pogodzie”. Kwota i procent są po wyrównaniu pogody (kWh na stopniodzień), bo surowe kWh zależą od tego, jak zimna była zima.
