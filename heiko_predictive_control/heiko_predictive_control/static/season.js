@@ -26,10 +26,10 @@ function compare(d) {
   const delta = (v, unit) => v === null ? "—" : Math.round(v) === 0 ? `0${unit}` : `${v > 0 ? "+" : "−"}${nf(Math.abs(v), 0)}${unit}`;
   return `<p class="sub">Pompa od ${day(d.from)} do wczoraj, porównane doby: ${c.days}. Podłoga i ciepła woda, bez klimatyzacji.</p>`
     + `<table class="day-table"><thead><tr><th></th><th>Teraz</th><th>Rok temu</th><th>Zmiana</th></tr></thead><tbody>`
-    + `<tr><th scope="row">Energia</th><td>${nf(c.kwh, 0)} kWh</td><td>${nf(c.prev_kwh, 0)} kWh</td><td>${delta(c.pct, "%")}</td></tr>`
-    + (c.pln === null ? "" : `<tr><th scope="row">Koszt*</th><td>${nf(c.pln, 0)} zł</td><td>${nf(c.prev_pln, 0)} zł</td><td>${delta(c.pln - c.prev_pln, " zł")}</td></tr>`)
+    + `<tr><th scope="row">Energia, kWh</th><td>${nf(c.kwh, 0)}</td><td>${nf(c.prev_kwh, 0)}</td><td>${delta(c.pct, "%")}</td></tr>`
+    + (c.pln === null ? "" : `<tr><th scope="row">Koszt*, zł</th><td>${nf(c.pln, 0)}</td><td>${nf(c.prev_pln, 0)}</td><td>${delta(c.pln - c.prev_pln, "")}</td></tr>`)
     + `<tr><th scope="row">kWh/stopniodzień</th><td>${nf(c.kwh_hdd)}</td><td>${nf(c.prev_kwh_hdd)}</td><td>${delta(c.pct_hdd, "%")}</td></tr>`
-    + (c.pln_hdd === null ? "" : `<tr class="total"><th scope="row" colspan="3">Po wyrównaniu pogody*</th><td>${delta(c.pln_hdd, " zł")} (${delta(c.pct_hdd, "%")})</td></tr>`)
+    + (c.pln_hdd === null ? "" : `<tr class="total"><th scope="row" colspan="2">Po pogodzie*</th><td colspan="2">${delta(c.pln_hdd, " zł")} (${delta(c.pct_hdd, "%")})</td></tr>`)
     + `</tbody></table>`
     + `<p class="sub">Plus oznacza więcej niż rok wcześniej. Różnica w kWh zależy od pogody, więc oceniaj ją na stopniodzień.`
     + (c.price === null ? "" : ` *Zł to szacunek: obie zimy wycenione dzisiejszą średnią ceną kWh pompy (${nf(c.price)} zł), bo dawnych cen nie mamy.`) + `</p>`;

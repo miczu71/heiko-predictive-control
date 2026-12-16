@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.33.3 — Tabela porównania „Sezon”: bez uciętej kolumny
+
+- Na 390 px kolumna „Zmiana” nadal była ucięta o ok. 20 px. Jednostki przeniesione z komórek do etykiet wierszy, a wiersz „Po pogodzie” ma szerszą komórkę na wartość. Zmiana tylko wyświetlająca.
+
 ## 0.33.2 — Tabela porównania „Sezon” mieści się na telefonie
 
 - Tabela porównania z zeszłym rokiem miała na 390 px ukrytą kolumnę „Zmiana”. Krótsze nagłówki i etykiety (`Rok temu`, `kWh/stopniodzień`), a wiersz „Po wyrównaniu pogody” zajmuje trzy kolumny na etykietę. Zmiana tylko wyświetlająca.
