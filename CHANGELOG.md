@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.33.1 — Kafel „Sezon”: porównanie z zeszłym rokiem w zł i %
+
+- **Zwinięty kafel „Sezon od 15.10”** ma pod sumą krótką notkę, np. „vs zeszły rok: 68 zł i 16% gorzej po pogodzie”. Kwota i procent są po wyrównaniu pogody (kWh na stopniodzień), bo surowe kWh zależą od tego, jak zimna była zima.
+- **Po rozwinięciu** tabela: energia, koszt, kWh na stopniodzień i różnica po wyrównaniu pogody, zawsze z surowym % obok.
+- Złotówki są szacunkiem: obie zimy wycenione dzisiejszą średnią ceną kWh pompy (podłoga + CWU), bo zeszłoroczne ceny nie są zapisane. `GET /api/season` → `compare` dostaje pola `pct`, `pct_hdd`, `price`, `pln`, `prev_pln`, `pln_hdd`.
+- Zmiana tylko wyświetlająca, sterowanie pompą bez zmian.
+
 ## 0.33.0 — Kafel „CWU a szczyt G13”
 
 - **Nowy kafel na Pulpicie** pod „Szczyt G13”: czy ciepła woda startuje w szczycie wieczornym (`evening_peak`). Pokazuje bieżącą histerezę CWU (`dhw_restart_dt`: blokada szczytu / dogrzewanie / normalnie) oraz tabelę 7 dób: cykle, starty w szczycie, energia i koszt w szczycie, temperaturę wody na starcie takiego cyklu, cykle z nadwyżki PV i zakres ΔT. W podsumowaniu liczba dni roboczych ze startem w szczycie. Dane z dziennika cykli i dziennika zmian parametrów, nowa trasa `GET /api/cwu_peak`.

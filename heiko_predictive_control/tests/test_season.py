@@ -178,7 +178,16 @@ def test_compare_counts_only_complete_pairs(conn):
     del stats.temps[year_back(PAST[2])]                     # brak temperatury rok temu
     stats.energy[NOW.date()] = 99.0                         # dziś nie wchodzi
     assert build(conn, stats)["compare"] == {"days": 18, "kwh": 108.0, "prev_kwh": 144.0,
-                                             "kwh_hdd": 0.6, "prev_kwh_hdd": 1.6}
+                                             "kwh_hdd": 0.6, "prev_kwh_hdd": 1.6, "pct": -25.0, "pct_hdd": -62.5,
+                                             "price": None, "pln": None, "prev_pln": None, "pln_hdd": None}
+
+
+def test_compare_prices_both_winters_at_current_pump_price(conn):
+    fill(conn)                                              # 10 kWh za 5 zł na dobę → 0,50 zł/kWh
+    c = build(conn, lts())["compare"]                       # 6 kWh/dobę teraz (HDD 10), 8 rok temu (HDD 5)
+    assert (c["price"], c["pln"], c["prev_pln"], c["pct"]) == (0.5, 63.0, 84.0, -25.0)
+    # po pogodzie: (0,6 − 1,6) kWh/HDD × 210 HDD × 0,5 zł
+    assert (c["pct_hdd"], c["pln_hdd"]) == (-62.5, -105.0)
 
 
 def test_compare_needs_14_pairs(conn):

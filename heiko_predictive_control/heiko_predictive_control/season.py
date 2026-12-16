@@ -45,6 +45,13 @@ def _hdd(mean_c: float) -> float:
     return max(0.0, floor_learn.HEATING_MAX_OUTDOOR_C - mean_c)
 
 
+def _pct(now: float | None, prev: float | None) -> float | None:
+    """Zmiana w % względem `prev` (dodatnia = więcej)."""
+    if now is None or not prev:
+        return None
+    return round((now / prev - 1) * 100, 1)
+
+
 def _forecast(buckets: list[dict], temps: dict[date, float], today: date, end: date,
               data_from: date) -> tuple[dict | None, str | None]:
     """(prognoza, None) albo (None, powód). `buckets` to doby z `costs.build`."""
@@ -68,8 +75,10 @@ def _forecast(buckets: list[dict], temps: dict[date, float], today: date, end: d
             "kwh_hdd": round(rate, 3), "days_used": len(paired)}, None
 
 
-def _compare(energy: dict[date, float], temps: dict[date, float], start: date, today: date) -> dict | None:
-    """Pompa z licznika: doby start … wczoraj obok tych samych dat rok wcześniej; tylko kompletne pary."""
+def _compare(energy: dict[date, float], temps: dict[date, float], start: date, today: date,
+             price: float | None = None) -> dict | None:
+    """Pompa z licznika: doby start … wczoraj obok tych samych dat rok wcześniej; tylko kompletne pary.
+    `price` (zł/kWh pompy z tego sezonu) wycenia obie zimy tak samo — zeszłoroczne ceny nie są znane."""
     pairs = []
     for day in _days(start, today - timedelta(days=1)):
         prev = _year_back(day)
@@ -78,11 +87,23 @@ def _compare(energy: dict[date, float], temps: dict[date, float], start: date, t
     if len(pairs) < MIN_DAYS:
         return None
     out: dict = {"days": len(pairs)}
+    raw = {}
     for prefix, days in (("", [d for d, _ in pairs]), ("prev_", [p for _, p in pairs])):
         kwh = sum(energy[d] for d in days)
         hdd = sum(_hdd(temps[d]) for d in days)
+        raw[prefix] = (kwh, hdd)
         out[f"{prefix}kwh"] = round(kwh, 3)
         out[f"{prefix}kwh_hdd"] = round(kwh / hdd, 3) if hdd > 0 else None
+    out.update(pct=_pct(out["kwh"], out["prev_kwh"]), pct_hdd=_pct(out["kwh_hdd"], out["prev_kwh_hdd"]),
+               price=None, pln=None, prev_pln=None, pln_hdd=None)
+    if price:
+        out["price"] = round(price, 4)
+        out["pln"], out["prev_pln"] = round(out["kwh"] * price, 2), round(out["prev_kwh"] * price, 2)
+        (kwh_now, hdd_now), (kwh_prev, hdd_prev) = raw[""], raw["prev_"]
+        if hdd_now > 0 and hdd_prev > 0:
+            # różnica kosztu po wyrównaniu pogody: ta sama liczba stopniodni w obu zimach
+            # z niezaokrąglonych sum, żeby zaokrąglone kWh/HDD nie przesuwały złotówek
+            out["pln_hdd"] = round((kwh_now / hdd_now - kwh_prev / hdd_prev) * hdd_now * price, 2)
     return out
 
 
@@ -120,5 +141,9 @@ def build(conn, settings: dict, now: datetime, today_fn: Callable[[], dict] | No
         return out
     temps = _by_day(stats.get(outdoor, []), "mean", tz)
     out["forecast"], out["forecast_reason"] = _forecast(report["buckets"], temps, today, end, data_from)
-    out["compare"] = _compare(_by_day(stats.get(energy, []), "change", tz), temps, start, today)
+    # cena kWh pompy (podłoga + CWU; klima poddasza nie jest na liczniku pompy) z tego sezonu
+    pump = [report["totals"][n] for n in ("floor", "dhw")]
+    kwh_pump = sum(t["kwh"] for t in pump)
+    price = sum(t["pln"] for t in pump) / kwh_pump if kwh_pump > 0 else None
+    out["compare"] = _compare(_by_day(stats.get(energy, []), "change", tz), temps, start, today, price)
     return out
