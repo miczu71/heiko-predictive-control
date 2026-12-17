@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.33.4 — Kafel „Ogon grzania”: status „wstrzymany: trwa test”
+
+- Gdy trwa test zapisujący do pompy (np. `slot12_ab`), odcinanie ogona jest wstrzymane do jego końca, ale kafel pisał „czuwa”. Teraz pokazuje „wstrzymany: trwa test” z wyjaśnieniem. Zmiana tylko wyświetlająca, sterowanie pompą i testy bez zmian.
+
 ## 0.33.3 — Tabela porównania „Sezon”: bez uciętej kolumny
 
 - Na 390 px kolumna „Zmiana” nadal była ucięta o ok. 20 px. Jednostki przeniesione z komórek do etykiet wierszy, a wiersz „Po pogodzie” ma szerszą komórkę na wartość. Zmiana tylko wyświetlająca.

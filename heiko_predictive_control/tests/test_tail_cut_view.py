@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from heiko_predictive_control import db as dbm
-from heiko_predictive_control import tail_cut, tail_cut_view
+from heiko_predictive_control import experiments, tail_cut, tail_cut_view
 
 T0 = datetime(2026, 11, 9, 12, 0)
 ON = {"tail_cut_enabled": True, "heiko_enabled": True}
@@ -51,6 +51,13 @@ def test_trzyma_gdy_forced(conn):
     put(conn, forced=True, cut_at=iso(timedelta(minutes=-1)), cuts=[iso(timedelta(minutes=-1))])
     v = tail_cut_view.build(conn, ON, T0)
     assert v["status"] == "holding" and v["cuts_today"] == 1
+
+
+def test_wstrzymany_gdy_trwa_test_zapisujacy_do_pompy(conn):
+    conn.execute("INSERT INTO tests (kind, status, started, schedule, baseline) VALUES ('zapis', ?, ?, '[]', 0)",
+                 (experiments.RUNNING, T0.isoformat()))
+    conn.commit()
+    assert tail_cut_view.build(conn, ON, T0)["status"] == "test"
 
 
 def test_przerwa_do_konca_pause_until(conn):

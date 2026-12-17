@@ -6,7 +6,7 @@ const summary = document.getElementById("tail-cut-summary");
 if (!body || !badge || !summary) return;
 const esc = HPC.esc;
 let current = null, loadedAt = 0, shown = "";
-const BADGE = { off: "", blocked: "warn", holding: "warn", pause: "", watching: "ok" };
+const BADGE = { off: "", blocked: "warn", holding: "warn", test: "warn", pause: "", watching: "ok" };
 
 function hm(iso) { return iso.slice(11, 16); }
 function dm(iso) { return `${iso.slice(8, 10)}.${iso.slice(5, 7)} ${iso.slice(11, 16)}`; }
@@ -14,6 +14,7 @@ function dm(iso) { return `${iso.slice(8, 10)}.${iso.slice(5, 7)} ${iso.slice(11
 function stateLine(d) {
   if (d.status === "off") return "Wyłączone — pompa sama kończy cykl.";
   if (d.status === "blocked") return "Główny wyłącznik „Sterowanie aktywne (Heiko)” jest wyłączony — ogon nie jest odcinany.";
+  if (d.status === "test") return "Trwa test zapisujący do pompy — ogon nie jest odcinany do jego końca.";
   if (d.status === "holding") return `Trzymam CWU${d.last_cut ? " od " + esc(hm(d.last_cut)) : ""}, powrót do Auto po ${esc(d.hold_min)} min.`;
   if (d.status === "pause") return d.pause_until ? `Przerwa do ${esc(hm(d.pause_until))}.` : "Przerwa po odcięciu.";
   if (d.cut_in_s != null) return countdown(d);

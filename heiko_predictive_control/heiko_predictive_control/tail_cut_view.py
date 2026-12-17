@@ -4,25 +4,27 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from . import db as dbm
-from . import tail_cut
+from . import experiments, tail_cut
 
 WEEK_DAYS = 7
 FRESH_MIN = 3                    # starszy `tail_seen` = ticki bez odczytu, nie obiecujemy godziny odcięcia
 STATUS_LABELS = {"off": "wyłączony", "blocked": "wstrzymany: sterowanie Heiko wyłączone", "holding": "trzyma CWU",
-                 "pause": "przerwa po odcięciu", "watching": "czuwa"}
+                 "test": "wstrzymany: trwa test", "pause": "przerwa po odcięciu", "watching": "czuwa"}
 
 
 def _cut_date(iso: str):
     return datetime.fromisoformat(iso).date()
 
 
-def _status(settings: dict, st: dict, now: datetime) -> str:
+def _status(conn, settings: dict, st: dict, now: datetime) -> str:
     if not settings.get("tail_cut_enabled", False):
         return "off"
     if not settings.get("heiko_enabled"):
         return "blocked"
     if st.get("forced"):
         return "holding"
+    if experiments.writing_test(conn) is not None:   # `tail_cut.run` w tym czasie zeruje licznik i nie tnie
+        return "test"
     if st.get("pause_until") and now < datetime.fromisoformat(st["pause_until"]):
         return "pause"
     return "watching"
@@ -30,7 +32,7 @@ def _status(settings: dict, st: dict, now: datetime) -> str:
 
 def build(conn, settings: dict, now: datetime) -> dict:
     st = dbm.get_setting(conn, tail_cut.STATE_KEY) or {}
-    status = _status(settings, st, now)
+    status = _status(conn, settings, st, now)
     cuts = list(st.get("cuts") or [])
     today = now.date()
     week_start = today - timedelta(days=WEEK_DAYS - 1)
