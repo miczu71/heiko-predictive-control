@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.34.0 — Szacowany koniec grzania CWU jako encja HA
+
+- Nowy sensor `sensor.heiko_predictive_control_cwu_koniec_grzania_szac` (data i godzina, `device_class: timestamp`): kiedy pompa skończy grzać CWU. Co minutę przeliczany z bieżącego tempa grzania; **każda zmiana godziny (z dokładnością do minuty) jest publikowana od razu**. Poza grzaniem CWU stan to `unknown`. Atrybuty: pozostałe minuty, minuta cyklu, temperatura i cel, czy weszła grzałka AH, źródło modelu i skuteczność (błąd w koszykach czasu do końca).
+- Model uczy się sam: tempo grzania z przebiegów minutowych cykli (temp. zewnętrzna, temp. wody, praca AH) z ostatnich 60 dni, dopasowanie co noc o 00:40; w trakcie cyklu korekta z obserwowanego nachylenia; kalibracja przesunięcia na podstawie własnych poprzednich estymat (tabela `dhw_eta_log`, 30 dni). `GET /api/dhw_cycles` zwraca model i kalibrację w polu `eta`.
+- Dokładność w teście wstecznym na cyklach z grudnia (mediana błędu): ok. 1 min przy <10 min do końca, 3 min przy 10–20, 7 min przy 20–40, ok. 17 min powyżej 40 (zimne poranki).
+- Tylko odczyt — żadnego zapisu do pompy ani zmiany testów. Plan: `docs/PLAN_dhw_eta_0_34_0.md`.
+
 ## 0.33.4 — Kafel „Ogon grzania”: status „wstrzymany: trwa test”
 
 - Gdy trwa test zapisujący do pompy (np. `slot12_ab`), odcinanie ogona jest wstrzymane do jego końca, ale kafel pisał „czuwa”. Teraz pokazuje „wstrzymany: trwa test” z wyjaśnieniem. Zmiana tylko wyświetlająca, sterowanie pompą i testy bez zmian.

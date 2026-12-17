@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from . import (__version__, advisor, battery_replay, comfort, weekly_report, attic_runs, cycle, dhw_cycles, experiments, floor_learn, g13_exec, ha_client, heating_runs, kpi, layout,
+from . import (__version__, advisor, battery_replay, comfort, weekly_report, attic_runs, cycle, dhw_cycles, dhw_eta, experiments, floor_learn, g13_exec, ha_client, heating_runs, kpi, layout,
                summaries, tail_cut, tariff_feed, telemetry, vacation, vacation_exec)
 from . import attic as attic_mod
 from . import db as dbm
@@ -430,6 +430,35 @@ def main() -> None:
         finally:
             c.close()
 
+    eta_tracker = dhw_eta.Tracker()
+    eta_entities: dict = {"at": None, "ents": {}}
+
+    def run_dhw_eta() -> None:
+        """Co minutę: estymata końca grzania CWU → sensor `dhw_eta_end` (tylko odczyt)."""
+        c = dbm.get_conn(db_path)
+        try:
+            now = datetime.now()
+            if eta_entities["at"] is None or now - eta_entities["at"] > timedelta(hours=1):
+                states = ha_client.get_all_states()
+                if states:
+                    eta_entities.update(at=now, ents=dhw_eta.resolve_entities(states))   # at także przy pustym wyniku: zrzut stanów najwyżej raz na godzinę
+            if eta_entities["ents"]:
+                dhw_eta.tick(c, dbm.get_all_settings(c), now, eta_tracker, eta_entities["ents"], mqtt_pub)
+        except Exception:
+            logger.exception("Estymata końca grzania CWU nieudana")
+        finally:
+            c.close()
+
+    def refit_dhw_eta() -> None:
+        """Nocne uczenie modelu estymaty i kalibracja (po zapisie cykli dnia)."""
+        c = dbm.get_conn(db_path)
+        try:
+            dhw_eta.refit(c, datetime.now())
+        except Exception:
+            logger.exception("Uczenie estymaty końca grzania CWU nieudane")
+        finally:
+            c.close()
+
     def recover_tail_cut() -> None:
         """Restart add-onu w trakcie odcięcia (pompa w trybie CWU) — powrót do Auto."""
         c = dbm.get_conn(db_path)
@@ -531,6 +560,10 @@ def main() -> None:
     scheduler.add_job(run_tail_cut, "interval", minutes=1, next_run_time=datetime.now() + timedelta(seconds=50),
                        max_instances=1, coalesce=True)
     scheduler.add_job(recover_tail_cut, "date", run_date=datetime.now() + timedelta(seconds=17))
+    scheduler.add_job(run_dhw_eta, "interval", minutes=1, next_run_time=datetime.now() + timedelta(seconds=35),
+                       max_instances=1, coalesce=True)
+    scheduler.add_job(refit_dhw_eta, "cron", hour=0, minute=40, max_instances=1, coalesce=True)
+    scheduler.add_job(refit_dhw_eta, "date", run_date=datetime.now() + timedelta(seconds=25))
     scheduler.add_job(refit_model, "cron", hour=4, minute=30, max_instances=1, coalesce=True)
     scheduler.add_job(bootstrap_model, "date", run_date=datetime.now() + timedelta(seconds=20))
     scheduler.add_job(recheck_inertia, "date", run_date=datetime.now() + timedelta(seconds=40))

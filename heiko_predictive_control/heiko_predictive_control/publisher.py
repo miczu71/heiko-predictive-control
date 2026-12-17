@@ -24,6 +24,7 @@ class _Sensor(NamedTuple):
     device_class: Optional[str]
     icon: Optional[str]
     is_binary: bool = False
+    attributes: bool = False        # dodatkowy temat JSON z atrybutami (json_attributes_topic)
 
 
 _SENSORS: list[_Sensor] = [
@@ -88,6 +89,8 @@ _SENSORS: list[_Sensor] = [
             "mdi:cash"),
     _Sensor("attic_last_cycle_ts", "AC poddasze: ostatni cykl", None, "timestamp",
             "mdi:heart-pulse"),
+    _Sensor("dhw_eta_end", "CWU: koniec grzania (szac.)", None, "timestamp",
+            "mdi:water-boiler-alert", attributes=True),
     _Sensor("last_cycle_ts", "Ostatni cykl", None, "timestamp", "mdi:clock-outline"),
 ]
 
@@ -96,7 +99,7 @@ _SENSORS: list[_Sensor] = [
 # publikacji zostawiłoby stary retained stan, więc wysyłamy „None” — HA MQTT
 # traktuje ten ładunek jako brak wartości (unknown).
 _CLEAR_WHEN_NONE = frozenset({"attic_planned_start", "attic_ac_setpoint_cmd",
-                              "heiko_peak_share", "heiko_peak_share_baseline"})
+                              "heiko_peak_share", "heiko_peak_share_baseline", "dhw_eta_end"})
 
 
 class MQTTPublisher:
@@ -143,6 +146,8 @@ class MQTTPublisher:
                 payload["unit_of_measurement"] = s.unit
             if s.device_class:
                 payload["device_class"] = s.device_class
+            if s.attributes:
+                payload["json_attributes_topic"] = f"{_STATE_PREFIX}/{s.slug}/attributes"
             if s.is_binary:
                 payload["payload_on"] = "on"
                 payload["payload_off"] = "off"
@@ -162,3 +167,8 @@ class MQTTPublisher:
             if s.is_binary:
                 value = "on" if value else "off"
             self._client.publish(f"{_STATE_PREFIX}/{s.slug}", str(value), retain=True)
+
+    def publish_attributes(self, slug: str, attrs: dict) -> None:
+        """Atrybuty sensora z `attributes=True` (retained JSON)."""
+        if self._connected:
+            self._client.publish(f"{_STATE_PREFIX}/{slug}/attributes", json.dumps(attrs, default=str), retain=True)

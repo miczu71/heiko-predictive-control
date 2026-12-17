@@ -93,6 +93,18 @@ CREATE TABLE IF NOT EXISTS dhw_cycles (
     data TEXT NOT NULL
 );
 
+-- Estymaty końca grzania CWU (dhw_eta.py): każda opublikowana estymata + faktyczny koniec cyklu (dopisany po
+-- jego zakończeniu) — z tego liczymy błąd i kalibrację. Czyszczone po CALIB_DAYS dniach.
+CREATE TABLE IF NOT EXISTS dhw_eta_log (
+    cycle_start TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    predicted_end TEXT NOT NULL,
+    remaining_min REAL NOT NULL,
+    actual_end TEXT,
+    reached INTEGER,
+    PRIMARY KEY (cycle_start, ts)
+);
+
 -- Runy klimatyzacji na poddaszu (attic_runs.py): jeden wiersz na run, dane jako JSON (jak dhw_cycles).
 CREATE TABLE IF NOT EXISTS attic_runs (
     start TEXT PRIMARY KEY,

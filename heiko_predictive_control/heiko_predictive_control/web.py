@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from flask import Flask, jsonify, render_template, request
 
-from . import (__version__, advisor, analysis, attic, attic_runs, catalog, comfort, costs, day_summary, dhw_cycles, dhw_model, experiments, floor_learn,
+from . import (__version__, advisor, analysis, attic, attic_runs, catalog, comfort, costs, day_summary, dhw_cycles, dhw_eta, dhw_model, experiments, floor_learn,
                ha_client, heating_runs, layout, live, rooms, season, stats, tariff_feed, telemetry)
 from . import day_extras, timeline
 from . import cwu_peak_view, floor_model, g13_view, kpi, tail_cut, tail_cut_view, vacation_exec, vacation_view
@@ -483,6 +483,7 @@ def create_app(db_path: str,
             feed = tariff_feed.for_settings(conn, get_settings())
             tz = ZoneInfo(get_settings().get("timezone") or "Europe/Warsaw")
             model = dhw_model.fit_model(cycles)
+            eta_stats = dhw_eta.stats(conn)
             ah = dhw_model.summarize(cycles, model, lambda t: feed.price(t.replace(tzinfo=None)), tz)
             today = datetime.now(tz).date()
             hour_levels = []                                  # strefy taryfy dla tła wykresu startów wg godziny (dziś)
@@ -494,7 +495,7 @@ def create_app(db_path: str,
         for c in cycles[TRACE_CYCLES:]:                       # UI rysuje przebieg tylko 30 najnowszych — reszta to zbędny ładunek
             c.pop("trace", None)
         return jsonify({"cycles": cycles, "groups": dhw_cycles.group_by_config(cycles), "model": model, "ah_effect": ah,
-                        "hour_levels": hour_levels})
+                        "hour_levels": hour_levels, "eta": eta_stats})
 
     @app.get("/api/attic_runs")
     def api_attic_runs():

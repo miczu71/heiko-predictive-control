@@ -79,6 +79,22 @@ analizator doradcy (żaden slot badany dotąd nie okazał się warunkiem wejści
 |---|---|
 | `ah_energy_entity` | licznik energii grzałki AH (domyślnie faza C licznika pompy) |
 
+### Koniec grzania CWU (0.34.0) — encja `timestamp`
+
+Sensor `sensor.heiko_predictive_control_cwu_koniec_grzania_szac` pokazuje szacowaną datę i godzinę końca bieżącego
+grzania CWU (poza grzaniem: `unknown`). Estymata jest przeliczana co minutę i publikowana przy każdej zmianie, bo na
+początku długich cykli (zimny poranek, woda startuje z 25–30 °C) potrafi się przesunąć nawet o 20 min; pod koniec cyklu
+błąd to ok. 1 min. **Używaj encji bezpośrednio jako wyzwalacza czasu**, a nie kopiuj godziny do timera na starcie:
+
+```yaml
+triggers:
+  - trigger: time
+    at: sensor.heiko_predictive_control_cwu_koniec_grzania_szac
+```
+
+HA przestawia wyzwalacz sam przy każdej nowej wartości. Model tempa uczy się na własnych cyklach (okno 60 dni, nocne
+dopasowanie) i kalibruje na swoich wcześniejszych pomyłkach; skuteczność w atrybutach sensora i w `GET /api/dhw_cycles` (`eta`).
+
 ## Pulpit
 
 Izometryczny model domu z aktywnymi miejscami: pokoje z termometrami, klimatyzatory
