@@ -94,4 +94,5 @@ Poprawki do tabeli etapów (zastępują ją tam, gdzie się różnią):
   i trafności modelu przewijają się w swoim polu. Przedział punktu równowagi usunięty z Doradcy i UI (zostaje w danych).
 - 0.36.0 wydana 19.12 na życzenie usera (przed końcem testu slot12_ab), bez E5b; simplify i code-review zrobione.
   Otwarte z przeglądu: filtr COP_SINCE w próbkach COP (w bazie brak starszych próbek), dwa teksty w `data_gaps`.
+- Na żywo 19.12: add-on 0.36.0, wszystkie sekcje i nazwy pokoi, 390 px bez przewijania, log bez ERROR, test id 16 `w_toku`.
 - Dalej: od 29.12 E5b i werdykt `slot12_ab`.
