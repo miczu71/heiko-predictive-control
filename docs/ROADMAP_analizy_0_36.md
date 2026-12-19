@@ -73,4 +73,7 @@ Poprawki do tabeli etapów (zastępują ją tam, gdzie się różnią):
 - E2 ZROBIONE (19.12): `report["cop_curve_cond"]` (tc, tuo), commit f5c6a0c (lokalnie, bez push). Weryfikacja:
   test_analysis 47 (verifier APPROVE), test_web 124, test_no_pump_writes 44; test wsteczny w
   `/config/docs/ANALIZA_E2_0_36_cop_obieg.md`. Tc wyszedł ze znakiem sprzecznym z fizyką, więc Doradca liczby nie dostaje.
-- Dalej: E3 (F, częstotliwość). E4–E7 kolejno, E8 od 29.12.
+- E3 ZROBIONE (19.12): `report["cop_freq"]` + linia w Doradcy, commit 96c1b91 (lokalnie, bez push). Weryfikacja:
+  test_analysis 54 (verifier APPROVE), test_web 124, test_no_pump_writes 44; test wsteczny w
+  `/config/docs/ANALIZA_E3_0_36_cop_czestotliwosc.md` — wynik wiarygodny, werdykt ten sam z błędem po dobach.
+- Dalej: E4 (G, model podłogi). E5–E7 kolejno, E8 od 29.12.
