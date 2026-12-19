@@ -114,3 +114,7 @@ workery + verifier, `simplify` → `code-review` → `release`). Zapisy do pompy
   **anomalia doby** tak, z `daily_summary` i modelu kWh/HDD.
 - Skutek dla planu: E5 dzieli się na E5a (taktowanie, od razu) i E5b (zbieranie 1-min dla odszraniania — zmiana
   `telemetry.py`, więc po 28.12 razem z wydaniem; niczego nie zmieniam w trakcie testu `slot12_ab`).
+
+## Status etapów (19.12)
+- E0 ZROBIONE (wywiad, decyzje wyżej). E1 ZROBIONE (wynik wyżej; tylko odczyt bazy, bez zmian w systemie). Commit 849bd3c (lokalnie, bez push).
+- Dalej: E2 (alert błędów: integracja 1.17.0 + add-on), potem E3, E4, E5a, E6, E7 w worktree; E5b i E8 (wydanie) od 29.12.
