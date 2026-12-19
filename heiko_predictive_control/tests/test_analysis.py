@@ -186,6 +186,9 @@ def test_own_data_lists_p0_days_with_spread_newest_first():
     assert out[1] == {"day": "2026-10-12", "run_min": 1.0, "stop_min": 6.0, "spread_c": 1.1, "zones_avg_c": 21.4, "samples": 40}
 
 
+COP_T = int(an.COP_SINCE.timestamp()) + 7200    # próbki COP od COP_SINCE; północ UTC (liczone są doby UTC)
+
+
 def _put(conn, ts, values):
     for name, v in values.items():
         conn.execute("INSERT OR IGNORE INTO telemetry_keys (name) VALUES (?)", (name,))
@@ -242,13 +245,13 @@ def test_cop_regression_none_for_small_or_constant_samples():                   
 def test_telemetry_cop_rows_applies_filters(tmp_path):                                   # (d)
     conn = dbm.get_conn(str(tmp_path / "t.db"))
     dbm.migrate(conn)
-    _put(conn, 1, _cop_row())                                                           # OK
-    _put(conn, 2, _cop_row(mode=1.0))                                                 # CWU
-    _put(conn, 3, _cop_row(freq=0.0))                                                 # sprężarka stoi
-    _put(conn, 4, _cop_row(cop=13.0))                                                 # bezsensowny COP
-    _put(conn, 5, _cop_row(cop=0.0))
-    _put(conn, 6, {k: v for k, v in _cop_row().items() if k != "water_temperature"})   # brak klucza
-    _put(conn, 7, _cop_row(cop=12.0))                                                 # granica 12 włącznie
+    _put(conn, COP_T + 1, _cop_row())                                                           # OK
+    _put(conn, COP_T + 2, _cop_row(mode=1.0))                                                 # CWU
+    _put(conn, COP_T + 3, _cop_row(freq=0.0))                                                 # sprężarka stoi
+    _put(conn, COP_T + 4, _cop_row(cop=13.0))                                                 # bezsensowny COP
+    _put(conn, COP_T + 5, _cop_row(cop=0.0))
+    _put(conn, COP_T + 6, {k: v for k, v in _cop_row().items() if k != "water_temperature"})   # brak klucza
+    _put(conn, COP_T + 7, _cop_row(cop=12.0))                                                 # granica 12 włącznie
     assert an.telemetry_cop_rows(conn) == [(3.0, 40.0, 0.0), (12.0, 40.0, 0.0)]
     conn.close()
 
@@ -268,7 +271,7 @@ def test_compute_report_adds_cop_curve_and_gap_when_water_unreliable(tmp_path): 
     ts = 0
     for cop, tw, to in _noise_rows(n=120):
         ts += 900
-        _put(conn, ts, {"cop_estimated": cop, "water_temperature": tw, "ambient_air_temperature": to,
+        _put(conn, COP_T + ts, {"cop_estimated": cop, "water_temperature": tw, "ambient_air_temperature": to,
                         "compressor_frequency": 50.0, "working_mode": 2.0})
     settings = {**SETTINGS, "outdoor_temp_entity": "out", "timezone": "Europe/Warsaw"}
     report = an.compute_report(conn, settings, datetime(2026, 12, 19, 12, 0),
@@ -547,12 +550,22 @@ def test_compute_report_dhw_loss_from_saved_cycles(tmp_path):                   
 TC, TUO = "condenser_temperature", "outdoor_unit_outlet_temperature"
 
 
+def test_telemetry_cop_rows_skips_samples_before_cop_since(tmp_path):
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    since = int(an.COP_SINCE.timestamp())
+    _put(conn, since - 900, _cop_row(cop=5.0))
+    _put(conn, since, _cop_row(cop=3.0))
+    assert an.telemetry_cop_rows(conn) == [(3.0, 40.0, 0.0)]
+    conn.close()
+
+
 def test_telemetry_cop_rows_reads_other_key_and_skips_samples_without_it(tmp_path):
     conn = dbm.get_conn(str(tmp_path / "t.db"))
     dbm.migrate(conn)
-    _put(conn, 1, {**_cop_row(tw=40.0), TC: 23.0})
-    _put(conn, 2, _cop_row(tw=41.0))                                                    # bez Tc
-    _put(conn, 3, {**_cop_row(mode=1.0), TC: 24.0})                                     # CWU
+    _put(conn, COP_T + 1, {**_cop_row(tw=40.0), TC: 23.0})
+    _put(conn, COP_T + 2, _cop_row(tw=41.0))                                                    # bez Tc
+    _put(conn, COP_T + 3, {**_cop_row(mode=1.0), TC: 24.0})                                     # CWU
     assert an.telemetry_cop_rows(conn, TC) == [(3.0, 23.0, 0.0)]
     assert an.telemetry_cop_rows(conn, TUO) == []
     assert an.telemetry_cop_rows(conn) == [(3.0, 40.0, 0.0), (3.0, 41.0, 0.0)]
@@ -577,7 +590,7 @@ def _cond_report(tmp_path, days=20, tc_slope=-0.1, tuo_slope=None, n=200):
         cop = 5 + 0.05 * to + rng.gauss(0, 0.02)
         cop += tuo_slope * (tuo - 30) if tuo_slope is not None else tc_slope * (tc - 23)
         ts = (i % days) * 86400 + (i // days) * 600
-        _put(conn, ts, {"cop_estimated": cop, TC: tc, TUO: tuo, "ambient_air_temperature": to,
+        _put(conn, COP_T + ts, {"cop_estimated": cop, TC: tc, TUO: tuo, "ambient_air_temperature": to,
                         "compressor_frequency": 50.0, "working_mode": 2.0})
     report = an.compute_report(conn, {**SETTINGS, "outdoor_temp_entity": "out", "timezone": "Europe/Warsaw"},
                                datetime(2026, 12, 19, 12, 0), get_statistics=lambda *a, **k: None, get_states=lambda: [])
@@ -641,7 +654,7 @@ def _freq_db(tmp_path, days=20, slope=-0.02, n=200):
     for i in range(n):
         to, hz = rng.uniform(-10, 10), rng.uniform(30, 80)
         cop = 4 + 0.05 * to + slope * (hz - 55) + rng.gauss(0, 0.02)
-        _put(conn, (i % days) * 86400 + (i // days) * 600, _cop_row(cop=cop, tout=to, freq=hz))
+        _put(conn, COP_T + (i % days) * 86400 + (i // days) * 600, _cop_row(cop=cop, tout=to, freq=hz))
     return conn
 
 
@@ -671,7 +684,7 @@ def test_cop_freq_grid_bands(tmp_path):
     conn = dbm.get_conn(str(tmp_path / "bands.db"))
     dbm.migrate(conn)
     for i, hz in enumerate([49.0] * 5 + [50.0] * 5 + [65.0] * 5):
-        _put(conn, i + 1, _cop_row(freq=hz))
+        _put(conn, COP_T + i + 1, _cop_row(freq=hz))
     out = an.cop_freq(conn)
     conn.close()
     assert out["regression"] is None                                                     # n < 30
@@ -882,7 +895,7 @@ def _pv_capacity(conn):
     """Zmierzona podłoga g = 0,25 i COP = 4 → pas 1 °C to 1 kWh elektryczna na dobę."""
     dbm.set_setting(conn, "floor_model_state", fm.FloorModel(g=0.25, identified=True).as_dict())
     for i in range(3):
-        _put(conn, 1000 + i, _cop_row(cop=4.0))
+        _put(conn, COP_T + 1000 + i, _cop_row(cop=4.0))
 
 
 def test_pv_shift_both_variants_by_hand(tmp_path):
@@ -1035,7 +1048,7 @@ def _bal_db(tmp_path, temps=None, tb=12.25, base=8.0, slope=1.5, noise=0.0):
 def test_balance_point_recovers_known_model(tmp_path):
     conn = _bal_db(tmp_path)
     for i in range(3):
-        _put(conn, 1000 + i, _cop_row(cop=4.0))
+        _put(conn, COP_T + 1000 + i, _cop_row(cop=4.0))
     out = an.balance_point(conn, BAL_SETTINGS, BAL_NOW)
     conn.close()
     assert (out["tb_c"], out["base_kwh"], out["slope_kwh_k"]) == (12.25, 8.0, 1.5)
@@ -1120,7 +1133,7 @@ BAL_CAVEAT = ("Punkt równowagi: z dobowych sum, bez bezwładności domu, słoń
 def test_compute_report_balance_reliable_gives_idea_and_caveat(tmp_path):
     conn = _bal_db(tmp_path)
     for i in range(3):
-        _put(conn, 1000 + i, _cop_row(cop=4.0))
+        _put(conn, COP_T + 1000 + i, _cop_row(cop=4.0))
     report = _bal_report(conn)
     assert report["balance"]["reliable"] is True
     assert _bal_lines(report) == (
@@ -1175,8 +1188,8 @@ def test_floor_fit_reports_identified(tmp_path):
 
 
 INERTIA_OLD = "Bezwładność domu nie jest zidentyfikowana"
-INERTIA_NEW = ("Model podłogi jest dopasowany (jedna strefa), ale przy prawie jednej nastawie — skutków zmian nastaw "
-               "nie da się jeszcze pewnie przewidzieć.")
+INERTIA_NEW = ("Model podłogi jest zidentyfikowany z danych (jedna strefa, jedna zima) — przewidywane skutki zmian "
+               "nastaw to wciąż przybliżenie.")
 
 
 def test_gaps_inertia_sentence_follows_identified():

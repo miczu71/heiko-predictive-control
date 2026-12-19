@@ -218,8 +218,8 @@ def _telemetry_cop_samples(conn, t_key: str) -> list[tuple[int, float, float, fl
            JOIN telemetry_keys kf ON kf.id = f.key_id AND kf.name = 'compressor_frequency'
            JOIN telemetry m ON m.ts = c.ts
            JOIN telemetry_keys km ON km.id = m.key_id AND km.name = 'working_mode'
-           WHERE c.value > 0 AND c.value <= 12 AND f.value > 0 AND m.value = 2
-           ORDER BY c.ts""", (t_key,)
+           WHERE c.value > 0 AND c.value <= 12 AND f.value > 0 AND m.value = 2 AND c.ts >= ?
+           ORDER BY c.ts""", (t_key, int(COP_SINCE.timestamp()))
     ).fetchall()
     return [(int(r[0]), float(r[1]), float(r[2]), float(r[3])) for r in rows]
 
@@ -794,7 +794,7 @@ def data_gaps(report: dict, now: datetime) -> list[str]:
     gaps = [f"Czujniki Heiko (sprężarka, HBH, P0) mają dane dopiero od {HEIKO_SINCE.date().isoformat()} — bez pełnej zimy.",
             f"COP liczony od {COP_SINCE.astimezone(ZoneInfo(DEFAULT_TZ)).date().isoformat()} (integracja 1.14.0, ΔT na wymienniku); "
             "starszy COP pominięty jako błędny.",
-            "Model podłogi jest dopasowany (jedna strefa), ale przy prawie jednej nastawie — skutków zmian nastaw nie da się jeszcze pewnie przewidzieć."
+            "Model podłogi jest zidentyfikowany z danych (jedna strefa, jedna zima) — przewidywane skutki zmian nastaw to wciąż przybliżenie."
             if (report.get("floor_fit") or {}).get("identified") else
             "Bezwładność domu nie jest zidentyfikowana (jedna zima, prawie jedna nastawa) — skutków zmian nastaw nie da się jeszcze przewidzieć."]
     cop = report.get("cop")
