@@ -1,0 +1,68 @@
+# Heiko Predictive Control — analizy E–I (0.36.0)
+
+## Context
+0.35.0 (19.12) dodała analizy A–D i zakładkę „Analizy”. User pyta, co jeszcze da się policzyć. Przegląd kodu
+(`analysis.py`, `catalog.TELEMETRY_SENSORS`, `floor_model.py`, `season.py`) i wyników A–D (`/config/docs/ANALIZA_E*.md`):
+- Analiza A nic nie wykazała: `water_temperature` to nie zasilanie. Telemetria 15 min ma jednak `condenser_temperature`,
+  `water_circuit_delta_t`, `compressor_frequency`, `thermal_output_power`, `cop_estimated` (od 12.10).
+- `floor_model.horizon_errors` już istnieje (błąd prognozy przy dopasowaniu), ale nikt go nie śledzi na nowych danych.
+- PV: oddawanie z licznika sieci (`grid_power_entity`, + oddawanie) w telemetrii, prognoza Solcast w `day_extras.py`.
+
+**Wybór usera (19.12):** E. A2 COP vs T skraplania, F. COP vs częstotliwość, G. trafność modelu podłogi,
+H. potencjał PV dla planera, I. punkt równowagi budynku. Wszystko tylko odczyt, zero zapisów do pompy.
+Ograniczenie: test `slot12_ab` (id 16) trwa do 28.12 — kod w worktree, wydanie 0.36.0 od 29.12 razem z E5b i kosmetyką.
+
+## Roadmapa (`docs/ROADMAP_analizy_0_36.md` w repo add-onu; skill `roadmap`)
+| Etap | Zakres | Moduł / wynik |
+|---|---|---|
+| E0 | Kopia planu do repo; krótki wywiad `grill-me` (progi wiarygodności, czy H liczy też taniej strefy G13, gdzie w zakładce) | ROADMAP |
+| E1 | Przegląd danych na kopii bazy (`mode=ro`): pokrycie `condenser_temperature`, `compressor_frequency`, `thermal_output_power` w trybie grzania; czy `water_temperature + delta_t` ≈ skraplacz | wykonalność E–I |
+| E2 | **E. A2**: `telemetry_cop_rows` z wyborem kolumny (skraplacz albo T wody + ΔT), ta sama `cop_regression`/`cop_grid` → „% COP na −1 °C krzywej” (`report["cop_curve_cond"]`); Doradca dostaje liczbę tylko przy `reliable` | `analysis.py` |
+| E3 | **F. COP vs częstotliwość**: regresja COP ~ T zewn. + częstotliwość (wspólny `_solve` z E4), koszyki częstotliwości → `report["cop_freq"]`, insight „niska/wysoka modulacja” | `analysis.py` |
+| E4 | **G. Trafność modelu podłogi**: `horizon_errors` na danych spoza okna dopasowania (ostatnie 14 dób), MAE 1/3/6 h per pokój, trend tygodniowy → `report["floor_fit"]` | `analysis.py` + `floor_model.py` (odczyt) |
+| E5 | **H. Potencjał PV**: godziny oddawania > próg vs godziny pracy pompy poza PV; górna granica kWh i zł do przeniesienia (ceny z `energy_source.price`/`tariff_feed`), ograniczona pojemnością podłogi z `floor_learn` → `report["pv_shift"]` | `analysis.py` |
+| E6 | **I. Punkt równowagi**: regresja odcinkowa dobowych kWh (`daily_summary`) vs średnia T zewn. → T równowagi i strata W/K; porównanie z bazą HDD w `season._hdd` i `day_anomaly`; tylko raport (zmiana bazy HDD = osobna decyzja) | `analysis.py` |
+| E7 | UI: sekcje E–I w `static/analizy.js` + `data_gaps`; kosmetyka z 0.35.0 (ujemne zero „-0,0 %”, nazwy pokoi, przycisk „Przelicz”, ostrzeżenie w logu `pump_errors` przy braku encji) | `analizy.js`, `pump_errors.py` |
+| E8 | Od 29.12: E5b (próbkowanie 1 min dla odszraniania) wg starego planu, potem `simplify` → `code-review` → `release` 0.36.0 | wydanie |
+
+Każdy etap: `docs/PLAN_<etap>.md` z sekcją Wykonawca, TDD, `sonnet-worker` w worktree + `verifier`; test wsteczny
+na kopii bazy z wynikiem w prywatnym `/config/docs/ANALIZA_E*_*.md` (dane domu nie trafiają do publicznego repo).
+Nowe ustawienia (próg PV itp.) z domyślnymi w kodzie — `seed_from_options` ich nie zasieje.
+
+Do ponownego użycia: `analysis._ols1`, wspólny `_solve` (refaktor przed 0.35.0), `telemetry_cop_rows`, `_telemetry_series`,
+`floor_model.horizon_errors`/`load_model`, `energy_source.price`, `heating_runs.load_runs`, `data_gaps`.
+
+## Ryzyka
+- E/F: `cop_estimated` może być wyliczany przez integrację z tych samych wielkości → zależność pozorna; E1 sprawdza,
+  czy `thermal_output_power / electrical_power` daje to samo.
+- H: oddawanie to dolne ograniczenie PV (bateria, zużycie domu) — wynik jako górna granica zysku, nie obietnica.
+- I: wąski zakres T zewn. tej zimy; mało dób > 10 °C → T równowagi z dużym SE (zgłaszane w `data_gaps`).
+
+## Weryfikacja
+- Testy: `PYTHONPATH=. pytest` plik po pliku, `--basetemp` na dysku (nie /dev/shm), venv `uv` w scratchpadzie; testy node dla `analizy.js`.
+- Każda analiza odtwarzalna skryptem na kopii bazy (liczby w `ANALIZA_*.md`).
+- Po wydaniu 0.36.0 (od 29.12): `ha-addon heiko_predictive_control GET /api/report?refresh=1` ma klucze E–I, zakładka „Analizy” 390/1280 px
+  bez poziomego przewijania, log bez ERROR/Traceback, `/api/tests` — test zakończony, nowy nie przerwany.
+- Rollback: add-on 0.35.0.
+
+## Decyzje z wywiadu E0 (19.12, user)
+- Liczba jest wnioskiem (i trafia do Doradcy) tylko przy istotności |t| ≥ 2 i dość dobach; inaczej „za mało danych”.
+- H liczony w dwóch wariantach: przesunięcie na nadwyżkę PV oraz sama tania strefa G13 bez PV.
+- UI: kolejne sekcje w zakładce „Analizy”, A2 obok analizy A.
+- Sukces: każda liczba odtwarzalna skryptem na kopii bazy; zero zapisów do pompy.
+
+## Wynik E1 — przegląd danych (19.12, kopia bazy `mode=ro`)
+Czujniki: `outdoor_unit_outlet_temperature` (Tuo) = zasilanie, `…inlet…` (Tui) = powrót, `condenser_temperature` (Tc) =
+wolna temperatura obiegu grzewczego (nie skraplanie), `water_temperature` (Tw) = zasobnik CWU. `water_circuit_delta_t`
+= Tw−Tc, miesza dwa obiegi — nie używać. Analiza A nic nie wykazała, bo brała Tw.
+`cop_estimated` = stały przepływ × (Tuo−Tui) / moc z zewnętrznego licznika.
+
+Poprawki do tabeli etapów (zastępują ją tam, gdzie się różnią):
+- **E2 (A2):** regresja COP ~ T zewn. + Tc (czujnik niezależny od licznika COP), obok wariant z Tuo z zastrzeżeniem, że
+  Tuo siedzi też w liczniku COP (pozorna zależność). Zamiast „T wody + ΔT”. Zakres Tc i Tuo w grzaniu jest wąski,
+  więc możliwy wynik to „za mało zmienności” — to też wynik.
+- **E3 (F):** częstotliwość ma szeroki zakres, wykonalne.
+- **E4 (G):** model podłogi jest jednostrefowy (średnia pokoi, tabela `cycles` loop=heiko), więc bez „per pokój”;
+  `horizon_errors` daje RMSE (nie MAE); tygodnie sprzed `fitted_at` są in-sample i tak oznaczone.
+- **E5 (H):** jest licznik sieci (+ oddawanie), licznik energii pompy i `tariff_hours`; wykonalne. Oddawanie jest po baterii.
+- **E6 (I):** `daily_summary` (energy.kwh, ok. 90 dób) + T zewn. z telemetrii; CWU jako stały składnik.
