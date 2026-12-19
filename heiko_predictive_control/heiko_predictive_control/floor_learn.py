@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 HEATING_MONTHS = (10, 11, 12, 1, 2, 3, 4)
 HEATING_MAX_OUTDOOR_C = 14.0
 MIN_RUN_HOURS = 12
+FIT_DAYS = 14            # okno cykli refitu modelu podłogi przed `fitted_at`
 _HOUR_MS = 3_600_000
 _CURVE_AMBIENT = [f"number.heiko_heat_pump_curve_ambient_temp_{i}" for i in range(1, 6)]
 _CURVE_WATER = [f"number.heiko_heat_pump_curve_water_temp_{i}" for i in range(1, 6)]
@@ -195,7 +196,7 @@ def excitation(rows) -> dict:
             "sufficient": transitions >= EXCITATION_MIN_TRANSITIONS and mean_drop >= EXCITATION_MIN_DROP_C}
 
 
-def refit_from_cycles(conn, settings: dict, now: datetime, days: int = 14,
+def refit_from_cycles(conn, settings: dict, now: datetime, days: int = FIT_DAYS,
                       min_points: int = 150, excitation_since: str | None = None) -> dict:
     """Dobowe dopasowanie modelu na własnych cyklach. Swobodna regresja (c, τ)
     dopuszczona TYLKO przy dostatecznym wymuszeniu; inaczej zostaje dopasowanie z

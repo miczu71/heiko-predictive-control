@@ -16,7 +16,7 @@ from . import db as dbm
 from . import catalog, day_anomaly, ha_client, heating_runs, summaries, telemetry, vacation
 from . import floor_model as fm
 from .comfort import min_room_entities
-from .floor_learn import HEATING_MAX_OUTDOOR_C, HEATING_MONTHS, cycle_segments, load_model, season_window
+from .floor_learn import FIT_DAYS, HEATING_MAX_OUTDOOR_C, HEATING_MONTHS, cycle_segments, load_model, season_window
 from . import tariff_feed
 from .dhw_model import _solve
 from .kpi import baseline_from_stats, outdoor_class, zones_from_db
@@ -38,7 +38,6 @@ MIN_GAPS = 8               # minimum par krótkich przerw do wyniku strat
 MIN_DELTA_K = 3.0          # minimum różnicy T zasobnika w cyklu do kWh/K
 TANK_AMBIENT_C = 20.0      # przyjęta temperatura otoczenia zasobnika (do strat na K nastawy)
 COND_MIN_DAYS = 14         # minimum dób z próbkami, by krzywa COP(Tc)/COP(Tuo) była wiarygodna
-FLOOR_FIT_DAYS = 14         # okno cykli, na których model podłogi był dopasowany (przed `fitted_at`)
 FLOOR_WEEK_MIN_CYCLES = 96  # minimum kompletnych cykli w bloku 7 dób
 PV_SHIFT_MIN_EXPORT_KW = 0.5  # oddawanie od tej mocy = cykl z nadwyżką PV (nadpisuje `pv_shift_min_export_kw`)
 PV_DAY_MIN_CYCLES = 80       # minimum kompletnych cykli, by doba liczyła się do potencjału PV
@@ -338,7 +337,7 @@ def floor_fit(conn, now: datetime) -> dict | None:
                         "WHERE loop = 'heiko' ORDER BY id").fetchall()
     timed = [(datetime.fromisoformat(r["ts"]).replace(tzinfo=None), r) for r in rows]
     timed = [(t, r) for t, r in timed if t.month in HEATING_MONTHS]     # lato to nie test modelu grzania
-    window_start = fitted - timedelta(days=FLOOR_FIT_DAYS)
+    window_start = fitted - timedelta(days=FIT_DAYS)
     boot = dbm.get_setting(conn, "floor_bootstrap") or {}
     # bootstrap (dane zimy) zachowuje etykietę dopasowania, więc poznajemy go po chwili zapisu
     from_bootstrap = model.source == fm.SOURCE_BOOTSTRAP or bool(boot.get("ok") and boot.get("at") == model.fitted_at)
@@ -416,7 +415,7 @@ def _balance_fit(xs: list[float], ys: list[float]) -> tuple[float, float, float,
     return a, b, sum((y - a - b * x) ** 2 for x, y in zip(xs, ys)), sxx
 
 
-def balance_point(conn, settings: dict, now: datetime) -> dict | None:
+def balance_point(conn, settings: dict, now: datetime, cop: float | None = None) -> dict | None:
     """Punkt równowagi budynku z dobowych kWh pompy (ogrzewanie + CWU) = base + slope · max(0, tb − T).
     Doby z ostatnich 365 przed dzisiejszą, bez urlopu; `tb` z siatki o najmniejszym SSE. Bez danych None."""
     tz_name = settings.get("timezone") or DEFAULT_TZ
@@ -459,9 +458,9 @@ def balance_point(conn, settings: dict, now: datetime) -> dict | None:
     reliable = (slope > 0 and (t is None or abs(t) >= 2)
                 and min(heating, n - heating) >= BALANCE_MIN_SIDE_DAYS
                 and min(inside) > lo and max(inside) < hi)
-    cop = _mean_cop(conn)
-    base14 = _balance_fit(xs_for(HEATING_MAX_OUTDOOR_C), kwhs)
+    cop = _mean_cop(conn) if cop is None else cop
     hdd = xs_for(HEATING_MAX_OUTDOOR_C)
+    base14 = _balance_fit(hdd, kwhs)
     hdd_sq = sum(x * x for x in hdd)
     rate = sum(x * y for x, y in zip(hdd, kwhs)) / hdd_sq if hdd_sq else None
     sse_hdd = None if rate is None else sum((y - rate * x) ** 2 for x, y in zip(hdd, kwhs))
@@ -484,7 +483,7 @@ def _source_price(rows: list) -> float:
     return sum(r["grid_kwh"] * r["price_pln_kwh"] for r in rows) / kwh if kwh else 0.0
 
 
-def pv_shift(conn, settings: dict, tz: ZoneInfo) -> dict | None:
+def pv_shift(conn, settings: dict, tz: ZoneInfo, cop: float | None = None) -> dict | None:
     """Górna granica energii grzania z sieci do przeniesienia w obrębie doby: `surplus` = na godziny oddawania
     do sieci, `cheap` = ze szczytu taryfy na najtańszą cenę doby (bez PV). `kwh` = przeniesione. Bez dób None."""
     key = settings.get("grid_power_entity")
@@ -494,7 +493,7 @@ def pv_shift(conn, settings: dict, tz: ZoneInfo) -> dict | None:
     min_kw = float(settings.get("pv_shift_min_export_kw", PV_SHIFT_MIN_EXPORT_KW))
     power = sorted(v for _, v in _telemetry_series(conn, "electrical_power") if v > 100)
     pmax_kw = percentile(power, 0.95) / 1000 if power else None
-    cop = _mean_cop(conn)
+    cop = _mean_cop(conn) if cop is None else cop
     model = load_model(conn)
     cap = None
     if model.identified and model.g > 0 and cop is not None:
@@ -908,10 +907,11 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
     fit = floor_fit(conn, now)
     if fit:
         report["floor_fit"] = fit
-    pv = pv_shift(conn, settings, tz)
+    mean_cop = _mean_cop(conn)
+    pv = pv_shift(conn, settings, tz, mean_cop)
     if pv:
         report["pv_shift"] = pv
-    balance = balance_point(conn, settings, now)
+    balance = balance_point(conn, settings, now, mean_cop)
     if balance:
         report["balance"] = balance
     report["rooms"] = room_dynamics(telemetry_room_samples(conn, zones, settings.get("grid_power_entity") or None, tz))
