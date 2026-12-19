@@ -373,7 +373,7 @@ def floor_fit(conn, now: datetime) -> dict | None:
 
     if not weekly and all(m[h] is None for m in (recent, oos) for h in ("h1", "h3", "h6")):
         return None
-    return {"fitted_at": model.fitted_at, "source": model.source, "recent": recent,
+    return {"fitted_at": model.fitted_at, "source": model.source, "identified": model.identified, "recent": recent,
             "out_of_sample": oos, "weekly": weekly}
 
 
@@ -741,13 +741,13 @@ def ideas(report: dict, offpeak_h: int | None = None) -> list[str]:
                    f"(ok. {b['pln']:.2f} zł); to górne granice, nie obietnica (warianty się nie sumują).")
     bal = report.get("balance")
     if bal and bal["reliable"]:
-        lo, hi = bal["tb_range"]
+        hi = bal["tb_range"][1]
         loss = "" if bal["w_per_k"] is None else f" (ok. {bal['w_per_k']:.0f} W/K strat)"
-        line = (f"Punkt równowagi: ogrzewanie dochodzi od ok. {bal['tb_c']:.1f} °C (przedział {lo:.1f}–{hi:.1f}); "
+        line = (f"Punkt równowagi: ogrzewanie dochodzi od ok. {bal['tb_c']:.1f} °C; "
                 f"każdy 1 °C chłodniej to ok. +{bal['slope_kwh_k']:.1f} kWh/dobę{loss}, "
                 f"stała część (CWU i czuwanie) {bal['base_kwh']:.1f} kWh/dobę.")
         if bal["hdd_base_c"] > hi:
-            line += f" Stopniodni add-onu liczone są od {bal['hdd_base_c']:g} °C, czyli powyżej tego przedziału."
+            line += f" Stopniodni add-onu liczone są od {bal['hdd_base_c']:g} °C, czyli powyżej tego punktu."
         out.append(line)
     return out
 
@@ -795,6 +795,8 @@ def data_gaps(report: dict, now: datetime) -> list[str]:
     gaps = [f"Czujniki Heiko (sprężarka, HBH, P0) mają dane dopiero od {HEIKO_SINCE.date().isoformat()} — bez pełnej zimy.",
             f"COP liczony od {COP_SINCE.astimezone(ZoneInfo(DEFAULT_TZ)).date().isoformat()} (integracja 1.14.0, ΔT na wymienniku); "
             "starszy COP pominięty jako błędny.",
+            "Model podłogi jest dopasowany (jedna strefa), ale przy prawie jednej nastawie — skutków zmian nastaw nie da się jeszcze pewnie przewidzieć."
+            if (report.get("floor_fit") or {}).get("identified") else
             "Bezwładność domu nie jest zidentyfikowana (jedna zima, prawie jedna nastawa) — skutków zmian nastaw nie da się jeszcze przewidzieć."]
     cop = report.get("cop")
     if not cop:
@@ -886,7 +888,10 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
         daily[key] = (got or {}).get(eid)
     if season and any(daily.values()):
         report["pump_hours"] = pump_hours(daily, season.get(outdoor, []), tz)
-    cop_id = catalog.resolve_telemetry(get_states() or []).get("cop_estimated")
+    states = get_states() or []
+    names = {s["entity_id"]: (s.get("attributes") or {}).get("friendly_name") for s in states if s.get("entity_id") in zones}
+    report["room_names"] = {eid: name for eid, name in names.items() if name}
+    cop_id = catalog.resolve_telemetry(states).get("cop_estimated")
     if cop_id and outdoor:
         got = get_statistics([cop_id, outdoor], COP_SINCE.isoformat(), now.astimezone(timezone.utc).isoformat())
         if got:

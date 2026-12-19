@@ -364,10 +364,11 @@ body {
 .options input[type=checkbox] { display: inline-block; width: auto; margin-right: 8px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 @media (max-width: 480px) { .grid2 { grid-template-columns: 1fr; } }
-button[type=submit] {
+button[type=submit], #an-refresh {
   background: var(--accent); color: #fff; border: none; padding: 10px 20px;
   border-radius: 10px; font-size: 14px; cursor: pointer;
 }
+#an-refresh:disabled { opacity: .55; cursor: not-allowed; }
 #save-status { margin-left: 10px; color: var(--muted); font-size: 13px; }
 
 img { max-width: 100%; }

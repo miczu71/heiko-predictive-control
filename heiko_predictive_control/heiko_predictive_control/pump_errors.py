@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_ENTITY = "sensor.heiko_heat_pump_error_codes"
 _STATE_KEY = "pump_errors_state"
 _UNAVAILABLE = {"unavailable", "unknown", "", None}
+_warned_unreadable = False          # ostrzeżenie o braku encji/listy kodów tylko raz na ciąg nieudanych odczytów
 
 DESCRIPTIONS_PL = {
     "P01": "Zabezpieczenia nadprądowe",
@@ -89,14 +90,19 @@ def _describe(code: str, descriptions: dict) -> str:
 
 def check(conn, settings: dict, now: datetime, get_state=ha_client.get_state, notify=ha_client.notify) -> list[str]:
     """Zwraca kody nowo zgłoszone w tym wywołaniu."""
+    global _warned_unreadable
     entity = settings.get("heiko_errors_entity") or DEFAULT_ENTITY
     st = get_state(entity)
-    if not st or st.get("state") in _UNAVAILABLE:
+    if st and st.get("state") in ("unavailable", "unknown"):
         return []
-    attrs = st.get("attributes") or {}
+    attrs = (st or {}).get("attributes") or {}
     codes = attrs.get("codes")
-    if not isinstance(codes, list):
+    if not st or st.get("state") in _UNAVAILABLE or not isinstance(codes, list):
+        if not _warned_unreadable:
+            logger.warning("Błędy pompy: nie można odczytać listy kodów z encji %s (brak encji albo atrybutu codes)", entity)
+            _warned_unreadable = True
         return []
+    _warned_unreadable = False
     codes = [str(c) for c in codes]
     saved = (dbm.get_setting(conn, _STATE_KEY) or {}).get("active") or []
     kept = [c for c in saved if c in codes]                  # zniknięte kody kończą epizod

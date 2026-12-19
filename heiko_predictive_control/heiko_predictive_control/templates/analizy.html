@@ -2,17 +2,27 @@
 {% block title %}Analizy{% endblock %}
 {% block content %}
 <section class="stats report analizy">
-  <h2>Analizy: COP, taktowanie, pokoje, ciepła woda</h2>
+  <h2>Analizy</h2>
   <p class="sub">Dane z raportu (przeliczanego w tle). Tylko odczyt.</p>
   <p id="an-meta" class="sub" aria-live="polite"></p>
   <button type="button" id="an-refresh">Przelicz raport (kilka minut)</button>
-  <h3>A. COP</h3>
+  <h3>COP</h3>
   <div id="an-cop"></div>
-  <h3>B. Taktowanie podłogówki</h3>
+  <h3>COP a temperatura obiegu</h3>
+  <div id="an-cond"></div>
+  <h3>COP a częstotliwość sprężarki</h3>
+  <div id="an-freq"></div>
+  <h3>Taktowanie podłogówki</h3>
   <div id="an-cycling"></div>
-  <h3>C. Pokoje</h3>
+  <h3>Pokoje</h3>
   <div id="an-rooms"></div>
-  <h3>D. Ciepła woda</h3>
+  <h3>Trafność modelu podłogi</h3>
+  <div id="an-floor"></div>
+  <h3>Punkt równowagi budynku</h3>
+  <div id="an-balance"></div>
+  <h3>PV i tania taryfa</h3>
+  <div id="an-pv"></div>
+  <h3>Ciepła woda</h3>
   <div id="an-dhw"></div>
   <h3>Czego jeszcze brakuje</h3>
   <div id="an-gaps"></div>

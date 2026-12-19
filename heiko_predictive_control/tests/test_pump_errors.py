@@ -136,3 +136,30 @@ def test_descriptions_table_has_60_codes():
 
 def test_module_never_calls_pump_services():
     assert "call_service" not in inspect.getsource(pump_errors)
+
+
+def test_missing_entity_warns_once_until_read_succeeds(caplog):
+    conn, sink = _conn(), Sink()
+    pump_errors.check(conn, SETTINGS, NOW, get_state=_state([]), notify=sink)     # udany odczyt zeruje flagę
+    missing = lambda e: None  # noqa: E731
+    no_codes = lambda e: {"state": "1", "attributes": {}}  # noqa: E731
+
+    def run(gs, times=1):
+        caplog.clear()
+        for _ in range(times):
+            pump_errors.check(conn, SETTINGS, NOW, get_state=gs, notify=sink)
+        return [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+
+    [msg] = run(missing, 3)
+    assert ENTITY in msg
+    assert run(no_codes) == []                                                    # ten sam ciąg
+    assert run(_state([])) == []
+    assert len(run(no_codes, 2)) == 1                                             # po powrocie i zniknięciu
+
+
+def test_unavailable_does_not_warn(caplog):
+    conn = _conn()
+    pump_errors.check(conn, SETTINGS, NOW, get_state=_state([]), notify=Sink())
+    for state in ("unavailable", "unknown"):
+        pump_errors.check(conn, SETTINGS, NOW, get_state=_state([], state=state), notify=Sink())
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]

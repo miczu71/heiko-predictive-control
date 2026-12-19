@@ -118,3 +118,134 @@ def test_dhw_missing():
 def test_gaps_escape_html():
     html = call("renderGaps", ["a <b>x</b>"])
     assert "&lt;b&gt;" in html and "<b>" not in html
+
+
+# --- E–I: cond, freq, floor, balance, pv ---
+def _reg(**over):
+    return {"n": 500, "mean_cop": 3.4, "pct_per_out_c": 2.1, "pct_per_water_c": -1.8, "per_water_c": -0.06,
+            "reliable_water": True, "days": 20, "reliable": True, "out_range": [-3, 12], "water_range": [20, 31], **over}
+
+
+def _cond(tc=None, tuo=None):
+    return {"tc": {"regression": tc or _reg(), "grid": {"3": {"<22": {"n": 7, "mean": 3.9}, ">=24": {"n": 8, "mean": 2.8}}}},
+            "tuo": {"regression": tuo or _reg(), "grid": {"3": {"27-32": {"n": 9, "mean": 3.1}}}}}
+
+
+@pytest.mark.parametrize("fn", ["renderCond", "renderFreq", "renderFloor", "renderBalance", "renderPv"])
+@pytest.mark.parametrize("arg", ["null", "undefined", "{}.nothing"])
+def test_new_sections_missing_key(fn, arg):
+    assert "Brak danych" in js(f"A.{fn}({arg})")
+
+
+def test_cond_bands_headers_and_conclusion():
+    html = call("renderCond", _cond())
+    assert "temperatura obiegu" in html.lower() and "temperatura zasilania" in html.lower()
+    assert "3,90 (7)" in html and "2,80 (8)" in html and "3,10 (9)" in html
+    assert "&lt;22" in html and "22–24" in html and "≥32" in html
+    assert html.count('class="insight"') == 1                                  # tylko Tc
+    assert "licznika COP" in html and "za mało danych" not in html
+
+
+def test_cond_tc_positive_sign_has_no_conclusion():
+    html = call("renderCond", _cond(tc=_reg(per_water_c=0.02, pct_per_water_c=0.6)))
+    assert "sprzeczne z fizyką, nie używamy" in html and 'class="insight"' not in html
+
+
+def test_cond_unreliable_has_badge_no_conclusion():
+    html = call("renderCond", _cond(tc=_reg(reliable=False, days=5), tuo=_reg(reliable=False, days=6)))
+    assert html.count("za mało danych na wniosek") == 2 and 'class="insight"' not in html
+    assert "5 dób" in html and "6 dób" in html and "licznika COP" in html
+
+
+def _freq(**over):
+    reg = {"n": 300, "mean_cop": 3.3, "pct_per_hz": -0.5, "per_hz": -0.02, "pct_per_out_c": 2.0, "days": 20,
+           "reliable": True, "hz_range": [30, 72], **over}
+    return {"regression": reg, "grid": {"3": {"<50": {"n": 7, "mean": 3.7}, "50-65": {"n": 6, "mean": 3.2}}}}
+
+
+def test_freq_tiles_grid_and_conclusion():
+    html = call("renderFreq", _freq())
+    assert "-5,0 %" in html and "3,70 (7)" in html and "≥65" in html and "30" in html and "72" in html
+    assert 'class="insight"' in html and "mniej" in html
+
+
+def test_freq_unreliable():
+    html = call("renderFreq", _freq(reliable=False, days=4))
+    assert "za mało danych na wniosek" in html and "4 dób" in html and 'class="insight"' not in html
+
+
+H = {"rmse": 0.41, "persist": 0.52}
+
+
+def _floor(**oos):
+    out = {"h1": H, "h3": H, "h6": {"rmse": 0.61, "persist": 0.72}, "days": 30, "reliable": True, **oos}
+    return {"recent": {"h1": H, "h3": H, "h6": None, "in_sample_share": 0.0}, "out_of_sample": out,
+            "weekly": [{"start": "2026-11-01", "end": "2026-11-08", "in_sample": True, "h1": H, "h3": H,
+                        "h6": {"rmse": 0.33, "persist": 0.44}},
+                       {"start": "<b>", "end": "2026-11-15", "in_sample": False, "h1": H, "h3": H, "h6": H}]}
+
+
+def test_floor_tables_and_conclusion():
+    html = call("renderFloor", _floor())
+    assert "0,61" in html and "0,72" in html and "0,33" in html and "2026-11-01" in html
+    assert "w próbie" in html and "poza próbą" in html
+    assert "&lt;b&gt;" in html and "<b>" not in html
+    assert 'class="insight"' in html and "lepiej niż" in html and "nie lepiej" not in html
+    worse = call("renderFloor", _floor(h6={"rmse": 0.8, "persist": 0.72}))
+    assert "nie lepiej niż" in worse
+
+
+def test_floor_unreliable():
+    html = call("renderFloor", _floor(reliable=False, days=6))
+    assert "za mało danych na wniosek" in html and 'class="insight"' not in html and "6 dób" in html
+
+
+def _bal(**over):
+    return {"days": 100, "days_heating": 70, "days_flat": 30, "reliable": True, "tb_c": 12.25, "tb_range": [7.75, 17.5],
+            "base_kwh": 8.0, "slope_kwh_k": 1.5, "w_per_k": 250.0, "hdd_base_c": 14.0, "rmse": 1.1,
+            "rmse_base14": 1.4, "rmse_hdd14": 2.3, **over}
+
+
+def test_balance_tiles_table_without_range():
+    html = call("renderBalance", _bal())
+    assert "ok. 12,3 °C" in html or "ok. 12,2 °C" in html
+    assert "250" in html and "1,10" in html and "1,40" in html and "2,30" in html
+    assert "7,75" not in html and "7,8" not in html and "17,5" not in html
+    assert "niepewność" in html.lower() and 'class="insight"' in html
+    assert "—" in call("renderBalance", _bal(w_per_k=None))
+
+
+def test_balance_unreliable():
+    html = call("renderBalance", _bal(reliable=False, days=20, days_heating=15, days_flat=5))
+    assert "za mało danych na wniosek" in html and 'class="insight"' not in html and "5 bez grzania" in html
+
+
+def _pv(**over):
+    return {"days": 30, "reliable": True, "min_export_kw": 0.5, "cap_kwh_day": 6.0,
+            "surplus": {"kwh": 12.3, "pln": 4.56, "hours": 40}, "cheap": {"kwh": 7.8, "pln": 2.34},
+            "months": {"2026-11": {"days": 30, "surplus_kwh": 12.3, "surplus_pln": 4.56, "cheap_kwh": 7.8, "cheap_pln": 2.34}}, **over}
+
+
+def test_pv_tables_and_conclusion():
+    html = call("renderPv", _pv())
+    assert "Na nadwyżkę PV" in html and "Ze szczytu na tanią strefę" in html and "2026-11" in html
+    assert "12,3" in html and "4,56" in html and "0,5" in html and "nie sumują" in html
+    assert 'class="insight"' in html
+
+
+def test_pv_unreliable():
+    html = call("renderPv", _pv(reliable=False, days=3))
+    assert "za mało danych na wniosek" in html and 'class="insight"' not in html and "3 dób" in html
+    no_cap = call("renderPv", _pv(reliable=False, cap_kwh_day=None))
+    assert "pojemności podłogi" in no_cap
+
+
+def test_negative_zero_has_no_minus():
+    html = call("renderCop", {**COP, "regression": {**COP["regression"], "pct_per_water_c": -0.04}})
+    assert "-0,0" not in html and "0,0 %" in html
+    assert "-0,0" not in call("renderBalance", _bal(slope_kwh_k=-0.001, base_kwh=-0.0001, rmse=-0.001))
+
+
+def test_rooms_friendly_names():
+    html = js("A.renderRooms(" + json.dumps(ROOMS) + ", " + json.dumps({"sensor.a_pokoj": "Salon <i>"}) + ")")
+    assert "Salon &lt;i&gt;" in html and "a_pokoj" not in html and "b_pokoj" in html

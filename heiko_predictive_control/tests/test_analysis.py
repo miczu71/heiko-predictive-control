@@ -749,7 +749,7 @@ def _floor_row(conn, ts, indoor, outdoor, heat):
 def test_floor_fit_keys_window_and_in_sample_share(tmp_path):
     conn = _floor_db(tmp_path)
     out = an.floor_fit(conn, FLOOR_NOW)
-    assert set(out) == {"fitted_at", "source", "recent", "out_of_sample", "weekly"}
+    assert set(out) == {"fitted_at", "source", "identified", "recent", "out_of_sample", "weekly"}
     assert out["fitted_at"] == "2026-12-16T12:00" and out["source"] == fm.SOURCE_SHADOW
     assert set(out["recent"]) == {"h1", "h3", "h6", "in_sample_share"}
     assert out["recent"]["in_sample_share"] == round((11 * 96 + 1) / (14 * 96 + 1), 2)   # końce okna włącznie
@@ -1124,15 +1124,15 @@ def test_compute_report_balance_reliable_gives_idea_and_caveat(tmp_path):
     report = _bal_report(conn)
     assert report["balance"]["reliable"] is True
     assert _bal_lines(report) == (
-        ["Punkt równowagi: ogrzewanie dochodzi od ok. 12.2 °C (przedział 12.2–12.2); każdy 1 °C chłodniej to ok. "
+        ["Punkt równowagi: ogrzewanie dochodzi od ok. 12.2 °C; każdy 1 °C chłodniej to ok. "
          "+1.5 kWh/dobę (ok. 250 W/K strat), stała część (CWU i czuwanie) 8.0 kWh/dobę. Stopniodni add-onu liczone "
-         "są od 14 °C, czyli powyżej tego przedziału."], [BAL_CAVEAT])
+         "są od 14 °C, czyli powyżej tego punktu."], [BAL_CAVEAT])
 
 
 def test_compute_report_balance_without_cop_and_above_hdd_base(tmp_path):
     report = _bal_report(_bal_db(tmp_path, temps=[float(i % 24) for i in range(72)], tb=15.0))
     assert _bal_lines(report)[0] == [
-        "Punkt równowagi: ogrzewanie dochodzi od ok. 15.0 °C (przedział 15.0–15.0); każdy 1 °C chłodniej to ok. "
+        "Punkt równowagi: ogrzewanie dochodzi od ok. 15.0 °C; każdy 1 °C chłodniej to ok. "
         "+1.5 kWh/dobę, stała część (CWU i czuwanie) 8.0 kWh/dobę."]
 
 
@@ -1146,3 +1146,44 @@ def test_compute_report_balance_without_data_gives_gap(tmp_path):
     report = _bal_report(_bal_db(tmp_path, temps=[]))
     assert "balance" not in report
     assert _bal_lines(report) == ([], ["Punkt równowagi: za mało dób z energią pompy i temperaturą."])
+
+
+# --- E7: nazwy pokoi, identified, luka o bezwładności ---
+def test_compute_report_room_names_only_nonempty_friendly_names(tmp_path):
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    calls = []
+
+    def states():
+        calls.append(1)
+        return [{"entity_id": "a", "attributes": {"friendly_name": "Salon"}},
+                {"entity_id": "b", "attributes": {"friendly_name": ""}},
+                {"entity_id": "c", "attributes": {"friendly_name": "Obca"}}]
+
+    report = an.compute_report(conn, {**SETTINGS, "day_zone_temp_entities": "a,b,d", "timezone": "Europe/Warsaw"},
+                               datetime(2026, 12, 19, 12, 0), get_statistics=lambda *a, **k: None, get_states=states)
+    conn.close()
+    assert report["room_names"] == {"a": "Salon"} and len(calls) == 1
+
+
+def test_floor_fit_reports_identified(tmp_path):
+    conn = _floor_db(tmp_path)
+    assert an.floor_fit(conn, FLOOR_NOW)["identified"] is False
+    dbm.set_setting(conn, "floor_model_state", {**dbm.get_setting(conn, "floor_model_state"), "identified": True})
+    assert an.floor_fit(conn, FLOOR_NOW)["identified"] is True
+    conn.close()
+
+
+INERTIA_OLD = "Bezwładność domu nie jest zidentyfikowana"
+INERTIA_NEW = ("Model podłogi jest dopasowany (jedna strefa), ale przy prawie jednej nastawie — skutków zmian nastaw "
+               "nie da się jeszcze pewnie przewidzieć.")
+
+
+def test_gaps_inertia_sentence_follows_identified():
+    now = datetime(2026, 12, 19)
+    fit = {"out_of_sample": {"reliable": True}, "identified": True}
+    gaps = an.data_gaps({"floor_fit": fit}, now)
+    assert INERTIA_NEW in gaps and not any(g.startswith(INERTIA_OLD) for g in gaps)
+    for report in ({}, {"floor_fit": {**fit, "identified": False}}):
+        gaps = an.data_gaps(report, now)
+        assert INERTIA_NEW not in gaps and any(g.startswith(INERTIA_OLD) for g in gaps)
