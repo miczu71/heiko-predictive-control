@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -448,4 +449,93 @@ def test_compute_report_rooms_present_with_data(tmp_path):                      
     assert report["rooms"][ROOM]["night"]["n"] >= 30
     assert report["rooms"][ROOM]["night"]["median_k_h"] == pytest.approx(-0.04, abs=1e-3)
     assert report["rooms"]["rank_cooling"] == [ROOM]
+    conn.close()
+
+
+# --- E7 W1: straty zasobnika CWU (górne ograniczenie z przerw między cyklami) ---
+DHW_T0 = datetime(2026, 12, 1, 6, 0, tzinfo=timezone.utc)
+
+
+def _chain(n=11, gap_h=2, drop_kh=0.4, kwh=1.5, cost=0.6, target=50.0):
+    """n kolejnych cykli: każdy grzeje o 6 K w 1 h; między cyklami spadek drop_kh·gap_h K."""
+    cycles, ws = [], 40.0
+    for i in range(n):
+        start = datetime.fromtimestamp(DHW_T0.timestamp() + i * (1 + gap_h) * 3600, timezone.utc)
+        end = datetime.fromtimestamp(start.timestamp() + 3600, timezone.utc)
+        cycles.append({"start": start.isoformat(), "end": end.isoformat(), "complete": True,
+                       "water_start_c": round(ws, 2), "water_end_c": round(ws + 6, 2),
+                       "kwh_total": kwh, "cost_pln": cost, "target_c": target})
+        ws += 6 - drop_kh * gap_h
+    return cycles
+
+
+def test_dhw_standby_loss_median_and_money_per_day():                                    # (a)
+    res = an.dhw_standby_loss(_chain())
+    assert res["n_gaps"] == 10
+    assert res["median_k_h"] == pytest.approx(0.4, abs=1e-3)
+    assert res["kwh_per_k"] == pytest.approx(0.25)
+    assert res["loss_kwh_day"] == pytest.approx(0.4 * 24 * 0.25, abs=1e-3)
+    assert res["loss_pln_day"] == pytest.approx(0.4 * 24 * 0.25 * 0.4, abs=1e-3)
+    assert res["per_k_setpoint_pln_day"] == pytest.approx(res["loss_pln_day"] / 30, abs=1e-4)
+    assert res["upper_bound"] is True
+
+
+def test_dhw_standby_loss_skips_gaps_over_three_hours():                                 # (b)
+    assert an.dhw_standby_loss(_chain(gap_h=4)) is None                                 # 0 par krótkich przerw
+    assert an.dhw_standby_loss(_chain(gap_h=3))["n_gaps"] == 10                         # 3 h włącznie
+
+
+def test_dhw_standby_loss_skips_incomplete_or_without_start_temp():                     # (c)
+    cyc = _chain()
+    cyc[5]["complete"] = False
+    assert an.dhw_standby_loss(cyc)["n_gaps"] == 8
+    cyc = _chain()
+    del cyc[5]["water_start_c"]
+    assert an.dhw_standby_loss(cyc)["n_gaps"] == 8
+
+
+def test_dhw_standby_loss_none_below_min_gaps():                                        # (d)
+    cyc = _chain()
+    cyc[2]["complete"] = False
+    cyc[6]["complete"] = False                                                          # zostaje 6 par
+    assert an.dhw_standby_loss(cyc) is None
+
+
+def test_dhw_standby_loss_skips_negative_drop():                                         # (e)
+    cyc = _chain()
+    for c in cyc[5:]:                                                                   # B cieplejszy niż koniec A w parze (4,5)
+        c["water_start_c"] = round(c["water_start_c"] + 1.8, 2)
+        c["water_end_c"] = round(c["water_end_c"] + 1.8, 2)
+    res = an.dhw_standby_loss(cyc)
+    assert res["n_gaps"] == 9
+    assert res["median_k_h"] == pytest.approx(0.4, abs=1e-3)
+
+
+def _insert_cycles(conn, cycles):
+    for c in cycles:
+        conn.execute("INSERT OR REPLACE INTO dhw_cycles (start, end, data) VALUES (?, ?, ?)",
+                     (c["start"], c["end"], json.dumps(c)))
+    conn.commit()
+
+
+def test_compute_report_dhw_loss_none_and_gap_on_empty_db(tmp_path):                    # (f1)
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    report = an.compute_report(conn, {**SETTINGS, "timezone": "Europe/Warsaw"}, datetime(2026, 12, 19, 12, 0),
+                               get_statistics=lambda *a, **k: None, get_states=lambda: [])
+    assert report["dhw_loss"] is None
+    assert any("za mało krótkich przerw" in g for g in report["data_gaps"])
+    assert any("górne ograniczenie" in g for g in report["data_gaps"])
+    conn.close()
+
+
+def test_compute_report_dhw_loss_from_saved_cycles(tmp_path):                           # (f2)
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    _insert_cycles(conn, _chain())
+    report = an.compute_report(conn, {**SETTINGS, "timezone": "Europe/Warsaw"}, datetime(2026, 12, 19, 12, 0),
+                               get_statistics=lambda *a, **k: None, get_states=lambda: [])
+    assert report["dhw_loss"]["n_gaps"] == 10
+    assert report["dhw_loss"]["median_k_h"] == pytest.approx(0.4, abs=1e-3)
+    assert not any("za mało krótkich przerw" in g for g in report["data_gaps"])
     conn.close()

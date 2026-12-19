@@ -29,6 +29,10 @@ ROOM_PAIR_GAP_S = (600, 1200)  # odstęp dwóch próbek pokoju, z których liczy
 NIGHT_HOURS = (1, 5)       # godziny lokalne stygnięcia bez zysku słonecznego
 SOLAR_HOURS = (10, 14)     # godziny lokalne z możliwym zyskiem słonecznym
 ROOM_MIN_N = 30            # minimum par próbek na pokój i tryb
+STANDBY_MAX_GAP_H = 3      # przerwa między cyklami CWU krótsza lub równa tej = strata zasobnika (górne ograniczenie)
+MIN_GAPS = 8               # minimum par krótkich przerw do wyniku strat
+MIN_DELTA_K = 3.0          # minimum różnicy T zasobnika w cyklu do kWh/K
+TANK_AMBIENT_C = 20.0      # przyjęta temperatura otoczenia zasobnika (do strat na K nastawy)
 
 
 def _entities(raw) -> list[str]:
@@ -445,6 +449,45 @@ def ideas(report: dict, offpeak_h: int | None = None) -> list[str]:
     return out
 
 
+def _has_temps(c: dict) -> bool:
+    return c.get("water_start_c") is not None and c.get("water_end_c") is not None
+
+
+def dhw_standby_loss(cycles: list[dict]) -> dict | None:
+    """Straty zasobnika CWU z krótkich przerw między kolejnymi cyklami (cykle rosnąco po `start`).
+
+    Górne ograniczenie: spadek w przerwie miesza straty z poborem wody. Brak wyniku przy < MIN_GAPS parach.
+    """
+    hs, ks = [], []
+    for a, b in zip(cycles, cycles[1:]):
+        if not (a.get("complete") and b.get("complete") and _has_temps(a) and _has_temps(b)):
+            continue
+        h = (_iso_utc(b["start"]) - _iso_utc(a["end"])).total_seconds() / 3600
+        drop = a["water_end_c"] - b["water_start_c"]
+        if not 0 < h <= STANDBY_MAX_GAP_H or drop < 0:
+            continue
+        hs.append(h)
+        ks.append(drop / h)
+    per_k = [c["kwh_total"] / (c["water_end_c"] - c["water_start_c"]) for c in cycles
+             if (c.get("kwh_total") or 0) > 0 and _has_temps(c)
+             and c["water_end_c"] - c["water_start_c"] >= MIN_DELTA_K]
+    both = [c for c in cycles if c.get("kwh_total") is not None and c.get("cost_pln") is not None]
+    kwh_sum = sum(c["kwh_total"] for c in both)
+    if len(ks) < MIN_GAPS or not per_k or kwh_sum <= 0:
+        return None
+    pln_per_kwh = sum(c["cost_pln"] for c in both) / kwh_sum
+    median_k_h = statistics.median(ks)
+    kwh_per_k = statistics.median(per_k)
+    loss_kwh_day = median_k_h * 24 * kwh_per_k
+    loss_pln_day = loss_kwh_day * pln_per_kwh
+    targets = [c["target_c"] for c in cycles if c.get("target_c") is not None]
+    span = statistics.median(targets) - TANK_AMBIENT_C if targets else 0
+    return {"n_gaps": len(ks), "median_k_h": round(median_k_h, 4), "kwh_per_k": round(kwh_per_k, 4),
+            "loss_kwh_day": round(loss_kwh_day, 4), "loss_pln_day": round(loss_pln_day, 4),
+            "per_k_setpoint_pln_day": round(loss_pln_day / span, 4) if span > 0 else None,
+            "upper_bound": True}
+
+
 def data_gaps(report: dict, now: datetime) -> list[str]:
     gaps = [f"Czujniki Heiko (sprężarka, HBH, P0) mają dane dopiero od {HEIKO_SINCE.date().isoformat()} — bez pełnej zimy.",
             f"COP liczony od {COP_SINCE.astimezone(ZoneInfo(DEFAULT_TZ)).date().isoformat()} (integracja 1.14.0, ΔT na wymienniku); "
@@ -470,6 +513,9 @@ def data_gaps(report: dict, now: datetime) -> list[str]:
         gaps.append("Brak dynamiki pokoi — za mało nocnych próbek przy bezczynnej pompie")
     gaps.append("Zysk słoneczny liczony z eksportu do sieci to zastępnik (dolne ograniczenie PV, zużycie domu go zaniża) — wynik orientacyjny.")
     gaps.append("Odszranianie wymaga próbkowania 1 min (E5b).")
+    if not report.get("dhw_loss"):
+        gaps.append("Straty zasobnika: za mało krótkich przerw między cyklami CWU (potrzeba ≥ 8 par ≤ 3 h).")
+    gaps.append("Straty zasobnika to górne ograniczenie: pobór wody wlicza się w spadek temperatury.")
     return gaps
 
 
@@ -506,6 +552,8 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
         report["cop_curve"] = {"regression": cop_regression(rows), "grid": cop_grid(rows)}
     report["rooms"] = room_dynamics(telemetry_room_samples(conn, zones, settings.get("grid_power_entity") or None, tz))
     report["cycling"] = cycling_by_class(heating_runs.load_runs(conn, days=365))
+    cycle_rows = conn.execute("SELECT data FROM dhw_cycles ORDER BY start").fetchall()
+    report["dhw_loss"] = dhw_standby_loss([json.loads(r["data"]) for r in cycle_rows])
     report["own"] = own_data(summaries.load_summaries(conn), telemetry.changes_summary(conn, now))
     report["ideas"] = ideas(report, tariff_feed.offpeak_hours_per_day(conn))
     report["data_gaps"] = data_gaps(report, now)
