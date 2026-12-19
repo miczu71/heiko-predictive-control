@@ -65,11 +65,10 @@ function renderDhw(r) {
   if (!r) return none("straty zasobnika CWU (za mało krótkich przerw między cyklami).");
   return `<div class="cwu-tiles">${tile("Straty [kWh/dobę]", num(r.loss_kwh_day), "górne ograniczenie")}`
     + `${tile("Straty [zł/dobę]", num(r.loss_pln_day), "górne ograniczenie")}`
-    + `${tile("+1 °C nastawy [zł/dobę]", num(r.per_k_setpoint_pln_day))}`
+    + `${tile("+1 °C nastawy [zł/dobę]", num(r.per_k_setpoint_pln_day), "przy otoczeniu 20 °C")}`
     + `${tile("Tempo spadku [K/h]", num(r.median_k_h, 3), "górne ograniczenie")}`
     + `${tile("Liczba przerw", r.n_gaps == null ? NA : r.n_gaps)}</div>`
-    + `<p class="sub">Wartości to górne ograniczenie: pobór wody wlicza się w spadek temperatury.</p>`
-    + `<p class="sub">Anomalia doby: powiadomienie raz na dobę, gdy zużycie jest o ponad 30 % powyżej modelu kWh/HDD.</p>`;
+    + `<p class="sub">Wartości to górne ograniczenie: pobór wody wlicza się w spadek temperatury.</p>`;
 }
 
 function renderGaps(gaps) {

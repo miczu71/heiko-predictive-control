@@ -274,7 +274,7 @@ def cycling_by_class(runs: list[dict]) -> dict | None:
         c["runs"].append(((end - start).total_seconds() / 60, energy))
         if i + 1 < len(rows):
             nxt = rows[i + 1][0]
-            if (nxt - end).total_seconds() / 3600 <= CYCLE_GAP_MAX_H:
+            if 0 <= (nxt - end).total_seconds() / 3600 <= CYCLE_GAP_MAX_H:
                 c["periods"].append((nxt - start).total_seconds() / 60)
                 c["on"].append((end - start).total_seconds() / 60)
     out = {}
