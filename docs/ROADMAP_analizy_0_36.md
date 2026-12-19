@@ -66,3 +66,8 @@ Poprawki do tabeli etapów (zastępują ją tam, gdzie się różnią):
   `horizon_errors` daje RMSE (nie MAE); tygodnie sprzed `fitted_at` są in-sample i tak oznaczone.
 - **E5 (H):** jest licznik sieci (+ oddawanie), licznik energii pompy i `tariff_hours`; wykonalne. Oddawanie jest po baterii.
 - **E6 (I):** `daily_summary` (energy.kwh, ok. 90 dób) + T zewn. z telemetrii; CWU jako stały składnik.
+
+## Status etapów
+- E0 ZROBIONE (19.12): plan w repo, decyzje z wywiadu.
+- E1 ZROBIONE (19.12): przegląd danych (wyżej); weryfikacja: `quick_check` kopii bazy ok, liczby w `/config/docs/ANALIZA_E1_0_36_dane.md`. Commit a7efddb (lokalnie, bez push).
+- Dalej: E2 (A2 na Tuo/Tc). E3–E7 kolejno, E8 od 29.12.
