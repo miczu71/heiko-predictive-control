@@ -4,6 +4,8 @@
 
 - Nowy moduł `pump_errors`: czyta sensor integracji `sensor.heiko_heat_pump_error_codes` (kody błędów pompy) i wysyła jedno powiadomienie na kod na epizod (kilka nowych kodów naraz = jedna wiadomość, z polskim opisem). Kod, który zniknął, kończy epizod; stan epizodów w bazie, więc restart add-onu nie dubluje alertów. Stan `unavailable`/`unknown` niczego nie zmienia. Encję można zmienić ustawieniem `heiko_errors_entity` (domyślna w kodzie).
 - Tylko powiadomienie — żadnego zapisu do pompy. Wymaga integracji 1.17.0.
+- Naprawa: restart add-onu po przerwie dłuższej niż 30 min (albo bez znacznika wznowienia) czyta teraz pompę przed powrotem do wartości wyjściowej. Ręczna zmiana nastawy z czasu przerwy przerywa test jako „ręczna zmiana” i nie jest nadpisywana.
+- Naprawa: gdy add-on padł po zapisie ostatniego kroku (powrotu do wartości wyjściowej), a przed zaliczeniem tego kroku, i pompa pokazuje już wartość wyjściową, restart nie przerywa testu (także po przerwie dłuższej niż 30 min): krok jest zaliczany, przerwa trafia do ostrzeżeń, a test kończy się z wynikiem. Inne przypadki niezaliczonego kroku nadal przerywają test z powrotem do wartości wyjściowej.
 
 ## 0.34.0 — Szacowany koniec grzania CWU jako encja HA
 

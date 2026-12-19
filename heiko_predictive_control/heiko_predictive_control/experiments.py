@@ -657,6 +657,18 @@ def _count_uncounted(conn, test):
     return running_test(conn)
 
 
+def _is_uncounted(test, resume, current, expected, last, schedule) -> bool:
+    """Po restarcie pompa pokazuje wartość przyjętego zapisu, którego krok nie został zaliczony (crash przed licznikiem)."""
+    return (resume is not None and current != expected and test["step"] < len(schedule)
+            and current == _after_writes(expected, last))
+
+
+def _is_return_step(test, schedule, current) -> bool:
+    """Niezaliczony krok jest ostatnim krokiem harmonogramu, wraca do wartości wyjściowej i pompa już ją pokazuje."""
+    return (test["step"] == len(schedule) - 1 and _step_value(schedule[-1]) == _baseline(test)
+            and current == _baseline(test))
+
+
 def _abort(conn, settings: dict, test, reason: str, now: datetime, writer, notify, force: bool = False) -> dict:
     """Przerwanie z powrotem do wartości wyjściowej (zmiana ręczna idzie osobną ścieżką w `tick` — bez zapisu)."""
     test = _count_uncounted(conn, test)
@@ -739,12 +751,16 @@ def note_boot(conn, now: datetime) -> None:
         dbm.set_setting(conn, RESUME_KEY, {**resume, "boot": _iso(now)})
 
 
-def recover_on_start(conn, settings: dict, now: datetime, writer=None, notify=None) -> dict | None:
+def recover_on_start(conn, settings: dict, now: datetime, writer=None, notify=None,
+                     get_numeric=ha_client.get_numeric_state) -> dict | None:
     """Po starcie add-onu test z zapisami bez `test_resume` albo po przerwie ujemnej lub dłuższej niż
     `RESTART_MAX_GAP_MIN` jest przerywany z powrotem do wartości wyjściowej; po krótszej o wznowieniu decyduje `tick`
     (przy wyłączonym `heiko_enabled` też przerywa, ale po odczycie — ręcznej zmiany nie nadpisuje).
+    Ręczna zmiana nastawy w czasie przerwy nie jest nadpisywana (przerwanie bez zapisu). Wyjątek: ostatni krok
+    (powrót do wartości wyjściowej) jest już zapisany, a niezaliczony — wtedy test nie jest przerywany, kończy go `tick`.
     Test samych nakładek nic nie zapisuje do pompy, więc wznawia się z bazy; tak samo test, któremu został tylko
     dziennik cykli CWU."""
+    from .testkit import engine
     with _lock:
         test = writing_test(conn)
         if test is None:
@@ -753,10 +769,21 @@ def recover_on_start(conn, settings: dict, now: datetime, writer=None, notify=No
             _clear_setting(conn, RESUME_KEY)
             return None
         resume = _marker(conn, RESUME_KEY, test)
-        if resume is None:
-            return _abort(conn, settings, test, "restart add-onu", now, writer, notify)
-        reason = _restart_abort_reason(resume)
-        return _abort(conn, settings, test, reason, now, writer, notify) if reason else None
+        reason = "restart add-onu" if resume is None else _restart_abort_reason(resume)
+        if reason is None:
+            return None
+        # Przed powrotem do wartości wyjściowej odczyt: ręczna zmiana z przerwy nie może zostać nadpisana (jak w `tick`).
+        target = engine.writes_target(engine.frozen_def(test))[0]
+        current = _current(target, settings, get_numeric)
+        expected, last = _expected(test), _last_writes(conn, test)
+        schedule = json.loads(test["schedule"])
+        uncounted = _is_uncounted(test, resume, current, expected, last, schedule)
+        if uncounted and _is_return_step(test, schedule, current):
+            return None                                   # test skończony (powrót zapisany): dokończy go `tick`, z przerwą w wyniku
+        if current is not None and not uncounted and not _is_own(current, expected, last):
+            return _abort_manual(conn, settings, test, TARGET_WHAT.get(target, "przesunięcia"), current, expected, now,
+                                 notify)
+        return _abort(conn, settings, test, reason, now, writer, notify)
 
 
 def _resumed(conn, settings: dict, test, resume: dict, notify) -> None:
@@ -1004,13 +1031,13 @@ def tick(conn, settings: dict, now: datetime, get_numeric=ha_client.get_numeric_
         lost_since = _read_lost_since(conn, test, current, now)
         expected, last = _expected(test), _last_writes(conn, test)
         schedule = json.loads(test["schedule"])
-        uncounted = (resume is not None and current != expected and test["step"] < len(schedule)
-                     and current == _after_writes(expected, last))
+        uncounted = _is_uncounted(test, resume, current, expected, last, schedule)
+        returned = uncounted and _is_return_step(test, schedule, current)
         stop_reason = None
         if resume:                                        # przerwa: także gdy job `recover_on_start` nie ruszył
             stop_reason = _restart_abort_reason(resume) or (
                 None if settings.get("heiko_enabled") else "restart add-onu przy wyłączonym sterowaniu")
-        if stop_reason:
+        if stop_reason and not returned:                  # powrót już zapisany: przerwa nie kasuje wyniku
             if _only_awaits_dhw_log(conn, test):
                 _clear_setting(conn, RESUME_KEY)
                 resume = None
@@ -1039,6 +1066,16 @@ def tick(conn, settings: dict, now: datetime, get_numeric=ha_client.get_numeric_
             logger.warning("Test #%d: brak odczytu %s — czekam", test["id"], what)
             return {"status": RUNNING, "waiting": f"odczyt {what}"}
         if current != expected:
+            if returned:
+                # crash po zapisie kroku powrotnego, przed licznikiem: pompa pokazuje powrót, test jest skończony
+                conn.execute("UPDATE tests SET step = step + 1 WHERE id = ?", (test["id"],))
+                conn.commit()
+                test = running_test(conn)
+                if resume:
+                    _resumed(conn, settings, test, resume, notify)
+                if engine.needs_dhw_log(defn):                # wynik czeka na dziennik cykli CWU (gałąź wyżej)
+                    return {"status": RUNNING, "waiting": "zapis cykli CWU"}
+                return _complete(conn, settings, test, defn, now, notify, title)
             if uncounted:
                 return _abort(conn, settings, test, "restart add-onu (zapis bez zaliczonego kroku)", now, writer, notify,
                               force=current != _baseline(test))

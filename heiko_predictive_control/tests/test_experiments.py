@@ -1086,7 +1086,7 @@ def test_start_blocked_for_energy_measure_without_pump_energy_entity(conn, measu
 def _restart(conn, pump, boot, settings=SETTINGS):
     """Start add-onu jak w `main`: `note_boot` przed schedulerem, chwilę później `recover_on_start`."""
     ex.note_boot(conn, boot)
-    return ex.recover_on_start(conn, settings, boot + timedelta(seconds=15), pump.writer, pump.notify)
+    return ex.recover_on_start(conn, settings, boot + timedelta(seconds=15), pump.writer, pump.notify, pump.get_numeric)
 
 
 def _resumable(conn) -> Pump:
@@ -1709,3 +1709,90 @@ def test_boot_clears_missing_reading_marker(conn):
     _tick(conn, pump, _at(6, 10))
     _restart(conn, pump, _at(6, 20))
     assert _tick(conn, pump, _at(6, 45))["status"] == ex.RUNNING
+
+
+# ── E3: restart po długiej przerwie czyta pompę; crash po zapisie kroku powrotnego ───────────────────────────────
+
+def test_long_gap_with_manual_change_aborts_manually_without_write(conn):
+    pump = _resumable(conn)
+    pump.shift = 2.0                                                  # ręczna zmiana w przerwie
+    out = _restart(conn, pump, _at(6, 40))
+    assert out["status"] == ex.ABORTED and out["reason"] == "ręczna zmiana"
+    assert pump.calls == [] and pump.shift == 2.0 and dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+    assert _test(conn)["status"] == ex.ABORTED
+
+
+def test_missing_resume_marker_with_manual_change_aborts_without_write(conn):
+    pump = _resumable(conn)
+    dbm.set_setting(conn, ex.ALIVE_KEY, {"test_id": 99, "at": "2026-10-07T06:05:00"})
+    pump.shift = 2.0
+    out = _restart(conn, pump, _at(6, 10))
+    assert out["reason"] == "ręczna zmiana" and pump.calls == [] and pump.shift == 2.0
+
+
+def test_long_gap_with_pump_on_test_value_restores_baseline(conn):
+    pump = _resumable(conn)                                           # pompa na −1 = wartość testu
+    out = _restart(conn, pump, _at(6, 40))
+    assert out["status"] == ex.ABORTED and "przerwa 35 min" in out["reason"]
+    assert pump.calls == [("number", "set_value", {"entity_id": SHIFT, "value": 0.0})] and pump.shift == 0.0
+
+
+def test_long_gap_with_unreadable_pump_restores_baseline_as_before(conn):
+    pump = _resumable(conn)
+    _lose_reading(pump)
+    out = _restart(conn, pump, _at(6, 40))
+    assert out["status"] == ex.ABORTED and "restart" in out["reason"]
+    assert pump.calls == [("number", "set_value", {"entity_id": SHIFT, "value": 0.0})]
+
+
+def test_p0_long_gap_with_manual_change_aborts_without_write(conn):
+    pump, m2 = _p0_on_5_5(conn)
+    ex.note_boot(conn, m2 + timedelta(minutes=60))
+    pump.vals[RUN] = 3.0                                              # ręczna zmiana jednej encji
+    out = ex.recover_on_start(conn, P0_SETTINGS, m2 + timedelta(minutes=61), pump.writer, pump.notify, pump.get_numeric)
+    assert out["status"] == ex.ABORTED and out["reason"] == "ręczna zmiana"
+    assert pump.log == [] and pump.vals[RUN] == 3.0
+
+
+def _crash_after_return_write(conn, last_step_value=0.0) -> Pump:
+    """Ostatni krok harmonogramu (powrót do 0) zapisany, crash przed licznikiem kroku."""
+    pump = _resumable(conn)
+    _next_steps(conn, (6, 10, last_step_value))
+    assert _tick(conn, pump, _at(6, 10))["wrote"] == last_step_value
+    conn.execute("UPDATE tests SET step = 1")
+    conn.commit()
+    pump.calls.clear()
+    return pump
+
+
+def test_crash_after_return_write_completes_test_with_result(conn):
+    pump = _crash_after_return_write(conn)
+    assert _restart(conn, pump, _at(6, 15)) is None
+    out = _tick(conn, pump, _at(6, 16))
+    assert out["status"] == ex.DONE and out["result"] is not None
+    assert pump.calls == [] and pump.shift == 0.0 and _test(conn)["status"] == ex.DONE and _test(conn)["step"] == 2
+
+
+def test_crash_before_return_write_resumes_as_before(conn):
+    pump = _resumable(conn)
+    _next_steps(conn, (6, 10, 0.0))
+    _restart(conn, pump, _at(6, 8))
+    out = _tick(conn, pump, _at(6, 9))                                # pompa nadal na −1, krok powrotny jeszcze przed nami
+    assert out["status"] == ex.RUNNING and pump.calls == []
+    assert _tick(conn, pump, _at(6, 10))["wrote"] == 0.0
+
+
+def test_crash_after_return_write_with_long_gap_still_completes_with_result(conn):
+    pump = _crash_after_return_write(conn)
+    assert _restart(conn, pump, _at(6, 50)) is None                  # przerwa 40 min
+    out = _tick(conn, pump, _at(6, 51))
+    assert out["status"] == ex.DONE and out["result"] is not None
+    assert pump.calls == [] and _test(conn)["step"] == 2
+    assert any("Przerwa w działaniu add-onu: 07.10 06:10–06:50" in w for w in out["result"]["warnings"])
+
+
+def test_long_gap_with_unconfirmed_earlier_write_is_not_a_manual_change(conn):
+    pump = _unconfirmed_before_restart(conn, confirm=False)           # zapis −1 niepotwierdzony, pompa nadal na 0
+    out = _restart(conn, pump, _at(6, 50))
+    assert out["status"] == ex.ABORTED and out["reason"].startswith("restart add-onu")
+    assert pump.shift == 0.0
