@@ -17,6 +17,8 @@ from .summaries import day_bounds
 logger = logging.getLogger(__name__)
 
 STATE_KEY = "day_anomaly_state"
+RETRY_KEY = "day_anomaly_retry"
+RETRY_S = 3600
 AMBIENT_KEY = "ambient_air_temperature"
 MIN_HOUR = 6                 # przed 06:00 doba w daily_summary/telemetrii jeszcze niekompletna
 MIN_HDD = 3.0
@@ -89,6 +91,11 @@ def _save(conn, day: date) -> None:
     dbm.set_setting(conn, STATE_KEY, {"last_day": day.isoformat()})
 
 
+def _retry_later(conn, day: date, now: datetime) -> None:
+    """Ponowna ocena nie częściej niż co godzinę (baza 30 dób to ~150 zapytań); osobny klucz, `last_day` bez zmian."""
+    dbm.set_setting(conn, RETRY_KEY, {"day": day.isoformat(), "at": now.timestamp() + RETRY_S})
+
+
 def check(conn, settings: dict, now: datetime, notify=ha_client.notify) -> dict | None:
     """Ocena wczorajszej doby. Zwraca {"day", "kwh", "expected_kwh", "pct"} przy alarmie, w przeciwnym razie None."""
     try:
@@ -104,21 +111,18 @@ def check(conn, settings: dict, now: datetime, notify=ha_client.notify) -> dict 
     if vacation.is_active(settings, day) or vacation.is_active(settings, now.date()) or _is_test_day(conn, day):
         _save(conn, day)
         return None
-    kwh = _day_kwh(conn, day)
-    if kwh is None or kwh <= 0:
+    profile = _day_profile(conn, day, tz)
+    if profile is None:
         _save(conn, day)
         return None
-    mean, n = day_mean_temp(conn, day, tz)
-    if mean is None or n < MIN_SAMPLES:
-        _save(conn, day)
-        return None
-    hdd = max(0.0, HEATING_MAX_OUTDOOR_C - mean)
-    if hdd < MIN_HDD:
-        _save(conn, day)
+    kwh, hdd, mean = profile["kwh"], profile["hdd"], profile["mean"]
+    retry = dbm.get_setting(conn, RETRY_KEY) or {}
+    if retry.get("day") == day.isoformat() and now.timestamp() < retry.get("at", 0):
         return None
     rate, nb = baseline_rate(conn, day, tz)
     if rate is None or nb < MIN_BASELINE:
-        logger.info("Anomalia doby %s: za mało dób bazy (%d), próba przy następnym cyklu", day, nb)
+        logger.info("Anomalia doby %s: za mało dób bazy (%d), kolejna próba za godzinę", day, nb)
+        _retry_later(conn, day, now)
         return None
     expected = rate * hdd
     over = (kwh / expected - 1.0) * 100.0
@@ -129,7 +133,8 @@ def check(conn, settings: dict, now: datetime, notify=ha_client.notify) -> dict 
     msg = f"Doba {day.isoformat()}: {kwh:.1f} kWh, model {expected:.1f} kWh, średnia T zewn. {mean:.1f} °C"
     service = settings.get("notify_service", "")
     if service and not notify(service, title, msg):
-        logger.warning("Anomalia doby: powiadomienie nie wyszło, ponowię przy następnym cyklu: %s", msg)
+        logger.warning("Anomalia doby: powiadomienie nie wyszło, ponowię za godzinę: %s", msg)
+        _retry_later(conn, day, now)
         return None
     _save(conn, day)
     logger.warning("Anomalia doby%s: %s", "" if service else " (brak notify_service, bez powiadomienia)", msg)

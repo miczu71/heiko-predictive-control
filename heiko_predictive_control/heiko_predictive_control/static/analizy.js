@@ -12,13 +12,16 @@ const tile = (label, value, sub) => `<div class="cwu-tile"><span class="cwu-tile
 const table = (head, rows) => `<div class="k-scroll"><table class="day-table"><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead>`
   + `<tbody>${rows.map(r => `<tr>${r.map((c, i) => i === 0 ? `<th scope="row">${c}</th>` : `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 
+const BANDS = ["<35", "35-45", ">=45"];
+const gridTable = grid => {
+  const g = grid || {};
+  const rows = byTemp(g).map(k => [`${esc(cls(k))} °C`, ...BANDS.map(b => { const c = g[k][b]; return c ? `${nf(c.mean)} (${c.n})` : NA; })]);
+  return rows.length ? table(["T zewn.", "T wody <35", "35–45", "≥45"], rows) : "";
+};
+
 function renderCop(r) {
   const reg = r && r.regression;
-  if (!reg) {
-    const g = (r && r.grid) || {};
-    const gr = byTemp(g).map(k => [`${esc(cls(k))} °C`, ...["<35", "35-45", ">=45"].map(b => { const c = g[k][b]; return c ? `${nf(c.mean)} (${c.n})` : NA; })]);
-    return none("krzywa COP (za mało próbek grzania z pracującą sprężarką).") + (gr.length ? table(["T zewn.", "T wody <35", "35–45", "≥45"], gr) : "");
-  }
+  if (!reg) return none("krzywa COP (za mało próbek grzania z pracującą sprężarką).") + gridTable(r && r.grid);
   const water = reg.reliable_water;
   const ins = water
     ? `COP zmienia się o ${num(reg.pct_per_out_c, 1)} % na 1 °C T zewn. i o ${num(reg.pct_per_water_c, 1)} % na 1 °C T wody.`
@@ -28,10 +31,7 @@ function renderCop(r) {
   const tiles = `<div class="cwu-tiles">${tile("Średni COP", num(reg.mean_cop), `n = ${reg.n}`)}`
     + `${tile("% COP na 1 °C T zewn.", `${num(reg.pct_per_out_c, 1)} %`, `zakres ${esc(rng(reg.out_range))}`)}`
     + `${tile("% COP na 1 °C T wody", `${num(reg.pct_per_water_c, 1)} %`, `${badge} zakres ${esc(rng(reg.water_range))}`)}</div>`;
-  const bands = ["<35", "35-45", ">=45"];
-  const grid = (r && r.grid) || {};
-  const rows = byTemp(grid).map(k => [`${esc(cls(k))} °C`, ...bands.map(b => { const c = grid[k][b]; return c ? `${nf(c.mean)} (${c.n})` : NA; })]);
-  return HPC.insight(ins) + tiles + (rows.length ? table(["T zewn.", "T wody <35", "35–45", "≥45"], rows) : none("siatka COP (komórki z n < 5 pominięte)."));
+  return HPC.insight(ins) + tiles + (gridTable(r.grid) || none("siatka COP (komórki z n < 5 pominięte)."));
 }
 
 function renderCycling(r) {

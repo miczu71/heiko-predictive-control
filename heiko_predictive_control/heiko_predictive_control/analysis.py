@@ -15,6 +15,7 @@ from . import catalog, ha_client, heating_runs, summaries, telemetry
 from .comfort import min_room_entities
 from .floor_learn import HEATING_MAX_OUTDOOR_C, HEATING_MONTHS, season_window
 from . import tariff_feed
+from .dhw_model import _solve
 from .kpi import baseline_from_stats, outdoor_class, zones_from_db
 
 logger = logging.getLogger(__name__)
@@ -206,24 +207,6 @@ def telemetry_cop_rows(conn) -> list[tuple[float, float, float]]:
            ORDER BY c.ts"""
     ).fetchall()
     return [(float(r[0]), float(r[1]), float(r[2])) for r in rows]
-
-
-def _solve(a: list[list[float]], b: list[float]) -> list[float] | None:
-    """Gauss-Jordan z częściowym wyborem pivota; None gdy macierz (prawie) osobliwa."""
-    n = len(b)
-    m = [row[:] + [b[i]] for i, row in enumerate(a)]
-    scale = max(abs(x) for row in a for x in row) or 1.0
-    for col in range(n):
-        piv = max(range(col, n), key=lambda r: abs(m[r][col]))
-        if abs(m[piv][col]) <= 1e-10 * scale:
-            return None
-        m[col], m[piv] = m[piv], m[col]
-        for r in range(n):
-            if r != col:
-                f = m[r][col] / m[col][col]
-                for k in range(col, n + 1):
-                    m[r][k] -= f * m[col][k]
-    return [m[i][n] / m[i][i] for i in range(n)]
 
 
 def cop_regression(rows: list[tuple[float, float, float]]) -> dict | None:

@@ -149,7 +149,8 @@ def test_notify_failure_does_not_save_last_day():
     assert len(sink.sent) == 1
     assert _state(conn) is None
     sink.ok = True
-    res = day_anomaly.check(conn, SETTINGS, NOW, notify=sink)
+    assert day_anomaly.check(conn, SETTINGS, NOW, notify=sink) is None and len(sink.sent) == 1   # throttling: raz na godzinę
+    res = day_anomaly.check(conn, SETTINGS, NOW + timedelta(minutes=61), notify=sink)
     assert res is not None and len(sink.sent) == 2
 
 
