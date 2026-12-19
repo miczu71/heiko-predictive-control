@@ -70,4 +70,7 @@ Poprawki do tabeli etapów (zastępują ją tam, gdzie się różnią):
 ## Status etapów
 - E0 ZROBIONE (19.12): plan w repo, decyzje z wywiadu.
 - E1 ZROBIONE (19.12): przegląd danych (wyżej); weryfikacja: `quick_check` kopii bazy ok, liczby w `/config/docs/ANALIZA_E1_0_36_dane.md`. Commit a7efddb (lokalnie, bez push).
-- Dalej: E2 (A2 na Tuo/Tc). E3–E7 kolejno, E8 od 29.12.
+- E2 ZROBIONE (19.12): `report["cop_curve_cond"]` (tc, tuo), commit f5c6a0c (lokalnie, bez push). Weryfikacja:
+  test_analysis 47 (verifier APPROVE), test_web 124, test_no_pump_writes 44; test wsteczny w
+  `/config/docs/ANALIZA_E2_0_36_cop_obieg.md`. Tc wyszedł ze znakiem sprzecznym z fizyką, więc Doradca liczby nie dostaje.
+- Dalej: E3 (F, częstotliwość). E4–E7 kolejno, E8 od 29.12.
