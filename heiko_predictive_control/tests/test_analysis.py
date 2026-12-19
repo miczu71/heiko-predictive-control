@@ -847,3 +847,159 @@ def test_compute_report_floor_fit_missing_gives_gap(tmp_path):
     report = _floor_report(conn)
     assert "floor_fit" not in report
     assert _floor_lines(report) == ([], ["Trafność modelu podłogi: brak dopasowanego modelu albo za mało cykli."])
+
+
+# --- H: potencjał PV dla planera (pv_shift) ---
+GRID = "sensor.grid_power"
+PV_SETTINGS = {**SETTINGS, "timezone": "Europe/Warsaw", "grid_power_entity": GRID}
+
+
+def _pv_day(conn, day, cycles=96, export_w=2000.0, surplus_rce=0.2):
+    """Doba cykli co 15 min od północy. Grzanie: 00:00–05:00 tanio (20×0,2 kWh po 0,6 zł), 06:00–08:00 w szczycie
+    (8×0,5 kWh po 1,2 zł), 10:00–11:00 przy nadwyżce (4×0,1 kWh); 10:00–12:00 oddawanie `export_w`, poza tym pobór.
+    Próbki sieci przesunięte o 5 min od cyklu."""
+    for i in range(cycles):
+        ts = day + timedelta(minutes=15 * i)
+        peak, surplus = 24 <= i < 32, 40 <= i < 48
+        grid_kwh = 0.2 if i < 20 else 0.5 if peak else 0.1 if 40 <= i < 44 else 0.0
+        dbm.insert_cycle(conn, {"ts": ts.isoformat(), "loop": "heiko", "active_profile": "komfort", "write_enabled": 0,
+                                "tariff_peak": int(peak), "price_pln_kwh": 1.2 if peak else 0.6,
+                                "heating_active": int(grid_kwh > 0), "energy_kwh": grid_kwh, "grid_kwh": grid_kwh,
+                                "rce_pln_kwh": surplus_rce if surplus else 0.3})
+        _put(conn, int(ts.replace(tzinfo=TZ).timestamp()) + 300, {GRID: export_w if surplus else -500.0})
+
+
+def _pv_db(tmp_path, days=1, **kw):
+    conn = dbm.get_conn(str(tmp_path / "pv.db"))
+    dbm.migrate(conn)
+    conn.execute("PRAGMA synchronous=OFF")                                  # tysiące commitów syntetycznych cykli
+    for d in range(days):
+        _pv_day(conn, datetime(2026, 12, 1) + timedelta(days=d), **kw)
+    return conn
+
+
+def _pv_capacity(conn):
+    """Zmierzona podłoga g = 0,25 i COP = 4 → pas 1 °C to 1 kWh elektryczna na dobę."""
+    dbm.set_setting(conn, "floor_model_state", fm.FloorModel(g=0.25, identified=True).as_dict())
+    for i in range(3):
+        _put(conn, 1000 + i, _cop_row(cop=4.0))
+
+
+def test_pv_shift_both_variants_by_hand(tmp_path):
+    conn = _pv_db(tmp_path)
+    out = an.pv_shift(conn, PV_SETTINGS, TZ)
+    conn.close()
+    assert out == {"days": 1, "reliable": False, "min_export_kw": 0.5, "cap_kwh_day": None, "cop": None,
+                   "heating_grid_kwh": 8.4,
+                   "surplus": {"hours": 2.0, "surplus_kwh": 4.0, "shiftable_kwh": 8.0, "kwh": 4.0, "pln": 2.8},
+                   "cheap": {"shiftable_kwh": 4.0, "kwh": 4.0, "pln": 2.4},
+                   "months": {"2026-12": {"days": 1, "surplus_kwh": 4.0, "surplus_pln": 2.8,
+                                          "cheap_kwh": 4.0, "cheap_pln": 2.4}}}
+
+
+def test_pv_shift_capacity_limits_both_variants(tmp_path):
+    conn = _pv_db(tmp_path)
+    _pv_capacity(conn)
+    out = an.pv_shift(conn, PV_SETTINGS, TZ)
+    wider = an.pv_shift(conn, {**PV_SETTINGS, "heiko_comfort_band_day_c": 2.0}, TZ)
+    dbm.set_setting(conn, "floor_model_state", fm.FloorModel(g=0.25, identified=False).as_dict())
+    unmeasured = an.pv_shift(conn, PV_SETTINGS, TZ)
+    conn.close()
+    assert out["cap_kwh_day"] == 1.0 and out["cop"] == 4.0
+    assert (out["surplus"]["kwh"], out["surplus"]["pln"]) == (1.0, 0.7)
+    assert (out["cheap"]["kwh"], out["cheap"]["pln"]) == (1.0, 0.6)
+    assert wider["cap_kwh_day"] == 2.0 and wider["surplus"]["kwh"] == 2.0
+    assert unmeasured["cap_kwh_day"] is None and unmeasured["surplus"]["kwh"] == 4.0
+
+
+def test_pv_shift_surplus_capped_by_pump_power(tmp_path):
+    conn = _pv_db(tmp_path)
+    for i in range(20):
+        _put(conn, 5000 + i, {"electrical_power": 1000.0})
+    for i in range(200):
+        _put(conn, 9000 + i, {"electrical_power": 50.0})                      # bezczynność nie liczy się do percentyla
+    out = an.pv_shift(conn, PV_SETTINGS, TZ)
+    conn.close()
+    assert out["surplus"]["surplus_kwh"] == 2.0 and out["surplus"]["kwh"] == 2.0
+
+
+def test_pv_shift_export_threshold_from_settings(tmp_path):
+    conn = _pv_db(tmp_path)
+    out = an.pv_shift(conn, {**PV_SETTINGS, "pv_shift_min_export_kw": 3.0}, TZ)
+    conn.close()
+    assert out["min_export_kw"] == 3.0
+    assert out["surplus"] == {"hours": 0.0, "surplus_kwh": 0.0, "shiftable_kwh": 8.4, "kwh": 0.0, "pln": 0.0}
+
+
+def test_pv_shift_negative_gain_counts_as_zero(tmp_path):
+    conn = _pv_db(tmp_path, surplus_rce=2.0)
+    out = an.pv_shift(conn, PV_SETTINGS, TZ)
+    conn.close()
+    assert (out["surplus"]["kwh"], out["surplus"]["pln"]) == (0.0, 0.0)
+    assert (out["cheap"]["kwh"], out["cheap"]["pln"]) == (4.0, 2.4)
+
+
+def test_pv_shift_skips_incomplete_and_summer_days(tmp_path):
+    conn = _pv_db(tmp_path)
+    _pv_day(conn, datetime(2026, 12, 2), cycles=79)
+    _pv_day(conn, datetime(2026, 7, 1))
+    _pv_day(conn, datetime(2026, 12, 3))
+    conn.execute("UPDATE cycles SET rce_pln_kwh = NULL WHERE ts >= '2026-12-03' AND ts < '2026-12-03T05'")   # 76 kompletnych
+    out = an.pv_shift(conn, PV_SETTINGS, TZ)
+    conn.close()
+    assert out["days"] == 1 and out["heating_grid_kwh"] == 8.4 and list(out["months"]) == ["2026-12"]
+
+
+def test_pv_shift_none_without_data(tmp_path):
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    assert an.pv_shift(conn, PV_SETTINGS, TZ) is None                       # pusta baza
+    _pv_day(conn, datetime(2026, 12, 1))
+    assert an.pv_shift(conn, {**PV_SETTINGS, "grid_power_entity": ""}, TZ) is None
+    assert an.pv_shift(conn, {**PV_SETTINGS, "grid_power_entity": "sensor.other"}, TZ) is None
+    conn.close()
+
+
+def _pv_report(conn):
+    report = an.compute_report(conn, PV_SETTINGS, datetime(2026, 12, 19, 12, 0),
+                               get_statistics=lambda *a, **k: None, get_states=lambda: [])
+    conn.close()
+    return report
+
+
+def _pv_lines(report):
+    return ([i for i in report["ideas"] if i.startswith("PV i taryfa")],
+            [g for g in report["data_gaps"] if g.startswith("Potencjał PV")])
+
+
+def test_compute_report_pv_shift_reliable_gives_idea(tmp_path):
+    conn = _pv_db(tmp_path, days=14)
+    _pv_capacity(conn)
+    report = _pv_report(conn)
+    assert report["pv_shift"]["reliable"] is True and report["pv_shift"]["days"] == 14
+    assert _pv_lines(report) == (
+        ["PV i taryfa: na 14 dobach grzewczych najwyżej 14 kWh (ok. 9.80 zł) grzania dało się przenieść na "
+         "nadwyżkę PV, a bez PV — ze szczytu na tanią strefę najwyżej 14 kWh (ok. 8.40 zł); to górne granice, "
+         "nie obietnica (warianty się nie sumują)."],
+        ["Potencjał PV to górna granica: oddawanie widziane za baterią i zużyciem domu, próbka co 15 min; "
+         "pomija kolejność godzin w dobie i straty z cieplejszego domu."])
+
+
+def test_compute_report_pv_shift_without_capacity_gives_gap(tmp_path):
+    report = _pv_report(_pv_db(tmp_path, days=14))
+    assert report["pv_shift"]["reliable"] is False
+    assert _pv_lines(report) == ([], ["Potencjał PV: bez zmierzonej pojemności podłogi (albo COP) wynik nie jest wnioskiem."])
+
+
+def test_compute_report_pv_shift_few_days_gives_gap(tmp_path):
+    conn = _pv_db(tmp_path, days=13)
+    _pv_capacity(conn)
+    assert _pv_lines(_pv_report(conn)) == ([], ["Potencjał PV: za mało dób na wniosek (13)."])
+
+
+def test_compute_report_without_pv_data_gives_gap(tmp_path):
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    report = _pv_report(conn)
+    assert "pv_shift" not in report
+    assert _pv_lines(report) == ([], ["Potencjał PV: za mało dób z kompletem danych o grzaniu i oddawaniu do sieci."])

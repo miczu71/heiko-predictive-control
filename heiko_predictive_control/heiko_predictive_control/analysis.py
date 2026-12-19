@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import statistics
+from bisect import bisect_left
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -39,6 +40,9 @@ TANK_AMBIENT_C = 20.0      # przyjęta temperatura otoczenia zasobnika (do strat
 COND_MIN_DAYS = 14         # minimum dób z próbkami, by krzywa COP(Tc)/COP(Tuo) była wiarygodna
 FLOOR_FIT_DAYS = 14         # okno cykli, na których model podłogi był dopasowany (przed `fitted_at`)
 FLOOR_WEEK_MIN_CYCLES = 96  # minimum kompletnych cykli w bloku 7 dób
+PV_SHIFT_MIN_EXPORT_KW = 0.5  # oddawanie od tej mocy = cykl z nadwyżką PV (nadpisuje `pv_shift_min_export_kw`)
+PV_DAY_MIN_CYCLES = 80       # minimum kompletnych cykli, by doba liczyła się do potencjału PV
+PV_MATCH_S = 450             # największy odstęp próbki sieci od cyklu (s)
 COND_VARIANTS = (          # (klucz raportu, klucz telemetrii, granice pasm siatki °C)
     ("tc", "condenser_temperature", (22, 24)),
     ("tuo", "outdoor_unit_outlet_temperature", (27, 32)),
@@ -370,6 +374,97 @@ def floor_fit(conn, now: datetime) -> dict | None:
             "out_of_sample": oos, "weekly": weekly}
 
 
+def _pv_days(conn, grid: list[tuple[int, float]], tz: ZoneInfo) -> dict[date, list[tuple]]:
+    """Doby grzewcze z ≥ PV_DAY_MIN_CYCLES kompletnych cykli: (cykl, eksport kW z najbliższej próbki sieci)."""
+    times = [t for t, _ in grid]
+    days: dict[date, list[tuple]] = {}
+    for r in conn.execute("SELECT ts, heating_active, energy_kwh, grid_kwh, tariff_peak, price_pln_kwh, rce_pln_kwh "
+                          "FROM cycles WHERE loop = 'heiko' ORDER BY id"):
+        local = datetime.fromisoformat(r["ts"])
+        if local.month not in HEATING_MONTHS or any(
+                r[k] is None for k in ("energy_kwh", "grid_kwh", "price_pln_kwh", "rce_pln_kwh")):
+            continue
+        ts = (local if local.tzinfo else local.replace(tzinfo=tz)).timestamp()
+        i = bisect_left(times, ts)
+        near = min(grid[max(i - 1, 0):i + 1], key=lambda p: abs(p[0] - ts), default=None)
+        if near is None or abs(near[0] - ts) > PV_MATCH_S:
+            continue
+        days.setdefault(local.date(), []).append((r, max(0.0, near[1]) / 1000))
+    return {d: rows for d, rows in sorted(days.items()) if len(rows) >= PV_DAY_MIN_CYCLES}
+
+
+def _source_price(rows: list) -> float:
+    """Średnia cena cykli ważona energią z sieci; 0 bez energii."""
+    kwh = sum(r["grid_kwh"] for r in rows)
+    return sum(r["grid_kwh"] * r["price_pln_kwh"] for r in rows) / kwh if kwh else 0.0
+
+
+def pv_shift(conn, settings: dict, tz: ZoneInfo) -> dict | None:
+    """Górna granica energii grzania z sieci do przeniesienia w obrębie doby: `surplus` = na godziny oddawania
+    do sieci, `cheap` = ze szczytu taryfy na najtańszą cenę doby (bez PV). `kwh` = przeniesione. Bez dób None."""
+    key = settings.get("grid_power_entity")
+    days = _pv_days(conn, _telemetry_series(conn, key), tz) if key else {}
+    if not days:
+        return None
+    min_kw = float(settings.get("pv_shift_min_export_kw", PV_SHIFT_MIN_EXPORT_KW))
+    power = sorted(v for _, v in _telemetry_series(conn, "electrical_power") if v > 100)
+    pmax_kw = percentile(power, 0.95) / 1000 if power else None
+    samples = _telemetry_cop_samples(conn, "compressor_frequency")
+    cop = min(max(sum(r[1] for r in samples) / len(samples), 1.5), 6.0) if samples else None
+    model = load_model(conn)
+    cap = None
+    if model.identified and model.g > 0 and cop is not None:
+        cap = float(settings.get("heiko_comfort_band_day_c", 1.0)) / model.g / cop
+
+    def limit(*values: float) -> float:
+        return min(values) if cap is None else min(cap, *values)
+
+    heating_grid = 0.0
+    surplus = dict.fromkeys(("hours", "surplus_kwh", "shiftable_kwh", "kwh", "pln"), 0.0)
+    cheap = dict.fromkeys(("shiftable_kwh", "kwh", "pln"), 0.0)
+    months: dict[str, dict] = {}
+    for day, rows in days.items():
+        heating = [(r, e) for r, e in rows if r["heating_active"]]
+        heating_grid += sum(r["grid_kwh"] for r, _ in heating)
+        over = [(r, e) for r, e in rows if e >= min_kw]
+        over_kwh = sum((e if pmax_kw is None else min(e, pmax_kw)) * 0.25 for _, e in over)
+
+        source = [r for r, e in heating if e < min_kw]
+        a_shiftable = sum(r["grid_kwh"] for r in source)
+        a_kwh, a_pln = limit(a_shiftable, over_kwh), 0.0
+        if over:
+            rce = sum(max(r["rce_pln_kwh"], 0.0) for r, _ in over) / len(over)
+            a_pln = a_kwh * (_source_price(source) - rce)
+        if a_pln < 0:
+            a_kwh, a_pln = 0.0, 0.0
+
+        peak = [r for r, _ in heating if r["tariff_peak"] == 1]
+        b_shiftable = sum(r["grid_kwh"] for r in peak)
+        b_kwh = limit(b_shiftable)
+        b_pln = b_kwh * (_source_price(peak) - min(r["price_pln_kwh"] for r, _ in rows)) if b_kwh else 0.0
+
+        for total, part in ((surplus, {"hours": len(over) * 0.25, "surplus_kwh": over_kwh,
+                                       "shiftable_kwh": a_shiftable, "kwh": a_kwh, "pln": a_pln}),
+                            (cheap, {"shiftable_kwh": b_shiftable, "kwh": b_kwh, "pln": b_pln})):
+            for k, v in part.items():
+                total[k] += v
+        m = months.setdefault(day.isoformat()[:7], {"days": 0, "surplus_kwh": 0.0, "surplus_pln": 0.0,
+                                                    "cheap_kwh": 0.0, "cheap_pln": 0.0})
+        m["days"] += 1
+        m["surplus_kwh"] += a_kwh
+        m["surplus_pln"] += a_pln
+        m["cheap_kwh"] += b_kwh
+        m["cheap_pln"] += b_pln
+
+    def rounded(values: dict) -> dict:
+        return {k: v if k == "days" else _r(v, 2 if k.endswith("pln") else 1) for k, v in values.items()}
+
+    return {"days": len(days), "reliable": len(days) >= COND_MIN_DAYS and cap is not None, "min_export_kw": min_kw,
+            "cap_kwh_day": _r(cap, 2), "cop": _r(cop, 2), "heating_grid_kwh": _r(heating_grid, 1),
+            "surplus": rounded(surplus), "cheap": rounded(cheap),
+            "months": {k: rounded(v) for k, v in months.items()}}
+
+
 def _iso_utc(s: str) -> datetime:
     t = datetime.fromisoformat(s)
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
@@ -554,6 +649,12 @@ def ideas(report: dict, offpeak_h: int | None = None) -> list[str]:
     if oos and oos["reliable"] and oos["h6"]["rmse"] >= oos["h6"]["persist"]:
         out.append(f"Model podłogi: na {oos['days']} dobach spoza dopasowania prognoza 6 h myli się o {oos['h6']['rmse']:.2f} °C — "
                    f"nie lepiej niż „temperatura się nie zmieni” ({oos['h6']['persist']:.2f} °C); plan oparty na tym modelu traktuj ostrożnie.")
+    pv = report.get("pv_shift")
+    if pv and pv["reliable"] and (pv["surplus"]["pln"] > 0 or pv["cheap"]["pln"] > 0):
+        a, b = pv["surplus"], pv["cheap"]
+        out.append(f"PV i taryfa: na {pv['days']} dobach grzewczych najwyżej {a['kwh']:.0f} kWh (ok. {a['pln']:.2f} zł) grzania "
+                   f"dało się przenieść na nadwyżkę PV, a bez PV — ze szczytu na tanią strefę najwyżej {b['kwh']:.0f} kWh "
+                   f"(ok. {b['pln']:.2f} zł); to górne granice, nie obietnica (warianty się nie sumują).")
     return out
 
 
@@ -637,6 +738,16 @@ def data_gaps(report: dict, now: datetime) -> list[str]:
         gaps.append("Trafność modelu podłogi: brak dopasowanego modelu albo za mało cykli.")
     elif not floor["out_of_sample"]["reliable"]:
         gaps.append(f"Trafność modelu podłogi: za mało dób spoza dopasowania na wniosek ({floor['out_of_sample']['days']}).")
+    pv = report.get("pv_shift")
+    if not pv:
+        gaps.append("Potencjał PV: za mało dób z kompletem danych o grzaniu i oddawaniu do sieci.")
+    elif pv["reliable"]:
+        gaps.append("Potencjał PV to górna granica: oddawanie widziane za baterią i zużyciem domu, próbka co 15 min; "
+                    "pomija kolejność godzin w dobie i straty z cieplejszego domu.")
+    elif pv["cap_kwh_day"] is None:
+        gaps.append("Potencjał PV: bez zmierzonej pojemności podłogi (albo COP) wynik nie jest wnioskiem.")
+    else:
+        gaps.append(f"Potencjał PV: za mało dób na wniosek ({pv['days']}).")
     if not report.get("cycling"):
         gaps.append("Brak taktowania — za mało biegów podłogówki w klasach T zewn.")
     if not report.get("rooms"):
@@ -689,6 +800,9 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
     fit = floor_fit(conn, now)
     if fit:
         report["floor_fit"] = fit
+    pv = pv_shift(conn, settings, tz)
+    if pv:
+        report["pv_shift"] = pv
     report["rooms"] = room_dynamics(telemetry_room_samples(conn, zones, settings.get("grid_power_entity") or None, tz))
     report["cycling"] = cycling_by_class(heating_runs.load_runs(conn, days=365))
     cycle_rows = conn.execute("SELECT data FROM dhw_cycles ORDER BY start").fetchall()
