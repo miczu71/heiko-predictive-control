@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.35.0] - unreleased — Alert błędów pompy
+
+- Nowy moduł `pump_errors`: czyta sensor integracji `sensor.heiko_heat_pump_error_codes` (kody błędów pompy) i wysyła jedno powiadomienie na kod na epizod (kilka nowych kodów naraz = jedna wiadomość, z polskim opisem). Kod, który zniknął, kończy epizod; stan epizodów w bazie, więc restart add-onu nie dubluje alertów. Stan `unavailable`/`unknown` niczego nie zmienia. Encję można zmienić ustawieniem `heiko_errors_entity` (domyślna w kodzie).
+- Tylko powiadomienie — żadnego zapisu do pompy. Wymaga integracji 1.17.0.
+
 ## 0.34.0 — Szacowany koniec grzania CWU jako encja HA
 
 - Nowy sensor `sensor.heiko_predictive_control_cwu_koniec_grzania_szac` (data i godzina, `device_class: timestamp`): kiedy pompa skończy grzać CWU. Co minutę przeliczany z bieżącego tempa grzania; **każda zmiana godziny (z dokładnością do minuty) jest publikowana od razu**. Poza grzaniem CWU stan to `unknown`. Atrybuty: pozostałe minuty, minuta cyklu, temperatura i cel, czy weszła grzałka AH, źródło modelu i skuteczność (błąd w koszykach czasu do końca).

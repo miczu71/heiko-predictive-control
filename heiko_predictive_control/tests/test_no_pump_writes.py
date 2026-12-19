@@ -8,13 +8,13 @@ import inspect
 import pytest
 
 from heiko_predictive_control import (advisor, analysis, catalog, comfort, cycle, dhw_cycles, experiments, floor_learn,
-                                       g13_exec, floor_model, floor_plan, kpi, live, publisher, summaries, tail_cut, telemetry, web, season,
+                                       g13_exec, pump_errors, floor_model, floor_plan, kpi, live, publisher, summaries, tail_cut, telemetry, web, season,
                                        weekly_report, day_extras, day_summary, timeline)
 from heiko_predictive_control.analyzers import anomalies, curve, dhw, dhw_slot
 import heiko_predictive_control.analyzers as analyzers_pkg
 from heiko_predictive_control.testkit import compat, defs, engine, measures, overlay, params, schedule, schema, verdict
 
-OBSERVING_MODULES = [advisor, analysis, catalog, comfort, dhw_cycles, floor_learn, floor_model, floor_plan, kpi, live,
+OBSERVING_MODULES = [advisor, analysis, catalog, comfort, pump_errors, dhw_cycles, floor_learn, floor_model, floor_plan, kpi, live,
                      publisher, summaries, telemetry, web, analyzers_pkg, anomalies, curve, dhw, dhw_slot,
                      engine, schedule, measures, compat, verdict, schema, params, overlay, defs, season, weekly_report,
                      day_extras, day_summary, timeline]

@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from . import (__version__, advisor, battery_replay, comfort, weekly_report, attic_runs, cycle, dhw_cycles, dhw_eta, experiments, floor_learn, g13_exec, ha_client, heating_runs, kpi, layout,
+from . import (__version__, advisor, battery_replay, comfort, pump_errors, weekly_report, attic_runs, cycle, dhw_cycles, dhw_eta, experiments, floor_learn, g13_exec, ha_client, heating_runs, kpi, layout,
                summaries, tail_cut, tariff_feed, telemetry, vacation, vacation_exec)
 from . import attic as attic_mod
 from . import db as dbm
@@ -175,6 +175,10 @@ def main() -> None:
             model = floor_learn.load_model(c)
             comfort.comfort_alarm(c, settings, now)                  # tylko powiadomienie, bez zapisu do pompy
             comfort.standby_alarm(c, settings, now)                  # j.w.: Standby ≥ 3 h, dom stygnie
+            try:
+                pump_errors.check(c, settings, now)                  # j.w.: tylko powiadomienie o kodach błędów pompy
+            except Exception:
+                logger.exception("Alert błędów pompy nie powiódł się")
             recent = kpi.recent_kpi(c, now, settings.get("peak_baseline"))
             mqtt_pub.publish_values({
                 "heiko_write_enabled": settings.get("heiko_enabled"),
