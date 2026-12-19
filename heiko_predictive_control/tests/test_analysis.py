@@ -1,11 +1,13 @@
 import json
-from datetime import datetime, timezone
+import math
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from heiko_predictive_control import analysis as an
 from heiko_predictive_control import db as dbm
+from heiko_predictive_control import floor_model as fm
 
 TZ = ZoneInfo("Europe/Warsaw")
 SETTINGS = {"heiko_room_target_c": 20.6, "heiko_comfort_band_day_c": 1.0, "heiko_comfort_band_night_c": 1.5,
@@ -716,3 +718,132 @@ def test_compute_report_without_freq_samples_names_gap(tmp_path):
     report = _freq_report(conn)
     assert "cop_freq" not in report
     assert "Brak zależności COP od częstotliwości sprężarki — za mało próbek grzania." in report["data_gaps"]
+
+
+# --- G: trafność modelu podłogi (floor_fit) ---
+FLOOR_NOW = datetime(2026, 12, 19, 12, 0)
+
+
+def _floor_db(tmp_path, days=40, fitted_ago=3, source=fm.SOURCE_SHADOW, flat=False, fitted_at=None):
+    """Cykle co 15 min przez `days` dób do FLOOR_NOW; temperatura wg samego modelu (błąd ≈ 0) albo stała (`flat`)."""
+    conn = dbm.get_conn(str(tmp_path / "floor.db"))
+    dbm.migrate(conn)
+    model = fm.FloorModel(source=source, fitted_at=fitted_at
+                          or (FLOOR_NOW - timedelta(days=fitted_ago)).isoformat(timespec="minutes"))
+    dbm.set_setting(conn, "floor_model_state", model.as_dict())
+    n = days * 96
+    tr = 18.0
+    for i in range(n + 1):
+        t_out = 8.0 + 6.0 * math.sin(2 * math.pi * i / 96)
+        _floor_row(conn, FLOOR_NOW - timedelta(minutes=15 * (n - i)), 21.0 if flat else tr, t_out, 1.0)
+        tr += 0.25 * (model.g * 1.0 - model.c * (tr - t_out))
+    conn.commit()
+    return conn
+
+
+def _floor_row(conn, ts, indoor, outdoor, heat):
+    conn.execute("INSERT INTO cycles (ts, loop, active_profile, write_enabled, indoor_temp_c, outdoor_temp_c, heat_kw) "
+                 "VALUES (?, 'heiko', 'komfort', 0, ?, ?, ?)", (ts.isoformat(), indoor, outdoor, heat))
+
+
+def test_floor_fit_keys_window_and_in_sample_share(tmp_path):
+    conn = _floor_db(tmp_path)
+    out = an.floor_fit(conn, FLOOR_NOW)
+    assert set(out) == {"fitted_at", "source", "recent", "out_of_sample", "weekly"}
+    assert out["fitted_at"] == "2026-12-16T12:00" and out["source"] == fm.SOURCE_SHADOW
+    assert set(out["recent"]) == {"h1", "h3", "h6", "in_sample_share"}
+    assert out["recent"]["in_sample_share"] == round((11 * 96 + 1) / (14 * 96 + 1), 2)   # końce okna włącznie
+    for h in ("h1", "h3", "h6"):
+        assert out["recent"][h]["rmse"] == pytest.approx(0.0, abs=0.01)
+        assert out["recent"][h]["persist"] > out["recent"][h]["rmse"]
+    oos = out["out_of_sample"]
+    assert set(oos) == {"h1", "h3", "h6", "days", "reliable"}
+    # poza [2.12 12:00, 16.12 12:00]: 9.11–2.12 (24 daty) i 16–19.12 (4 daty)
+    assert oos["days"] == 28 and oos["reliable"] is True
+    conn.close()
+
+
+def test_floor_fit_weekly_seven_day_blocks_ascending(tmp_path):
+    conn = _floor_db(tmp_path, days=21, fitted_ago=1)
+    for i in range(50):                                                     # starszy blok z < 96 cyklami
+        _floor_row(conn, FLOOR_NOW - timedelta(days=24) + timedelta(minutes=15 * i), 20.0, 5.0, 1.0)
+    weekly = an.floor_fit(conn, FLOOR_NOW)["weekly"]
+    assert [(w["start"], w["end"]) for w in weekly] == [
+        ("2026-11-28", "2026-12-05"), ("2026-12-05", "2026-12-12"), ("2026-12-12", "2026-12-19")]
+    assert [w["in_sample"] for w in weekly] == [True, True, True]
+    assert all(set(w) == {"start", "end", "in_sample", "h1", "h3", "h6"} for w in weekly)
+    conn.close()
+
+
+def test_floor_fit_bootstrap_has_no_window(tmp_path):
+    conn = _floor_db(tmp_path, source=fm.SOURCE_BOOTSTRAP)
+    out = an.floor_fit(conn, FLOOR_NOW)
+    assert out["recent"]["in_sample_share"] == 0.0
+    assert out["out_of_sample"]["days"] == 41
+    assert not any(w["in_sample"] for w in out["weekly"])
+    conn.close()
+
+
+def test_floor_fit_bootstrap_recognised_by_save_time(tmp_path):
+    conn = _floor_db(tmp_path, source=fm.SOURCE_BALANCE)
+    dbm.set_setting(conn, "floor_bootstrap", {"ok": True, "at": an.floor_fit(conn, FLOOR_NOW)["fitted_at"]})
+    assert an.floor_fit(conn, FLOOR_NOW)["recent"]["in_sample_share"] == 0.0
+    conn.close()
+
+
+def test_floor_fit_ignores_timezones(tmp_path):
+    conn = _floor_db(tmp_path, fitted_at="2026-12-16T12:00+01:00")
+    assert an.floor_fit(conn, FLOOR_NOW.replace(tzinfo=TZ))["out_of_sample"]["days"] == 28
+    conn.close()
+
+
+def test_floor_fit_none_without_fitted_at_or_cycles(tmp_path):
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    assert an.floor_fit(conn, FLOOR_NOW) is None                            # brak modelu
+    dbm.set_setting(conn, "floor_model_state", fm.FloorModel(fitted_at="2026-12-16T12:00").as_dict())
+    assert an.floor_fit(conn, FLOOR_NOW) is None                            # brak cykli
+    conn.close()
+
+
+def _floor_report(conn):
+    report = an.compute_report(conn, {**SETTINGS, "timezone": "Europe/Warsaw"}, FLOOR_NOW,
+                               get_statistics=lambda *a, **k: None, get_states=lambda: [])
+    conn.close()
+    return report
+
+
+def _floor_lines(report):
+    return ([i for i in report["ideas"] if i.startswith("Model podłogi")],
+            [g for g in report["data_gaps"] if g.startswith("Trafność modelu podłogi")])
+
+
+def test_compute_report_floor_fit_good_model_no_lines(tmp_path):
+    report = _floor_report(_floor_db(tmp_path))
+    assert report["floor_fit"]["out_of_sample"]["reliable"] is True
+    assert _floor_lines(report) == ([], [])
+
+
+def test_compute_report_floor_fit_worse_than_persist_gives_idea(tmp_path):
+    report = _floor_report(_floor_db(tmp_path, flat=True))
+    h6 = report["floor_fit"]["out_of_sample"]["h6"]
+    assert h6["rmse"] >= h6["persist"] == 0.0
+    [line], gaps = _floor_lines(report)
+    assert line == (f"Model podłogi: na 28 dobach spoza dopasowania prognoza 6 h myli się o {h6['rmse']:.2f} °C — "
+                    f"nie lepiej niż „temperatura się nie zmieni” (0.00 °C); plan oparty na tym modelu traktuj ostrożnie.")
+    assert not gaps
+
+
+def test_compute_report_floor_fit_few_days_gives_gap_not_idea(tmp_path):
+    report = _floor_report(_floor_db(tmp_path, days=20, flat=True))
+    days = report["floor_fit"]["out_of_sample"]["days"]
+    assert days < 14 and report["floor_fit"]["out_of_sample"]["reliable"] is False
+    assert _floor_lines(report) == ([], [f"Trafność modelu podłogi: za mało dób spoza dopasowania na wniosek ({days})."])
+
+
+def test_compute_report_floor_fit_missing_gives_gap(tmp_path):
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    report = _floor_report(conn)
+    assert "floor_fit" not in report
+    assert _floor_lines(report) == ([], ["Trafność modelu podłogi: brak dopasowanego modelu albo za mało cykli."])

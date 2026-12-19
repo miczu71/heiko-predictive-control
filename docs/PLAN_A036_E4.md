@@ -9,7 +9,7 @@ starsze cykle w dopasowaniu nie brały udziału).
 
 ## Zakres (`analysis.py`)
 1. `floor_fit(conn, now) -> dict | None`. Model z `floor_learn.load_model`; bez `fitted_at` → None. Cykle:
-   `SELECT ts, indoor_temp_c, outdoor_temp_c, heat_kw FROM cycles WHERE loop = 'heiko' ORDER BY id`. `ts`,
+   `SELECT ts, indoor_temp_c, outdoor_temp_c, heat_kw FROM cycles WHERE loop = 'heiko' ORDER BY id`. Tylko miesiące `HEATING_MONTHS`. `ts`,
    `fitted_at`, `now` to czas lokalny bez strefy (strefę z `now`/`fitted_at` odciąć przed porównaniem).
    Segmenty: `floor_learn.cycle_segments`, błędy: `fm.horizon_errors(model, seg, 0.25, h)` dla h = 1, 3, 6.
 2. Okno dopasowania: dla `source == fm.SOURCE_BOOTSTRAP` brak (dane zimy, wszystkie cykle poza próbą);

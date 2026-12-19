@@ -8,12 +8,14 @@ from __future__ import annotations
 import json
 import logging
 import statistics
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from . import db as dbm
 from . import catalog, ha_client, heating_runs, summaries, telemetry
+from . import floor_model as fm
 from .comfort import min_room_entities
-from .floor_learn import HEATING_MAX_OUTDOOR_C, HEATING_MONTHS, season_window
+from .floor_learn import HEATING_MAX_OUTDOOR_C, HEATING_MONTHS, cycle_segments, load_model, season_window
 from . import tariff_feed
 from .dhw_model import _solve
 from .kpi import baseline_from_stats, outdoor_class, zones_from_db
@@ -35,6 +37,8 @@ MIN_GAPS = 8               # minimum par krótkich przerw do wyniku strat
 MIN_DELTA_K = 3.0          # minimum różnicy T zasobnika w cyklu do kWh/K
 TANK_AMBIENT_C = 20.0      # przyjęta temperatura otoczenia zasobnika (do strat na K nastawy)
 COND_MIN_DAYS = 14         # minimum dób z próbkami, by krzywa COP(Tc)/COP(Tuo) była wiarygodna
+FLOOR_FIT_DAYS = 14         # okno cykli, na których model podłogi był dopasowany (przed `fitted_at`)
+FLOOR_WEEK_MIN_CYCLES = 96  # minimum kompletnych cykli w bloku 7 dób
 COND_VARIANTS = (          # (klucz raportu, klucz telemetrii, granice pasm siatki °C)
     ("tc", "condenser_temperature", (22, 24)),
     ("tuo", "outdoor_unit_outlet_temperature", (27, 32)),
@@ -302,6 +306,70 @@ def cop_grid(rows: list[tuple[float, float, float]], edges: tuple[int, int] = (3
     return out
 
 
+def _floor_errors(model: fm.FloorModel, rows) -> dict:
+    """RMSE prognozy modelu i „bez zmian” na horyzontach 1, 3 i 6 h; None, gdy brak prognoz."""
+    segments = cycle_segments(rows)
+    out: dict = {}
+    for h in (1, 3, 6):
+        rmse, persist = fm.horizon_errors(model, segments, 0.25, h)
+        out[f"h{h}"] = None if rmse is None else {"rmse": _r(rmse, 3), "persist": _r(persist, 3)}
+    return out
+
+
+def _complete(row) -> bool:
+    return all(row[k] is not None for k in ("indoor_temp_c", "outdoor_temp_c", "heat_kw"))
+
+
+def floor_fit(conn, now: datetime) -> dict | None:
+    """Trafność modelu podłogi: ostatnie 14 dób, cykle spoza okna dopasowania i bloki 7 dób wstecz od `now`."""
+    model = load_model(conn)
+    if not model.fitted_at:
+        return None
+    now = now.replace(tzinfo=None)
+    fitted = datetime.fromisoformat(model.fitted_at).replace(tzinfo=None)
+    rows = conn.execute("SELECT ts, indoor_temp_c, outdoor_temp_c, heat_kw FROM cycles "
+                        "WHERE loop = 'heiko' ORDER BY id").fetchall()
+    timed = [(datetime.fromisoformat(r["ts"]).replace(tzinfo=None), r) for r in rows]
+    timed = [(t, r) for t, r in timed if t.month in HEATING_MONTHS]     # lato to nie test modelu grzania
+    window_start = fitted - timedelta(days=FLOOR_FIT_DAYS)
+    boot = dbm.get_setting(conn, "floor_bootstrap") or {}
+    # bootstrap (dane zimy) zachowuje etykietę dopasowania, więc poznajemy go po chwili zapisu
+    from_bootstrap = model.source == fm.SOURCE_BOOTSTRAP or bool(boot.get("ok") and boot.get("at") == model.fitted_at)
+
+    def in_window(ts: datetime) -> bool:
+        return not from_bootstrap and window_start <= ts <= fitted
+
+    last = [(t, r) for t, r in timed if t >= now - timedelta(days=14)]
+    recent = _floor_errors(model, [r for _, r in last])
+    recent["in_sample_share"] = _r(sum(in_window(t) for t, _ in last) / len(last), 2) if last else None
+
+    outside = [(t, r) for t, r in timed if not in_window(t)]
+    oos = _floor_errors(model, [r for _, r in outside])
+    oos["days"] = len({t.date() for t, r in outside if _complete(r)})
+    oos["reliable"] = oos["days"] >= COND_MIN_DAYS and oos["h6"] is not None
+
+    blocks: dict[int, list] = {}
+    for t, r in timed:
+        if t <= now:
+            blocks.setdefault((now - t) // timedelta(days=7), []).append((t, r))
+    weekly = []
+    for k in sorted(blocks, reverse=True):
+        block = blocks[k]
+        if sum(_complete(r) for _, r in block) < FLOOR_WEEK_MIN_CYCLES:
+            continue
+        errors = _floor_errors(model, [r for _, r in block])
+        if errors["h6"] is None:
+            continue
+        end = now - timedelta(days=7 * k)
+        weekly.append({"start": (end - timedelta(days=7)).date().isoformat(), "end": end.date().isoformat(),
+                       "in_sample": any(in_window(t) for t, _ in block), **errors})
+
+    if not weekly and all(m[h] is None for m in (recent, oos) for h in ("h1", "h3", "h6")):
+        return None
+    return {"fitted_at": model.fitted_at, "source": model.source, "recent": recent,
+            "out_of_sample": oos, "weekly": weekly}
+
+
 def _iso_utc(s: str) -> datetime:
     t = datetime.fromisoformat(s)
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
@@ -482,6 +550,10 @@ def ideas(report: dict, offpeak_h: int | None = None) -> list[str]:
         way, side = ("mniej", "niską") if hz["per_hz"] < 0 else ("więcej", "wyższą")
         out.append(f"COP: przy tej samej temperaturze zewn. każde 10 Hz {way} na sprężarce to ok. "
                    f"+{abs(hz['pct_per_hz']) * 10:.1f}% COP — argument za {side} modulacją (zależność z obserwacji, do sprawdzenia testem).")
+    oos = (report.get("floor_fit") or {}).get("out_of_sample")
+    if oos and oos["reliable"] and oos["h6"]["rmse"] >= oos["h6"]["persist"]:
+        out.append(f"Model podłogi: na {oos['days']} dobach spoza dopasowania prognoza 6 h myli się o {oos['h6']['rmse']:.2f} °C — "
+                   f"nie lepiej niż „temperatura się nie zmieni” ({oos['h6']['persist']:.2f} °C); plan oparty na tym modelu traktuj ostrożnie.")
     return out
 
 
@@ -560,6 +632,11 @@ def data_gaps(report: dict, now: datetime) -> list[str]:
     elif not hz["reliable"]:
         lo, hi = hz["hz_range"]
         gaps.append(f"COP vs częstotliwość: za mało danych na wniosek ({hz['days']} dób, od {lo:.0f} do {hi:.0f} Hz).")
+    floor = report.get("floor_fit")
+    if not floor:
+        gaps.append("Trafność modelu podłogi: brak dopasowanego modelu albo za mało cykli.")
+    elif not floor["out_of_sample"]["reliable"]:
+        gaps.append(f"Trafność modelu podłogi: za mało dób spoza dopasowania na wniosek ({floor['out_of_sample']['days']}).")
     if not report.get("cycling"):
         gaps.append("Brak taktowania — za mało biegów podłogówki w klasach T zewn.")
     if not report.get("rooms"):
@@ -609,6 +686,9 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
     freq = cop_freq(conn)
     if freq:
         report["cop_freq"] = freq
+    fit = floor_fit(conn, now)
+    if fit:
+        report["floor_fit"] = fit
     report["rooms"] = room_dynamics(telemetry_room_samples(conn, zones, settings.get("grid_power_entity") or None, tz))
     report["cycling"] = cycling_by_class(heating_runs.load_runs(conn, days=365))
     cycle_rows = conn.execute("SELECT data FROM dhw_cycles ORDER BY start").fetchall()

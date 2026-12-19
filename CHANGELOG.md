@@ -2,6 +2,7 @@
 
 ## [0.36.0] unreleased
 
+- Dodane (Added): trafność modelu podłogi w raporcie D1 (`floor_fit`): błąd prognozy 1, 3 i 6 h wobec „temperatura się nie zmieni” dla ostatnich 14 dób (z udziałem próbek z dopasowania), dla cykli spoza okna dopasowania (z flagą `reliable`, min. 14 dób) i w blokach po 7 dób. Doradca ostrzega, gdy wiarygodna prognoza 6 h poza dopasowaniem nie jest lepsza od „bez zmian”; braki opisuje `data_gaps`. Tylko odczyt bazy, bez zmian w UI i w pompie.
 - Dodane (Added): COP wg częstotliwości sprężarki w raporcie D1 (`cop_freq`): regresja COP = a + b·T zewn. + c·Hz i siatka klas T zewn. × pasma Hz, z liczbą dób i flagą `reliable` (|t| ≥ 2 i min. 14 dób). Doradca dostaje linię o modulacji tylko dla wiarygodnej zależności (z obserwacji, do sprawdzenia testem); braki opisuje `data_gaps`. Tylko odczyt bazy, bez zmian w UI i w pompie.
 - Dodane (Added): COP wg temperatury obiegu grzewczego (Tc) i zasilania (Tuo) w raporcie D1 (`cop_curve_cond`): regresja i siatka jak dla T wody, z liczbą dób i flagą `reliable` (|t| ≥ 2 i min. 14 dób). Doradca dostaje linię o niższej krzywej tylko dla wiarygodnego Tc z ujemnym współczynnikiem; COP(Tuo) jest obciążone (Tuo wchodzi do licznika COP) i nie trafia do Doradcy. Braki i zastrzeżenia opisuje `data_gaps`. Tylko odczyt bazy, bez zmian w UI i w pompie.
 
