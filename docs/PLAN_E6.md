@@ -7,16 +7,16 @@ Test `slot12_ab` id 16 na żywo: kod tylko w worktree → main; wersji nie rusza
 `telemetry` (15 min, od 26.09, ~8000 chwil): 6 termometrów pokoi pod kluczem = entity_id (`sensor.termometr_*_temperature`,
 to samo co `day_zone_temp_entities`), `electrical_power` (W pompy), `ambient_air_temperature`.
 **Brak osobnego klucza PV** — roadmapa myliła „moc PV” z licznikiem sieci: `sensor.power_meter_active_power` (klucz = entity_id
-z `grid_power_entity`, od 1.10, ujemna = oddawanie do sieci). Zastępnik słońca: `eksport = max(0, −moc_sieci)` — to dolne
+z `grid_power_entity`, od 1.10, dodatnia = oddawanie (+ oddawanie, − pobór, jak README) do sieci). Zastępnik słońca: `eksport = max(0, moc_sieci)` — to dolne
 ograniczenie nadwyżki PV (zużycie domu je zaniża), więc wynik opisujemy jako orientacyjny.
 Wstępny odczyt: nocne stygnięcie przy bezczynnej pompie −0,12…0,00 K/h (n≈1030/pokój); wzrost w południe vs eksport — szum
-(0,04 K/h przy 0–1 kW, 0,34 przy ≥4 kW, n=4). Spodziewany wynik: stygnięcie mierzalne, słońce raczej `reliable=false`.
+(wstępny odczyt miał odwrócony znak licznika — wynik po poprawce w `/config/docs/ANALIZA_E6_pokoje.md`).
 
 ## Zakres (`analysis.py`, tylko odczyt)
 1. `telemetry_room_samples(conn, rooms: list[str], grid_key: str | None, tz) -> dict[str, list[tuple]]`: dla każdego
    pokoju z kluczem w `telemetry_keys` kolejne pary próbek (a, b) z odstępem 600–1200 s, gdzie w obu chwilach jest
    `electrical_power` < `IDLE_POWER_W` = 50 (pompa bezczynna); krotka `(slope_k_h, hour_local, export_kw | None)`,
-   `slope = (T_b − T_a)/(odstęp w h)`, `hour_local` = godzina `a` w `tz`, `export_kw` = max(0, −moc_sieci_a)/1000 gdy jest
+   `slope = (T_b − T_a)/(odstęp w h)`, `hour_local` = godzina `a` w `tz`, `export_kw` = max(0, moc_sieci_a)/1000 gdy jest
    `grid_key` i próbka (inaczej None). Brak klucza pokoju → pokój pominięty.
 2. `room_dynamics(samples: dict[str, list[tuple]]) -> dict | None`: per pokój (klucz = entity_id):
    - `night`: próbki z `hour_local` ∈ [1, 5] → `{"n", "median_k_h", "mean_k_h"}` (None gdy n < 30);
@@ -38,7 +38,7 @@ Test: `PYTHONPATH=. pytest tests/test_analysis.py -q --basetemp=/tmp/claude-950/
 `heiko_predictive_control/` repo; venv `/tmp/claude-950/s/983507643426/scratchpad/venv`; /dev/shm nie używać).
 TDD, najpierw czerwone:
  (a) `telemetry_room_samples` na bazie w pamięci (schemat `telemetry`/`telemetry_keys`): para bezczynna wchodzi, para z
-     `electrical_power` ≥ 50 nie, odstęp poza 600–1200 s nie, `export_kw` z ujemnej mocy sieci, None bez `grid_key`, brak klucza pokoju → pominięty;
+     `electrical_power` ≥ 50 nie, odstęp poza 600–1200 s nie, `export_kw` z dodatniej mocy sieci, None bez `grid_key`, brak klucza pokoju → pominięty;
  (b) `room_dynamics`: stała próbka nocna −0,1 K/h × 40 → `median_k_h` −0,1; n < 30 → `night` None;
      `solar` na danych syntetycznych `slope = 0,2·export` (n ≥ 30, zmienny eksport) → `k_h_per_kw` ≈ 0,2, `reliable` True;
      stały eksport → `solar` None; pokój bez danych pominięty; wszystko puste → None; `rank_cooling` w kolejności;
