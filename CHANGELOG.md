@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.35.0] - unreleased — Alert błędów pompy
+## [0.35.0] - 2026-12-19 — Alert błędów pompy, analizy A–D, zakładka Analizy
 
 - Nowy moduł `pump_errors`: czyta sensor integracji `sensor.heiko_heat_pump_error_codes` (kody błędów pompy) i wysyła jedno powiadomienie na kod na epizod (kilka nowych kodów naraz = jedna wiadomość, z polskim opisem). Kod, który zniknął, kończy epizod; stan epizodów w bazie, więc restart add-onu nie dubluje alertów. Stan `unavailable`/`unknown` niczego nie zmienia. Encja błędów: `heiko_errors_entity` w ustawieniach bazy (domyślna w kodzie, bez pola w Opcjach).
 - Tylko powiadomienie — żadnego zapisu do pompy. Wymaga integracji 1.17.0.
