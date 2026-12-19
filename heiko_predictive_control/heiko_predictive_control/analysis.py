@@ -380,7 +380,7 @@ def _pv_days(conn, grid: list[tuple[int, float]], tz: ZoneInfo) -> dict[date, li
     """Doby grzewcze z ≥ PV_DAY_MIN_CYCLES kompletnych cykli: (cykl, eksport kW z najbliższej próbki sieci)."""
     times = [t for t, _ in grid]
     days: dict[date, list[tuple]] = {}
-    for r in conn.execute("SELECT ts, heating_active, energy_kwh, grid_kwh, tariff_peak, price_pln_kwh, rce_pln_kwh "
+    for r in conn.execute("SELECT ts, heating_active, heat_kw, energy_kwh, grid_kwh, tariff_peak, price_pln_kwh, rce_pln_kwh "
                           "FROM cycles WHERE loop = 'heiko' ORDER BY id"):
         local = datetime.fromisoformat(r["ts"])
         if local.month not in HEATING_MONTHS or any(
@@ -425,7 +425,7 @@ def balance_point(conn, settings: dict, now: datetime, cop: float | None = None)
                                ((today - timedelta(days=365)).isoformat(), today.isoformat())).fetchall():
         day = date.fromisoformat(iso)
         kwh = day_anomaly._day_kwh(conn, day)
-        if kwh is None or kwh <= 0 or vacation.is_active(settings, day):
+        if kwh is None or kwh <= 0 or (settings.get("vacation_from") and vacation.is_active(settings, day)):   # bez daty od = nie wstecz
             continue
         mean, samples = day_anomaly.day_mean_temp(conn, day, tz_name)
         if mean is None or samples < day_anomaly.MIN_SAMPLES:
@@ -507,7 +507,7 @@ def pv_shift(conn, settings: dict, tz: ZoneInfo, cop: float | None = None) -> di
     cheap = dict.fromkeys(("shiftable_kwh", "kwh", "pln"), 0.0)
     months: dict[str, dict] = {}
     for day, rows in days.items():
-        heating = [(r, e) for r, e in rows if r["heating_active"]]
+        heating = [(r, e) for r, e in rows if r["heating_active"] and r["heat_kw"] != 0]      # 0 = krok przejścia CWU↔grzanie
         heating_grid += sum(r["grid_kwh"] for r, _ in heating)
         over = [(r, e) for r, e in rows if e >= min_kw]
         over_kwh = sum((e if pmax_kw is None else min(e, pmax_kw)) * 0.25 for _, e in over)

@@ -1187,3 +1187,16 @@ def test_gaps_inertia_sentence_follows_identified():
     for report in ({}, {"floor_fit": {**fit, "identified": False}}):
         gaps = an.data_gaps(report, now)
         assert INERTIA_NEW not in gaps and any(g.startswith(INERTIA_OLD) for g in gaps)
+
+
+def test_balance_point_vacation_without_start_keeps_history(tmp_path):
+    out = an.balance_point(_bal_db(tmp_path), {"vacation_enabled": True, "vacation_from": "", "vacation_to": "2099-01-01"},
+                                 BAL_NOW)
+    assert out and out["days"] > 3
+
+
+def test_pv_shift_skips_dhw_transition_step(tmp_path):
+    conn = _pv_db(tmp_path)
+    before = an.pv_shift(conn, PV_SETTINGS, TZ)["heating_grid_kwh"]
+    conn.execute("UPDATE cycles SET heat_kw = 0 WHERE ts = ?", (datetime(2026, 12, 1, 6, 0).isoformat(),))
+    assert an.pv_shift(conn, PV_SETTINGS, TZ)["heating_grid_kwh"] == before - 0.5

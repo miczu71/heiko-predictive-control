@@ -79,8 +79,7 @@ Poprawki do tabeli etapów (zastępują ją tam, gdzie się różnią):
 - E4 ZROBIONE (19.12): `report["floor_fit"]` + ostrzeżenie w Doradcy, commit 00702ae (lokalnie, bez push).
   „W próbie” = tylko 14 dób przed `fitted_at`; tylko miesiące grzewcze. Weryfikacja: test_analysis 64, test_web 124,
   test_no_pump_writes 44, verifier APPROVE; test wsteczny w `/config/docs/ANALIZA_E4_0_36_model_podlogi.md`.
-  Do decyzji przy E7/wydaniu: ostrzeżenie opiera się głównie na danych wrzesień–październik (poza oknem 6 h: 0,369 vs
-  0,358), a `data_gaps` wciąż mówi „bezwładność niezidentyfikowana”, choć model ma `identified=True`.
+  Do decyzji przy E7/wydaniu: ostrzeżenie opiera się głównie na danych wrzesień–październik, a `data_gaps` wciąż mówi „bezwładność niezidentyfikowana”, choć model ma `identified=True`.
 - E5 ZROBIONE (19.12): `report["pv_shift"]` + linia w Doradcy, commit a19f4fb (lokalnie, bez push). Weryfikacja:
   test_analysis 75, test_web 124, test_no_pump_writes 44 (worker), verifier APPROVE (sam puścił `-k pv_shift`, 10
   passed); test wsteczny w `/config/docs/ANALIZA_E5_0_36_pv.md`: nadwyżka PV daje mało, więcej unikanie szczytu.
@@ -88,9 +87,11 @@ Poprawki do tabeli etapów (zastępują ją tam, gdzie się różnią):
 - E6 ZROBIONE (19.12): `report["balance"]` + linia w Doradcy, commit 4ef5a2e (lokalnie, bez push). Weryfikacja:
   test_analysis 85 (verifier APPROVE), test_web 124, test_no_pump_writes 44 (worker); test wsteczny w
   `/config/docs/ANALIZA_E6_0_36_punkt_rownowagi.md`. Do decyzji przy E7/wydaniu: przedział Tb w raporcie jest zbyt
-  wąski (połówki okresu dają 12,5 i 8,25 °C), a linia w Doradcy go podaje; rozważyć szerszy przedział albo bez niego.
+  wąski, a linia w Doradcy go podaje; rozważyć szerszy przedział albo bez niego.
 - E7 ZROBIONE (19.12): sekcje E–I w „Analizy” i kosmetyka 0.35.0, commit 4ea71ae + poprawka tabel 390 px (lokalnie,
   bez push). Weryfikacja: pełne testy 1848 passed (przed poprawką; po niej `test_analysis -k "gaps or balance"` 14),
   verifier APPROVE, podgląd na kopii bazy 390/1280 px bez przewijania strony i błędów konsoli; tabele taktowania
   i trafności modelu przewijają się w swoim polu. Przedział punktu równowagi usunięty z Doradcy i UI (zostaje w danych).
-- Dalej: E8 od 29.12 (E5b, simplify, code-review, release 0.36.0).
+- 0.36.0 wydana 19.12 na życzenie usera (przed końcem testu slot12_ab), bez E5b; simplify i code-review zrobione.
+  Otwarte z przeglądu: filtr COP_SINCE w próbkach COP (w bazie brak starszych próbek), dwa teksty w `data_gaps`.
+- Dalej: od 29.12 E5b i werdykt `slot12_ab`.
