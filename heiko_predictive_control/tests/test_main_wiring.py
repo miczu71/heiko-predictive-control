@@ -14,8 +14,7 @@ class FakeScheduler:
 
 
 class FakeApp:
-    def run(self, **kwargs):
-        pass
+    pass
 
 
 class RecordingPublisher:
@@ -58,6 +57,7 @@ def _start_main(monkeypatch, tmp_path, publisher=None):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
     monkeypatch.setattr(main, "BackgroundScheduler", make_scheduler)
     monkeypatch.setattr(main, "create_app", lambda **kwargs: FakeApp())
+    monkeypatch.setattr(main, "_serve", lambda app: None)
     monkeypatch.setattr(main, "MQTTPublisher",
                         lambda **kwargs: publisher or type("P", (), {"connect": lambda self: None})())
     main.main()

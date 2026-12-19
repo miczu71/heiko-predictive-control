@@ -114,6 +114,12 @@ def _options_from_env() -> dict:
     return opts
 
 
+def _serve(app) -> None:
+    """Serwer WSGI dla UI (ingress). Import tutaj, żeby testy nie wymagały waitress."""
+    from waitress import serve
+    serve(app, host="0.0.0.0", port=8101, threads=8)
+
+
 def main() -> None:
     _setup_logging()
     logger.info("Heiko Predictive Control %s startuje", __version__)
@@ -489,7 +495,7 @@ def main() -> None:
     app = create_app(db_path=db_path, get_settings=get_settings,
                       set_setting=set_setting, house=house, house_warnings=house_warnings, is_workday=is_workday)
     logger.info("Web UI nasłuchuje na :8101 (ingress)")
-    app.run(host="0.0.0.0", port=8101, debug=False, use_reloader=False)
+    _serve(app)
 
 
 if __name__ == "__main__":
