@@ -169,7 +169,9 @@ def test_attic_hours_follow_row_duration_with_mixed_steps(conn):
     assert sm["window_open_h"] == pytest.approx(5 / 60, abs=0.01)
 
 
-def test_attic_row_duration_is_capped_to_one_hour(conn):
+def test_attic_busy_row_before_outage_counts_two_intervals(conn):
     attic_row(conn, NOW - timedelta(hours=10), ac_power_w=800.0)                   # potem przerwa w działaniu
     attic_row(conn, NOW - timedelta(hours=1), ac_power_w=10.0)
-    assert stats.build(conn, "attic", 24, NOW)["summary"]["ac_on_h"] == 1.0
+    dbm.set_setting(conn, "attic_cycle_interval_min", 5)
+    step = stats.build(conn, "attic", 24, NOW)["summary"]["ac_on_h"]
+    assert step == pytest.approx(10 / 60, abs=0.01)

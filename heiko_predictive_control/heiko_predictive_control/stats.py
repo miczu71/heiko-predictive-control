@@ -72,10 +72,14 @@ def _heiko_summary(rows: list[dict], step_h: float, meta: dict) -> dict:
 
 
 def _attic_summary(rows: list[dict], last_s: float) -> dict:
-    """Czas trwania wiersza = do następnego (najwyżej godzina: bezczynne cykle zapisujemy rzadziej);
+    """Czas trwania wiersza = do następnego, najwyżej godzina (bezczynne cykle zapisujemy rzadziej), a przy
+    pracy AC lub otwartym oknie najwyżej 2 interwały (dłuższa luka to przerwa w działaniu, nie praca);
     ostatni wiersz = `last_s`."""
     indoor = [r["indoor_temp_c"] for r in rows if r["indoor_temp_c"] is not None]
-    dur_h = [min(b["t"] - a["t"], HOUR_S) / 3600 for a, b in zip(rows, rows[1:])] + [last_s / 3600]
+    def cap_s(r: dict) -> float:
+        busy = (r["ac_power_w"] or 0) > AC_ON_MIN_W or r["window_open"]
+        return 2 * last_s if busy and last_s else HOUR_S
+    dur_h = [min(b["t"] - a["t"], cap_s(a)) / 3600 for a, b in zip(rows, rows[1:])] + [last_s / 3600]
     return {
         "avg_indoor_c": round(sum(indoor) / len(indoor), 2) if indoor else None,
         "energy_kwh": round(sum(r["attic_energy_kwh"] or 0 for r in rows), 3),
