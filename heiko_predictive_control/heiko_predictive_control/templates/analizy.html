@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Analizy{% endblock %}
+{% block content %}
+<section class="stats report analizy">
+  <h2>Analizy: COP, taktowanie, pokoje, ciepła woda</h2>
+  <p class="sub">Dane z raportu (przeliczanego w tle). Tylko odczyt.</p>
+  <p id="an-meta" class="sub" aria-live="polite"></p>
+  <button type="button" id="an-refresh">Przelicz raport (kilka minut)</button>
+  <h3>A. COP</h3>
+  <div id="an-cop"></div>
+  <h3>B. Taktowanie podłogówki</h3>
+  <div id="an-cycling"></div>
+  <h3>C. Pokoje</h3>
+  <div id="an-rooms"></div>
+  <h3>D. Ciepła woda</h3>
+  <div id="an-dhw"></div>
+  <h3>Czego jeszcze brakuje</h3>
+  <div id="an-gaps"></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ base }}/static/analizy.js?v={{ version }}"></script>
+{% endblock %}

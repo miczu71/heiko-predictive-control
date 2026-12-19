@@ -331,6 +331,10 @@ def create_app(db_path: str,
     def page_koszty():
         return render_template("koszty.html", base=base(), active="koszty")
 
+    @app.get("/analizy")
+    def page_analizy():
+        return render_template("analizy.html", base=base(), active="analizy")
+
     @app.get("/advisor")
     def page_advisor():
         return render_template("advisor.html", base=base(), active="advisor", settings=get_settings())

@@ -402,6 +402,16 @@ def test_koszty_page_and_nav(tmp_path):
     assert all(i in html for i in ("k-presets", "k-from", "k-to", "k-group", "k-kpi", "k-chart", "k-zones", "static/koszty.js"))
 
 
+def test_analizy_page_and_nav(tmp_path):
+    client, _ = _advisor_client(tmp_path)
+    html = client.get("/analizy").get_data(as_text=True)
+    assert client.get("/analizy").status_code == 200
+    assert 'href="/analizy" class="active"' in html
+    assert all(f'id="{i}"' in html for i in ("an-cop", "an-cycling", "an-rooms", "an-dhw", "an-gaps", "an-refresh"))
+    assert "static/analizy.js" in html
+    assert 'href="/analizy"' in client.get("/report").get_data(as_text=True)
+
+
 def test_cwu_page_and_nav(tmp_path):
     client, _ = _advisor_client(tmp_path)
     resp = client.get("/cwu")

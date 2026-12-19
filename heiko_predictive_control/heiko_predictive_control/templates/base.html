@@ -20,6 +20,7 @@
     <a href="{{ base }}/ogrzewanie" {% if active == 'ogrzewanie' %}class="active"{% endif %}>Ogrzewanie</a>
     <a href="{{ base }}/koszty" {% if active == 'koszty' %}class="active"{% endif %}>Koszty</a>
     <a href="{{ base }}/report" {% if active == 'report' %}class="active"{% endif %}>Raport</a>
+    <a href="{{ base }}/analizy" {% if active == 'analizy' %}class="active"{% endif %}>Analizy</a>
     <a href="{{ base }}/options" {% if active == 'options' %}class="active"{% endif %}>Opcje</a>
   </div>
   {% if tariff_source == 'stale' %}<span class="badge kind-eksperyment" id="tariff-fallback" title="Harmonogram taryfy z pv_roi jest starszy niż 3 h — obowiązuje ostatni znany">taryfa: dane nieaktualne od {{ tariff_stale_since }}</span>{% elif tariff_source == 'none' %}<span class="badge kind-eksperyment" id="tariff-fallback" title="Brak harmonogramu taryfy z pv_roi — koszty godzin bez danych nie są wyceniane">taryfa: brak danych z pv_roi</span>{% endif %}
