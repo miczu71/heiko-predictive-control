@@ -165,3 +165,18 @@ def test_status_urlop_etykieta_bez_now_next(conn):
     assert g13_view.now_view(conn, on, at(17)) is None
     assert g13_view.build(conn, {**on, "heiko_enabled": False}, at(17))["status"] == "blocked"
     assert g13_view.build(conn, {**on, "g13_peak_enabled": False}, at(17))["status"] == "off"
+
+
+def test_urlop_pas_docisku_w_osi_jest_i_gasnie_przy_wstrzymaniu(conn):
+    from datetime import timedelta
+
+    from heiko_predictive_control import vacation_exec
+    feed(conn, at(17), True)
+    on = {**ON, "vacation_enabled": True}
+    assert g13_view.timeline_view(conn, on, at(17))["band"] is not None
+    dbm.set_setting(conn, vacation_exec.STATE_KEY, {"suspended_day": (FRI - timedelta(days=1)).isoformat()})
+    assert g13_view.timeline_view(conn, on, at(17))["band"] is not None
+    dbm.set_setting(conn, vacation_exec.STATE_KEY, {"suspended_day": FRI.isoformat()})
+    assert g13_view.timeline_view(conn, on, at(17)) is None
+    dbm.set_setting(conn, vacation_exec.STATE_KEY, {"tripped": True})
+    assert g13_view.timeline_view(conn, on, at(17)) is None

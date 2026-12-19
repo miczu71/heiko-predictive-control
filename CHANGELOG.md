@@ -6,6 +6,9 @@
 - Tylko powiadomienie — żadnego zapisu do pompy. Wymaga integracji 1.17.0.
 - Naprawa: restart add-onu po przerwie dłuższej niż 30 min (albo bez znacznika wznowienia) czyta teraz pompę przed powrotem do wartości wyjściowej. Ręczna zmiana nastawy z czasu przerwy przerywa test jako „ręczna zmiana” i nie jest nadpisywana.
 - Naprawa: gdy add-on padł po zapisie ostatniego kroku (powrotu do wartości wyjściowej), a przed zaliczeniem tego kroku, i pompa pokazuje już wartość wyjściową, restart nie przerywa testu (także po przerwie dłuższej niż 30 min): krok jest zaliczany, przerwa trafia do ostrzeżeń, a test kończy się z wynikiem. Inne przypadki niezaliczonego kroku nadal przerywają test z powrotem do wartości wyjściowej.
+- Widok osi doby: w urlopie zapowiedź docisku −3 znika w dniu, w którym docisk jest wstrzymany do jutra albo zadziałał bezpiecznik.
+- Test „kWh/HDD” pokazuje, ile rozpoczętych dób pominął (za ciepło albo za mało temperatur); ostrzeżenie w wyniku, werdykt bez zmian.
+- Raport tygodniowy: przy ciepłym tygodniu (0 stopniodni) pisze „bez grzania”, a nie „brak danych”.
 
 ## 0.34.0 — Szacowany koniec grzania CWU jako encja HA
 

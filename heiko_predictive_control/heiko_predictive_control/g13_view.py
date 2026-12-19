@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 from . import db as dbm
-from . import experiments, g13_exec, g13_peak, heating_runs, tariff_feed, vacation
+from . import experiments, g13_exec, g13_peak, heating_runs, tariff_feed, vacation, vacation_exec
 from .summaries import day_bounds
 
 PEAK_ZONE = g13_peak.PEAK_ZONE
@@ -94,6 +94,9 @@ def timeline_view(conn, settings: dict, now: datetime) -> dict | None:
 
     preheat = None                                     # pas dogrzewania (przed szczytem); tylko w trybie zwykłym
     if status == "vacation":                           # urlop: docisk −3 w oknie szczytu (vacation_exec), poza nim krzywa urlopowa
+        vst = dbm.get_setting(conn, vacation_exec.STATE_KEY) or {}
+        if vst.get("tripped") or vst.get("suspended_day") == now.date().isoformat():
+            return None                                # dziś docisku nie będzie (wstrzymany do jutra albo bezpiecznik)
         peak = f"urlop: szczyt {signed(-vacation.SHIFT_LIMIT)}"
         steps = [(window.start, signed(-vacation.SHIFT_LIMIT), peak)]
         if window.end < 24:

@@ -264,3 +264,12 @@ def test_empty_comparison_week_has_no_parentheses(conn, build):
     assert "(" not in msg
     assert msg.startswith("Zużycie: 85 kWh, 63 zł\n")
     assert "Poprzedni tydzień" not in msg
+
+
+def test_warm_week_zero_degree_days_is_not_missing_data(conn, build):
+    build(example_usage())                                       # są temperatury, ale 20 °C → 0 stopniodni
+    result, notify, _ = run(conn, MON_8, {}, temps={d: 20.0 for d in PREV + CUR})
+    assert result == "sent"
+    msg = notify.calls[0][2]
+    assert "Na stopniodzień: bez grzania (0 stopniodni)" in msg
+    assert "brak danych" not in msg

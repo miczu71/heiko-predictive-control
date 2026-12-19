@@ -200,18 +200,20 @@ def kwh_hdd(ctx: Ctx, days: list[ArmDay]) -> dict:
     do wglądu). Pomijane doby z HDD < 1 i z pokryciem temp. zewnętrznej poniżej `MIN_OUTDOOR_COVERAGE`."""
     if ctx.now is None and ctx.default_day_kwh:           # domyślny hook dotyka HA i wymaga `now` — doby pomijamy
         return {"value": None, "n": 0, "per_day": []}
-    per_day = []
+    per_day, skipped = [], []
     total_kwh = total_hdd = 0.0
     for d in days:
         kwh = ctx.day_kwh(ctx.conn, ctx.settings, d.start.date(), ctx.now)
         hdd = _hdd(ctx.conn, d.start, d.end)
         if kwh is None or hdd is None or hdd < 1.0 or _outdoor_coverage(ctx, d.start, d.end) < MIN_OUTDOOR_COVERAGE:
+            if ctx.now is None or d.start <= ctx.now:          # doba, która już się zaczęła, a nie weszła do miary
+                skipped.append(d.start.date().isoformat())
             continue
         total_kwh += kwh
         total_hdd += hdd
         per_day.append({"day": d.start.date().isoformat(), "value": round(kwh / hdd, 3)})
     value = round(total_kwh / total_hdd, 3) if per_day else None
-    return {"value": value, "n": len(per_day), "per_day": per_day}
+    return {"value": value, "n": len(per_day), "per_day": per_day, "skipped": len(skipped), "skipped_days": skipped}
 
 
 def room_day(ctx: Ctx, days: list[ArmDay]) -> dict:

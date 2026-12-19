@@ -950,15 +950,16 @@ def test_tail_result_warns_about_a_days_without_cut(conn):
     result, a_days, row = _tail_result(conn, cut_days=5)
     assert len(a_days) == 7
     last_two = ", ".join(date.fromisoformat(d).strftime("%d.%m") for d in a_days[5:])
-    assert result["warnings"] == [f"Wariant A: 2 z 7 dób bez odcięcia ogona ({last_two})"]
+    idle = [w for w in result["warnings"] if "odcięcia ogona" in w]     # fixture bez temperatur: kWh/HDD pomija wszystkie doby
+    assert idle == [f"Wariant A: 2 z 7 dób bez odcięcia ogona ({last_two})"]
     message = engine.done_message(engine.frozen_def(row), row, result)
-    assert message.endswith(f"Uwaga: {result['warnings'][0]}.")
+    assert f"Uwaga: {idle[0]}." in message
 
 
 def test_tail_result_without_warning_when_every_a_day_cut(conn):
     result, _, row = _tail_result(conn, cut_days=7)
-    assert "warnings" not in result
-    assert "Uwaga" not in engine.done_message(engine.frozen_def(row), row, result)
+    assert not [w for w in result.get("warnings", []) if "odcięcia ogona" in w]
+    assert "odcięcia ogona" not in engine.done_message(engine.frozen_def(row), row, result)
 
 
 # ── wersja miary ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -1100,3 +1101,13 @@ def test_done_message_of_builtins_carries_gap_warning(key, result):
     warning = "Przerwa w działaniu add-onu: 07.10 10:05–10:12"
     plain = engine.done_message(BUILTIN[key], {"kind": key}, result)
     assert engine.done_message(BUILTIN[key], {"kind": key}, {**result, "warnings": [warning]}) == f"{plain} Uwaga: {warning}."
+
+
+def test_skipped_hdd_days_warning_per_arm_without_verdict_change():
+    arms = {"B": {"measures": {"kwh_hdd": {"skipped": 1, "skipped_days": ["2026-10-14"]}}},
+            "A": {"measures": {"kwh_hdd": {"skipped": 2, "skipped_days": ["2026-10-09", "2026-10-10"]}}},
+            "C": {"measures": {"kwh_hdd": {"skipped": 0, "skipped_days": []}}}}
+    assert engine._skipped_hdd_warnings(arms) == [
+        "Wariant A: pominięto 2 dób w kWh/HDD (09.10, 10.10; za ciepło albo za mało danych o temperaturze)",
+        "Wariant B: pominięto 1 dób w kWh/HDD (14.10; za ciepło albo za mało danych o temperaturze)"]
+    assert engine._skipped_hdd_warnings({"A": {"measures": {}}}) == []

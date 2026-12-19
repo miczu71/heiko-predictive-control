@@ -370,7 +370,7 @@ def test_kwh_hdd_skips_days_with_hdd_below_one_or_unknown(conn):
     full_day(conn, FRI, 13.5)                                # HDD 0,5 → pominięta
     c = ctx(conn, day_kwh=lambda *a: 5.0)                   # doba 10.10 bez cykli → HDD None → pominięta
     out = ms.kwh_hdd(c, [day(FRI), day(FRI + timedelta(days=1))])
-    assert out == {"value": None, "n": 0, "per_day": []}
+    assert out == {"value": None, "n": 0, "per_day": [], "skipped": 2, "skipped_days": ["2026-10-09", "2026-10-10"]}
 
 
 @pytest.mark.parametrize("n,counted", [(87, 1), (86, 0)])   # 90% z 96 cykli co 15 min = 86,4
@@ -531,3 +531,17 @@ def test_compressor_starts_mean_per_day_and_mean_run_from_daily_summary(conn):
 def test_compressor_starts_without_data_is_none(conn):
     out = ms.compressor_starts(ctx(conn), [day(FRI)])
     assert out == {"value": None, "mean_run_min": None, "n": 0, "per_day": []}
+
+
+def test_kwh_hdd_reports_started_days_it_skipped(conn):
+    full_day(conn, FRI, 13.5)                                # HDD 0,5 → pominięta
+    c = ctx(conn, day_kwh=lambda *a: 5.0)                   # doba 10.10 bez cykli → HDD None → pominięta
+    out = ms.kwh_hdd(c, [day(FRI), day(FRI + timedelta(days=1)), day(date(2026, 10, 21))])  # 21.10 jeszcze się nie zaczęła
+    assert out["skipped"] == 2
+    assert out["skipped_days"] == ["2026-10-09", "2026-10-10"]
+
+
+def test_kwh_hdd_no_skipped_days_when_all_counted(conn):
+    full_day(conn, FRI, 4.0)
+    out = ms.kwh_hdd(ctx(conn, day_kwh=lambda *a: 10.0), [day(FRI)])
+    assert (out["n"], out["skipped"], out["skipped_days"]) == (1, 0, [])

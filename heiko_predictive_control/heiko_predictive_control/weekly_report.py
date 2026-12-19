@@ -33,17 +33,22 @@ def _pct(v: float) -> str:
     return f"{round(v * 100)}%"
 
 
-def _kwh_hdd(buckets: list[dict], temps: dict[date, float]) -> float | None:
-    """Σ kWh / Σ stopniodni po dobach z temperaturą i kWh > 0; None, gdy Σ stopniodni <= 0."""
+def _kwh_hdd(buckets: list[dict], temps: dict[date, float]) -> tuple[float | None, str | None]:
+    """Σ kWh / Σ stopniodni po dobach z temperaturą i kWh > 0. Powód braku wyniku: `no_temp` (brak temperatur),
+    `zero_hdd` (temperatury są, Σ stopniodni = 0 — ciepły tydzień), inaczej None."""
     kwh_sum = hdd_sum = 0.0
+    counted = 0
     for b in buckets:
         kwh = b["total"]["kwh"]
         temp = temps.get(date.fromisoformat(b["key"]))
         if temp is None or kwh <= 0:
             continue
+        counted += 1
         kwh_sum += kwh
         hdd_sum += season._hdd(temp)
-    return kwh_sum / hdd_sum if hdd_sum > 0 else None
+    if hdd_sum > 0:
+        return kwh_sum / hdd_sum, None
+    return None, ("zero_hdd" if counted else "no_temp")
 
 
 def _cheap(zones: dict[str, dict]) -> float | None:
@@ -57,11 +62,18 @@ def _cheap(zones: dict[str, dict]) -> float | None:
 
 def _summary(report: dict, temps: dict[date, float]) -> dict:
     tot = report["totals"]
+    kwh_hdd, hdd_reason = _kwh_hdd(report["buckets"], temps)
     return {"kwh": tot["total"]["kwh"], "pln": tot["total"]["pln"],
             "ac_kwh": tot["ac"]["kwh"], "ac_pln": tot["ac"]["pln"],
             "days": sum(1 for b in report["buckets"] if b["total"]["kwh"] > 0),
-            "kwh_hdd": _kwh_hdd(report["buckets"], temps),
+            "kwh_hdd": kwh_hdd, "hdd_reason": hdd_reason,
             "cheap": _cheap(tot["total"]["zones"])}
+
+
+def _hdd_text(s: dict) -> str:
+    if s["kwh_hdd"] is not None:
+        return f"{_dec(s['kwh_hdd'])} kWh"
+    return "bez grzania (0 stopniodni)" if s.get("hdd_reason") == "zero_hdd" else "brak danych"
 
 
 def _line(label: str, value: str | None, prev: str | None) -> str | None:
@@ -75,8 +87,7 @@ def _message(cur: dict, prev: dict | None) -> str:
     lines = [
         _line("Zużycie", f"{_kwh(cur['kwh'])}, {_pln(cur['pln'])}",
               None if p is None else f"{_kwh(p['kwh'])}, {_pln(p['pln'])}"),
-        _line("Na stopniodzień", "brak danych" if cur["kwh_hdd"] is None else f"{_dec(cur['kwh_hdd'])} kWh",
-              None if p is None or p["kwh_hdd"] is None else _dec(p["kwh_hdd"])),
+        _line("Na stopniodzień", _hdd_text(cur), None if p is None or p["kwh_hdd"] is None else _dec(p["kwh_hdd"])),
         _line("Tania strefa", None if cur["cheap"] is None else _pct(cur["cheap"]),
               None if p is None or p["cheap"] is None else _pct(p["cheap"])),
         _line("Poddasze", f"{_kwh(cur['ac_kwh'])}, {_pln(cur['ac_pln'])}",

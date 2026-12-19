@@ -300,8 +300,20 @@ def _result(conn, settings: dict, test, now: datetime) -> dict:
         for name, values in data["measures"].items():
             if name in MEASURE_VERSIONS:
                 values["measure_version"] = MEASURE_VERSIONS[name]
-    warnings = _idle_tail_warnings(defn, out["arms"])
+    warnings = [*_idle_tail_warnings(defn, out["arms"]), *_skipped_hdd_warnings(out["arms"])]
     return {**out, "warnings": warnings} if warnings else out
+
+
+def _skipped_hdd_warnings(arms: dict) -> list[str]:
+    """Wariant, w którego kWh/HDD pominięto doby już rozpoczęte (za ciepło albo za mało temperatur) — informacja, werdykt bez zmian."""
+    warnings = []
+    for arm, data in sorted(arms.items()):
+        kwh = data["measures"].get("kwh_hdd") or {}
+        if kwh.get("skipped", 0) > 0:
+            days = ", ".join(date.fromisoformat(d).strftime("%d.%m") for d in sorted(kwh.get("skipped_days") or []))
+            warnings.append(f"Wariant {arm}: pominięto {kwh['skipped']} dób w kWh/HDD ({days}; "
+                            "za ciepło albo za mało danych o temperaturze)")
+    return warnings
 
 
 def _idle_tail_warnings(defn: dict, arms: dict) -> list[str]:
