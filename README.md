@@ -139,7 +139,7 @@ od 0.4.0 (tylko gdy `attic_enabled`). Patrz `CHANGELOG.md`.
 
 ## Rozwój
 
-Stack: Python 3.12, Flask (ingress web UI), paho-mqtt (discovery), APScheduler (cykl
+Stack: Python 3.12, Flask + waitress (ingress web UI), paho-mqtt (discovery), APScheduler (cykl
 pętli A co 15 min, pętli B co 5 min), SQLite (`/data/heiko_predictive_control.db` — historia cykli,
 stan przełączników). Wzorzec add-onu spójny z innymi add-onami tego domu
 (`fuel_tracker`, `pv_roi_tracker`, `nokia_tracker`).

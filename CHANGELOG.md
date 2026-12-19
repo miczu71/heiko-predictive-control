@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.37.0] - 2026-12-19 — Odporność zadań, lżejsza baza, serwer waitress
+
+- Naprawione (Fixed): wyjątek w alarmie komfortu albo standby nie przerywa już cyklu pętli A — sensory w HA odświeżają się dalej, błąd trafia do logu.
+- Zmienione (Changed): bezczynna pętla B (poza oknem pracy, klimatyzacja nie pobiera mocy, okno zamknięte) zapisuje wiersz co ok. godzinę zamiast co 5 minut. Sterowanie i encje HA bez zmian; energia i koszt pominiętych cykli trafiają do następnego wiersza i do sumy „dziś”. Godziny pracy i średnie na wykresach pętli B są ważone czasem.
+- Zmienione (Changed): interfejs działa na serwerze waitress zamiast serwera deweloperskiego Flaska (limit żądania 1 MiB).
+- Zmienione (Changed): wspólna obsługa błędów zadań harmonogramu.
+- Naprawione (Fixed): próbki COP sprzed zmiany metody liczenia nie wchodzą do analiz; zdanie o zidentyfikowanym modelu podłogi w raporcie nie przeczy już samo sobie.
+
 ## [0.36.0] - 2026-12-19 — Analizy E–I: COP, model podłogi, punkt równowagi, PV
 
 - Zmienione (Changed): zakładka „Analizy” pokazuje wszystkie sekcje raportu D1 (dodane: COP a temperatura obiegu i zasilania, COP a częstotliwość sprężarki, trafność modelu podłogi, punkt równowagi budynku, PV i tania taryfa); przy za małej liczbie danych zamiast wniosku jest informacja, czego brakuje. Kosmetyka z 0.35.0: nagłówek bez liter, nazwy pokoi z Home Assistanta, brak „-0,0”, przycisk „Przelicz” wygląda jak inne przyciski i jest wyłączony w czasie liczenia.
