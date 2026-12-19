@@ -81,4 +81,8 @@ Poprawki do tabeli etapów (zastępują ją tam, gdzie się różnią):
   test_no_pump_writes 44, verifier APPROVE; test wsteczny w `/config/docs/ANALIZA_E4_0_36_model_podlogi.md`.
   Do decyzji przy E7/wydaniu: ostrzeżenie opiera się głównie na danych wrzesień–październik (poza oknem 6 h: 0,369 vs
   0,358), a `data_gaps` wciąż mówi „bezwładność niezidentyfikowana”, choć model ma `identified=True`.
-- Dalej: E5 (H, potencjał PV). E6–E7 kolejno, E8 od 29.12.
+- E5 ZROBIONE (19.12): `report["pv_shift"]` + linia w Doradcy, commit a19f4fb (lokalnie, bez push). Weryfikacja:
+  test_analysis 75, test_web 124, test_no_pump_writes 44 (worker), verifier APPROVE (sam puścił `-k pv_shift`, 10
+  passed); test wsteczny w `/config/docs/ANALIZA_E5_0_36_pv.md`: nadwyżka PV daje mało, więcej unikanie szczytu.
+  Test_analysis trwa ~160 s (narzędzie Bash przenosi w tło po 180 s) — puszczać w tle albo porcjami.
+- Dalej: E6 (I, punkt równowagi), potem E7 (UI), E8 od 29.12.
