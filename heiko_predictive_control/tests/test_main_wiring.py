@@ -1,4 +1,7 @@
 """Podpięcie zadań w main.main(): raport tygodniowy i alarmy komfortu (bez zmian logiki main.py)."""
+import sys
+import types
+
 from heiko_predictive_control import comfort, day_anomaly, main, pump_errors, weekly_report
 
 
@@ -141,3 +144,25 @@ def test_db_job_closes_connection_and_does_not_raise(monkeypatch, tmp_path):
     monkeypatch.setattr(weekly_report, "run", _boom)
     _job(s, "run_weekly_report")[0]()   # wyjątek zalogowany, nie wychodzi z zadania
     assert len(spies) == 1 and spies[0].closed
+
+
+def test_serve_binds_ingress_port_with_body_limit(monkeypatch):
+    calls = []
+    fake = types.ModuleType("waitress")
+    fake.serve = lambda app, **kwargs: calls.append(kwargs)
+    monkeypatch.setitem(sys.modules, "waitress", fake)
+    main._serve(object())
+    assert calls == [{"host": "0.0.0.0", "port": 8101, "threads": 8, "max_request_body_size": 1024 * 1024}]
+
+
+def test_every_job_runs_without_programming_errors(monkeypatch, tmp_path, caplog):
+    for name in ("get_bool_state", "get_state", "get_numeric", "check_workday"):
+        if hasattr(main.ha_client, name):
+            monkeypatch.setattr(main.ha_client, name, lambda *a, **k: None)
+    publisher = type("P", (), {"connect": lambda self: None, "publish_values": lambda self, v: None})()
+    scheduler = _start_main(monkeypatch, tmp_path, publisher=publisher)
+    for func, _, _ in scheduler.jobs:
+        func()
+    bad = [r for r in caplog.records
+           if r.exc_info and issubclass(r.exc_info[0], (NameError, TypeError, AttributeError, UnboundLocalError))]
+    assert not bad, [r.getMessage() for r in bad]

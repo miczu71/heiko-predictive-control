@@ -434,6 +434,15 @@ def recent_cycles(conn: sqlite3.Connection, loop: str, limit: int = 200) -> list
     ).fetchall()
 
 
+def attic_now(conn: sqlite3.Connection):
+    """Bieżący stan pętli B: wynik ostatniego cyklu (także niezapisanego jako wiersz), inaczej ostatni wiersz."""
+    row = latest_cycle(conn, "attic")
+    last = get_setting(conn, "attic_last_result")
+    if last and (row is None or last["ts"] >= row["ts"]):
+        return {**dict.fromkeys(row.keys() if row else ()), **last}
+    return row
+
+
 def attic_today_totals(conn: sqlite3.Connection, day_prefix: str) -> dict[str, float]:
     """Energia (kWh) i koszt (PLN) AC poddasza od północy — suma przyrostów cykli."""
     row = conn.execute(

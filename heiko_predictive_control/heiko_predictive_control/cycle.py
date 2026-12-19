@@ -367,12 +367,14 @@ def _attic_idle(row: dict, decision, last, now: datetime, interval_min: float) -
     return (last_ts is not None and row["phase"] in _ATTIC_IDLE_PHASES and row["phase"] == last["phase"]
             and not (attic_busy(row) or attic_busy(last))
             and not (decision.events or decision.commands)
-            and (now - last_ts).total_seconds() / 60.0 < ATTIC_IDLE_ROW_MIN - interval_min / 2)
+            and (now + timedelta(minutes=interval_min)).date() == now.date()     # zaległości nie przechodzą na jutro
+            and 0 <= (now - last_ts).total_seconds() / 60.0 < ATTIC_IDLE_ROW_MIN - interval_min / 2)
 
 
 def _insert_attic_cycle(conn, settings: dict, row: dict, decision, last, pending: dict, now: datetime) -> None:
     """Zapis wiersza pętli B; energia i koszt pominiętych cykli czekają w `attic_pending` na następny wiersz.
     `ts` w tym ustawieniu to czas ostatniego cyklu, także niezapisanego."""
+    dbm.set_setting(conn, "attic_last_result", row)     # karta czyta świeży stan także po pominiętym cyklu
     kwh = row["attic_energy_kwh"] + pending.get("kwh", 0.0)
     cost, pending_pln = row["attic_cost_pln"], pending.get("pln", 0.0)
     if pending_pln:

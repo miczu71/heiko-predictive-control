@@ -117,7 +117,8 @@ def _options_from_env() -> dict:
 def _serve(app) -> None:
     """Serwer WSGI dla UI (ingress). Import tutaj, żeby testy nie wymagały waitress."""
     from waitress import serve
-    serve(app, host="0.0.0.0", port=8101, threads=8)
+    # Waitress buforuje całe żądanie przed aplikacją; domyślne 1 GiB zapchałoby dysk (upload i tak ≤ 64 KiB).
+    serve(app, host="0.0.0.0", port=8101, threads=8, max_request_body_size=1024 * 1024)
 
 
 def main() -> None:

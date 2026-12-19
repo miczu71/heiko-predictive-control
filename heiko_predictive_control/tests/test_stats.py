@@ -175,3 +175,13 @@ def test_attic_busy_row_before_outage_counts_two_intervals(conn):
     dbm.set_setting(conn, "attic_cycle_interval_min", 5)
     step = stats.build(conn, "attic", 24, NOW)["summary"]["ac_on_h"]
     assert step == pytest.approx(10 / 60, abs=0.01)
+
+
+def test_attic_mean_is_weighted_by_time(conn):
+    hour = NOW.replace(minute=0, second=0, microsecond=0) - timedelta(hours=3)
+    attic_row(conn, hour, ac_power_w=800.0)                               # 5 min pracy
+    attic_row(conn, hour + timedelta(minutes=5), ac_power_w=10.0)         # 60 min bezczynności
+    attic_row(conn, hour + timedelta(minutes=65), ac_power_w=10.0)
+    dbm.set_setting(conn, "attic_cycle_interval_min", 5)
+    series = stats.build(conn, "attic", 168, NOW)["series"]["power_w"]
+    assert series[0] == pytest.approx((800 * 5 + 10 * 60) / 65, abs=1)

@@ -35,12 +35,28 @@ ATTIC = {
     "indoor_c": ("indoor_temp_c", "mean"), "setpoint_c": ("ac_cmd_setpoint", "mean"), "power_w": ("ac_power_w", "mean"),
     "window_open": ("window_open", "max"), "energy_kwh": ("attic_energy_kwh", "sum"), "cost_pln": ("attic_cost_pln", "sum"),
 }
-_REDUCE = {"mean": lambda v: sum(v) / len(v), "min": min, "max": max, "sum": sum}
+_REDUCE = {"min": min, "max": max, "sum": sum}
 
 
-def _reduce(values: list, how: str):
-    vals = [v for v in values if v is not None]
-    return _REDUCE[how](vals) if vals else None
+def _reduce(values: list, how: str, weights: list | None = None):
+    """`weights` (czas trwania wierszy) liczą się tylko przy średniej."""
+    pairs = [(v, 1.0 if weights is None else w)
+             for v, w in zip(values, values if weights is None else weights) if v is not None]
+    if not pairs:
+        return None
+    if how != "mean":
+        return _REDUCE[how]([v for v, _ in pairs])
+    total = sum(w for _, w in pairs)
+    return sum(v * w for v, w in pairs) / total if total else sum(v for v, _ in pairs) / len(pairs)
+
+
+def _attic_durations(rows: list[dict], last_s: float) -> list[float]:
+    """Czas trwania wiersza pętli B w sekundach = do następnego, najwyżej ATTIC_IDLE_ROW_MIN (rzadszy zapis
+    bezczynności), a przy pracy AC lub otwartym oknie najwyżej 2 interwały, nie mniej niż 10 min (dłuższa luka to
+    przerwa w działaniu, nie praca); ostatni wiersz = `last_s`."""
+    def cap_s(r: dict) -> float:
+        return max(2 * last_s, 600) if attic_busy(r) else ATTIC_IDLE_ROW_MIN * 60
+    return [min(b["t"] - a["t"], cap_s(a)) for a, b in zip(rows, rows[1:])] + [last_s] if rows else []
 
 
 DERIVED = ("energy_offpeak_kwh", "energy_peak_kwh", "energy_own_kwh", "cost_pln")
@@ -81,20 +97,15 @@ def _heiko_summary(rows: list[dict], step_h: float, meta: dict) -> dict:
     }
 
 
-def _attic_summary(rows: list[dict], last_s: float) -> dict:
-    """Czas trwania wiersza = do następnego, najwyżej ATTIC_IDLE_ROW_MIN (rzadszy zapis bezczynności), a przy
-    pracy AC lub otwartym oknie najwyżej 2 interwały (dłuższa luka to przerwa w działaniu, nie praca);
-    ostatni wiersz = `last_s`."""
-    indoor = [r["indoor_temp_c"] for r in rows if r["indoor_temp_c"] is not None]
-    def cap_s(r: dict) -> float:
-        return 2 * last_s if attic_busy(r) else ATTIC_IDLE_ROW_MIN * 60
-    dur_h = [min(b["t"] - a["t"], cap_s(a)) / 3600 for a, b in zip(rows, rows[1:])] + [last_s / 3600]
+def _attic_summary(rows: list[dict]) -> dict:
+    """Wiersze niosą `dur_s` z `_attic_durations` — średnia i godziny ważone czasem, nie liczbą wierszy."""
+    indoor = _reduce([r["indoor_temp_c"] for r in rows], "mean", [r["dur_s"] for r in rows])
     return {
-        "avg_indoor_c": round(sum(indoor) / len(indoor), 2) if indoor else None,
+        "avg_indoor_c": None if indoor is None else round(indoor, 2),
         "energy_kwh": round(sum(r["attic_energy_kwh"] or 0 for r in rows), 3),
         "cost_pln": round(sum(r["attic_cost_pln"] or 0 for r in rows), 2),
-        "ac_on_h": round(sum(h for r, h in zip(rows, dur_h) if ac_on(r["ac_power_w"])), 2),
-        "window_open_h": round(sum(h for r, h in zip(rows, dur_h) if r["window_open"]), 2),
+        "ac_on_h": round(sum(r["dur_s"] for r in rows if ac_on(r["ac_power_w"])) / 3600, 2),
+        "window_open_h": round(sum(r["dur_s"] for r in rows if r["window_open"]) / 3600, 2),
         "writes": sum(1 for r in rows if r["wrote"]),
     }
 
@@ -111,6 +122,10 @@ def build(conn, loop: str, hours: int, now: datetime, meta: dict | None = None) 
         d = dict(r)
         d["t"] = datetime.fromisoformat(d["ts"]).timestamp()
         rows.append(d)
+    if loop == "attic":
+        last_s = float(dbm.get_setting(conn, "attic_cycle_interval_min") or 5) * 60
+        for d, dur in zip(rows, _attic_durations(rows, last_s)):
+            d["dur_s"] = dur
     spec = HEIKO if loop == "heiko" else ATTIC
     bucket_s = 0 if hours <= 24 else HOUR_S
     groups: dict[float, list[dict]] = {}
@@ -120,7 +135,8 @@ def build(conn, loop: str, hours: int, now: datetime, meta: dict | None = None) 
     series: dict[str, list] = {n: [] for n in names}
     for members in groups.values():
         for name, (col, how) in spec.items():
-            series[name].append(_reduce([m[col] for m in members], how))
+            weights = [m["dur_s"] for m in members] if loop == "attic" else None
+            series[name].append(_reduce([m[col] for m in members], how, weights))
         if loop == "heiko":
             parts = [_derived(m) for m in members]
             for name in DERIVED:
@@ -130,9 +146,6 @@ def build(conn, loop: str, hours: int, now: datetime, meta: dict | None = None) 
     step_h = (step_min or 0) / 60
     summary = None
     if rows:
-        if loop == "heiko":
-            summary = _heiko_summary(rows, step_h, meta)
-        else:
-            summary = _attic_summary(rows, float(dbm.get_setting(conn, "attic_cycle_interval_min") or 5) * 60)
+        summary = _heiko_summary(rows, step_h, meta) if loop == "heiko" else _attic_summary(rows)
     return {"loop": loop, "hours": hours, "bucket_s": bucket_s, "step_min": step_min, "meta": meta,
             "t": list(groups), "series": series, "summary": summary}

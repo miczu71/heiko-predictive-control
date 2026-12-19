@@ -205,7 +205,7 @@ def create_app(db_path: str,
         data["heiko"]["reduced_enabled"] = reduced_enabled()
         conn = db_conn()
         try:
-            row = dbm.latest_cycle(conn, "attic")
+            row = dbm.attic_now(conn)
             totals = dbm.attic_today_totals(conn, date.today().isoformat())
             heiko_row = dbm.latest_cycle(conn, "heiko")
             feed = tariff_feed.for_settings(conn, settings)
@@ -234,7 +234,7 @@ def create_app(db_path: str,
         conn = db_conn()
         try:
             heiko = dbm.latest_cycle(conn, "heiko")
-            attic = dbm.latest_cycle(conn, "attic")
+            attic = dbm.attic_now(conn)
             settings = get_settings()
             now = _local_now(settings)
             test = _running_test_view(conn)
@@ -360,7 +360,7 @@ def create_app(db_path: str,
         conn = db_conn()
         try:
             heiko = dbm.latest_cycle(conn, "heiko")
-            attic = dbm.latest_cycle(conn, "attic")
+            attic = dbm.attic_now(conn)
         finally:
             conn.close()
         return jsonify({

@@ -463,3 +463,32 @@ def test_dt_falls_back_to_last_row_without_setting():
                             "write_enabled": 0})
     row = env.run(conn, SETTINGS, at(18, 0))
     assert abs(row["attic_energy_kwh"] - 0.1) < 1e-9
+
+
+def test_meter_energy_survives_skipping():
+    conn, env = idle()
+    for i in range(12):
+        env.numeric["sensor.energy"] = 100.0 + i * 0.003
+        env.run(conn, ENERGY_SETTINGS, at(18, 5 * i))
+    assert len(rows_of(conn)) == 1
+    assert abs(dbm.attic_today_totals(conn, "2026-01-12")["kwh"] - 11 * 0.003) < 1e-9
+
+
+def test_pending_from_another_day_is_not_counted_today():
+    conn = make_conn()
+    dbm.set_setting(conn, "attic_pending", {"kwh": 0.4, "pln": 0.2, "ts": "2026-01-11T23:00:00"})
+    assert dbm.attic_today_totals(conn, "2026-01-12") == {"kwh": 0.0, "pln": 0.0}
+
+
+def test_last_cycle_before_midnight_is_written():
+    conn, env = idle()
+    every_5_min(env, conn, at(23, 40), 4)                      # 23:40 (wiersz), 23:45, 23:50, 23:55
+    assert [r["ts"][11:16] for r in rows_of(conn)] == ["23:40", "23:55"]
+
+
+def test_skipped_cycle_is_visible_as_current_state():
+    conn, env = idle()
+    every_5_min(env, conn, at(18, 0), 3)
+    assert len(rows_of(conn)) == 1
+    now = dbm.attic_now(conn)
+    assert now["ts"] == at(18, 10).isoformat() and now["phase"] == rows_of(conn)[0]["phase"]
