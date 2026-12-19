@@ -34,6 +34,11 @@ STANDBY_MAX_GAP_H = 3      # przerwa między cyklami CWU krótsza lub równa tej
 MIN_GAPS = 8               # minimum par krótkich przerw do wyniku strat
 MIN_DELTA_K = 3.0          # minimum różnicy T zasobnika w cyklu do kWh/K
 TANK_AMBIENT_C = 20.0      # przyjęta temperatura otoczenia zasobnika (do strat na K nastawy)
+COND_MIN_DAYS = 14         # minimum dób z próbkami, by krzywa COP(Tc)/COP(Tuo) była wiarygodna
+COND_VARIANTS = (          # (klucz raportu, klucz telemetrii, granice pasm siatki °C)
+    ("tc", "condenser_temperature", (22, 24)),
+    ("tuo", "outdoor_unit_outlet_temperature", (27, 32)),
+)
 
 
 def _entities(raw) -> list[str]:
@@ -189,14 +194,14 @@ def cop_by_class(stats: dict, cop: str, outdoor: str) -> dict | None:
             for k, v in sorted(classes.items())}
 
 
-def telemetry_cop_rows(conn) -> list[tuple[float, float, float]]:
-    """(COP, T wody, T zewn.) z próbek grzania (tryb 2) z pracującą sprężarką; tylko gdy wszystkie klucze są w tym samym `ts`."""
+def _telemetry_cop_samples(conn, t_key: str) -> list[tuple[int, float, float, float]]:
+    """(ts, COP, T, T zewn.) z próbek grzania (tryb 2) z pracującą sprężarką; tylko gdy wszystkie klucze są w tym samym `ts`."""
     rows = conn.execute(
-        """SELECT c.value, w.value, o.value
+        """SELECT c.ts, c.value, w.value, o.value
            FROM telemetry c
            JOIN telemetry_keys kc ON kc.id = c.key_id AND kc.name = 'cop_estimated'
            JOIN telemetry w ON w.ts = c.ts
-           JOIN telemetry_keys kw ON kw.id = w.key_id AND kw.name = 'water_temperature'
+           JOIN telemetry_keys kw ON kw.id = w.key_id AND kw.name = ?
            JOIN telemetry o ON o.ts = c.ts
            JOIN telemetry_keys ko ON ko.id = o.key_id AND ko.name = 'ambient_air_temperature'
            JOIN telemetry f ON f.ts = c.ts
@@ -204,9 +209,30 @@ def telemetry_cop_rows(conn) -> list[tuple[float, float, float]]:
            JOIN telemetry m ON m.ts = c.ts
            JOIN telemetry_keys km ON km.id = m.key_id AND km.name = 'working_mode'
            WHERE c.value > 0 AND c.value <= 12 AND f.value > 0 AND m.value = 2
-           ORDER BY c.ts"""
+           ORDER BY c.ts""", (t_key,)
     ).fetchall()
-    return [(float(r[0]), float(r[1]), float(r[2])) for r in rows]
+    return [(int(r[0]), float(r[1]), float(r[2]), float(r[3])) for r in rows]
+
+
+def telemetry_cop_rows(conn, t_key: str = "water_temperature") -> list[tuple[float, float, float]]:
+    """(COP, T z klucza `t_key`, T zewn.) — filtry jak w `_telemetry_cop_samples`."""
+    return [r[1:] for r in _telemetry_cop_samples(conn, t_key)]
+
+
+def cop_curve_cond(conn) -> dict:
+    """COP wg temperatury obiegu (Tc) i zasilania (Tuo): regresja z liczbą dób (UTC) i siatka; bez próbek brak wariantu."""
+    out: dict = {}
+    for name, t_key, edges in COND_VARIANTS:
+        samples = _telemetry_cop_samples(conn, t_key)
+        if not samples:
+            continue
+        rows = [r[1:] for r in samples]
+        reg = cop_regression(rows)
+        if reg:
+            reg["days"] = len({r[0] // 86400 for r in samples})
+            reg["reliable"] = reg["reliable_water"] and reg["days"] >= COND_MIN_DAYS
+        out[name] = {"regression": reg, "grid": cop_grid(rows, edges)}
+    return out
 
 
 def cop_regression(rows: list[tuple[float, float, float]]) -> dict | None:
@@ -243,10 +269,12 @@ def cop_regression(rows: list[tuple[float, float, float]]) -> dict | None:
             "water_range": [min(r[1] for r in rows), max(r[1] for r in rows)]}
 
 
-def cop_grid(rows: list[tuple[float, float, float]]) -> dict:
-    """Średni COP i n: klasa T zewn. × pasmo T wody (<35, 35–45, ≥45 °C); komórki z n < 5 pominięte."""
+def cop_grid(rows: list[tuple[float, float, float]], edges: tuple[int, int] = (35, 45)) -> dict:
+    """Średni COP i n: klasa T zewn. × pasmo T (poniżej, pomiędzy i od `edges` °C); komórki z n < 5 pominięte."""
+    lo, hi = edges
+
     def band(tw):
-        return "<35" if tw < 35 else ("35-45" if tw < 45 else ">=45")
+        return f"<{lo}" if tw < lo else (f"{lo}-{hi}" if tw < hi else f">={hi}")
     cells: dict[tuple[int, str], list[float]] = {}
     for cop, tw, to in rows:
         cells.setdefault((outdoor_class(to), band(tw)), []).append(cop)
@@ -429,6 +457,10 @@ def ideas(report: dict, offpeak_h: int | None = None) -> list[str]:
     if any(heaters.values()):
         txt = ", ".join(f"{k.upper()} {v:g} min/dobę" for k, v in heaters.items() if v)
         out.append(f"Grzałki (liczniki czasu pracy, średnio na dobę): {txt} — sprawdź, czy to CWU 58°C, czy mróz.")
+    tc = ((report.get("cop_curve_cond") or {}).get("tc") or {}).get("regression")   # Tuo celowo pominięte: siedzi w liczniku COP
+    if tc and tc["reliable"] and tc["per_water_c"] < 0:
+        out.append(f"COP: każdy 1 °C niższej temperatury obiegu grzewczego (Tc) to ok. +{-tc['pct_per_water_c']:.1f}% COP — "
+                   "argument za niższą krzywą (do sprawdzenia testem).")
     return out
 
 
@@ -489,7 +521,18 @@ def data_gaps(report: dict, now: datetime) -> list[str]:
         gaps.append("Brak krzywej COP (T zewn. × T wody) — za mało próbek grzania z pracującą sprężarką.")
     elif not reg["reliable_water"]:
         gaps.append(f"T wody nie tłumaczy COP w danych od {COP_SINCE.astimezone(ZoneInfo(DEFAULT_TZ)).date().isoformat()} — "
-                    "współczynnik nieistotny statystycznie; temperatura wody to najpewniej powrót/zasobnik, nie zasilanie.")
+                    "współczynnik nieistotny statystycznie; temperatura wody to najpewniej zasobnik CWU, nie zasilanie.")
+    cond = report.get("cop_curve_cond") or {}
+    tc = (cond.get("tc") or {}).get("regression")
+    if not tc:
+        gaps.append("Brak krzywej COP(Tc) — za mało próbek grzania.")
+    elif not tc["reliable"]:
+        lo, hi = tc["water_range"]
+        gaps.append(f"COP vs Tc: za mało danych na wniosek ({tc['days']} dób, Tc od {lo:.1f} do {hi:.1f} °C).")
+    elif tc["per_water_c"] >= 0:
+        gaps.append("COP vs Tc: COP rośnie z Tc — sprzeczne z fizyką, nie używamy.")
+    if (cond.get("tuo") or {}).get("regression"):
+        gaps.append("COP(Tuo) obciążone pozorną zależnością: Tuo wchodzi też do licznika COP.")
     if not report.get("cycling"):
         gaps.append("Brak taktowania — za mało biegów podłogówki w klasach T zewn.")
     if not report.get("rooms"):
@@ -533,6 +576,9 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
     rows = telemetry_cop_rows(conn)
     if rows:
         report["cop_curve"] = {"regression": cop_regression(rows), "grid": cop_grid(rows)}
+    cond = cop_curve_cond(conn)
+    if cond:
+        report["cop_curve_cond"] = cond
     report["rooms"] = room_dynamics(telemetry_room_samples(conn, zones, settings.get("grid_power_entity") or None, tz))
     report["cycling"] = cycling_by_class(heating_runs.load_runs(conn, days=365))
     cycle_rows = conn.execute("SELECT data FROM dhw_cycles ORDER BY start").fetchall()

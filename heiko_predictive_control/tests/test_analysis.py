@@ -539,3 +539,92 @@ def test_compute_report_dhw_loss_from_saved_cycles(tmp_path):                   
     assert report["dhw_loss"]["median_k_h"] == pytest.approx(0.4, abs=1e-3)
     assert not any("za mało krótkich przerw" in g for g in report["data_gaps"])
     conn.close()
+
+
+# --- A2: COP vs temperatura obiegu (Tc) i zasilania (Tuo) ---
+TC, TUO = "condenser_temperature", "outdoor_unit_outlet_temperature"
+
+
+def test_telemetry_cop_rows_reads_other_key_and_skips_samples_without_it(tmp_path):
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    _put(conn, 1, {**_cop_row(tw=40.0), TC: 23.0})
+    _put(conn, 2, _cop_row(tw=41.0))                                                    # bez Tc
+    _put(conn, 3, {**_cop_row(mode=1.0), TC: 24.0})                                     # CWU
+    assert an.telemetry_cop_rows(conn, TC) == [(3.0, 23.0, 0.0)]
+    assert an.telemetry_cop_rows(conn, TUO) == []
+    assert an.telemetry_cop_rows(conn) == [(3.0, 40.0, 0.0), (3.0, 41.0, 0.0)]
+    conn.close()
+
+
+def test_cop_grid_custom_edges():
+    cls = str(an.outdoor_class(0.0))
+    rows = [(4.0, 21.9, 0.0)] * 5 + [(3.0, 22.0, 0.0)] * 5 + [(2.0, 24.0, 0.0)] * 5
+    grid = an.cop_grid(rows, edges=(22, 24))
+    assert {k: v["mean"] for k, v in grid[cls].items()} == {"<22": 4.0, "22-24": 3.0, ">=24": 2.0}
+
+
+def _cond_report(tmp_path, days=20, tc_slope=-0.1, tuo_slope=None, n=200):
+    """Syntetyczna baza: COP liniowy w T zewn. i Tc albo (gdy `tuo_slope`) Tuo; próbki rozłożone na `days` dób UTC."""
+    import random
+    rng = random.Random(7)
+    conn = dbm.get_conn(str(tmp_path / "cond.db"))
+    dbm.migrate(conn)
+    for i in range(n):
+        to, tc, tuo = rng.uniform(-10, 10), rng.uniform(20, 27), rng.uniform(25, 35)
+        cop = 5 + 0.05 * to + rng.gauss(0, 0.02)
+        cop += tuo_slope * (tuo - 30) if tuo_slope is not None else tc_slope * (tc - 23)
+        ts = (i % days) * 86400 + (i // days) * 600
+        _put(conn, ts, {"cop_estimated": cop, TC: tc, TUO: tuo, "ambient_air_temperature": to,
+                        "compressor_frequency": 50.0, "working_mode": 2.0})
+    report = an.compute_report(conn, {**SETTINGS, "outdoor_temp_entity": "out", "timezone": "Europe/Warsaw"},
+                               datetime(2026, 12, 19, 12, 0), get_statistics=lambda *a, **k: None, get_states=lambda: [])
+    conn.close()
+    return report
+
+
+def _tc_ideas(report):
+    return [i for i in report["ideas"] if "temperatury obiegu grzewczego" in i]
+
+
+def test_compute_report_reliable_tc_gives_idea(tmp_path):
+    report = _cond_report(tmp_path)
+    reg = report["cop_curve_cond"]["tc"]["regression"]
+    assert reg["days"] == 20 and reg["reliable"] is True and reg["per_water_c"] == pytest.approx(-0.1, abs=0.01)
+    assert report["cop_curve_cond"]["tc"]["grid"] and report["cop_curve_cond"]["tuo"]["regression"]
+    [line] = _tc_ideas(report)
+    assert f"+{-reg['pct_per_water_c']:.1f}% COP" in line and "do sprawdzenia testem" in line
+    assert not any(g.startswith("COP vs Tc") or "Brak krzywej COP(Tc)" in g for g in report["data_gaps"])
+    assert any("COP(Tuo) obciążone" in g for g in report["data_gaps"])
+
+
+def test_compute_report_tc_under_14_days_gives_gap_not_idea(tmp_path):
+    report = _cond_report(tmp_path, days=13)
+    reg = report["cop_curve_cond"]["tc"]["regression"]
+    assert reg["reliable_water"] is True and reg["reliable"] is False and not _tc_ideas(report)
+    lo, hi = reg["water_range"]
+    assert f"COP vs Tc: za mało danych na wniosek (13 dób, Tc od {lo:.1f} do {hi:.1f} °C)." in report["data_gaps"]
+
+
+def test_compute_report_tc_positive_slope_gives_gap_not_idea(tmp_path):
+    report = _cond_report(tmp_path, tc_slope=0.1)
+    assert report["cop_curve_cond"]["tc"]["regression"]["reliable"] is True and not _tc_ideas(report)
+    assert any("sprzeczne z fizyką" in g for g in report["data_gaps"])
+
+
+def test_compute_report_tuo_never_reaches_advisor(tmp_path):
+    report = _cond_report(tmp_path, tc_slope=0.0, tuo_slope=-0.1)
+    cond = report["cop_curve_cond"]
+    assert cond["tuo"]["regression"]["reliable"] is True and cond["tc"]["regression"]["reliable"] is False
+    assert not _tc_ideas(report) and not any("Tuo" in i for i in report["ideas"])
+
+
+def test_compute_report_without_tc_samples_names_gap(tmp_path):
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    report = an.compute_report(conn, {**SETTINGS, "timezone": "Europe/Warsaw"}, datetime(2026, 12, 19, 12, 0),
+                               get_statistics=lambda *a, **k: None, get_states=lambda: [])
+    assert "cop_curve_cond" not in report
+    assert "Brak krzywej COP(Tc) — za mało próbek grzania." in report["data_gaps"]
+    assert not any("COP(Tuo)" in g for g in report["data_gaps"])
+    conn.close()

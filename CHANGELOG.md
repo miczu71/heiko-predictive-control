@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.36.0] unreleased
+
+- Dodane (Added): COP wg temperatury obiegu grzewczego (Tc) i zasilania (Tuo) w raporcie D1 (`cop_curve_cond`): regresja i siatka jak dla T wody, z liczbą dób i flagą `reliable` (|t| ≥ 2 i min. 14 dób). Doradca dostaje linię o niższej krzywej tylko dla wiarygodnego Tc z ujemnym współczynnikiem; COP(Tuo) jest obciążone (Tuo wchodzi do licznika COP) i nie trafia do Doradcy. Braki i zastrzeżenia opisuje `data_gaps`. Tylko odczyt bazy, bez zmian w UI i w pompie.
+
 ## [0.35.0] - 2026-12-19 — Alert błędów pompy, analizy A–D, zakładka Analizy
 
 - Nowy moduł `pump_errors`: czyta sensor integracji `sensor.heiko_heat_pump_error_codes` (kody błędów pompy) i wysyła jedno powiadomienie na kod na epizod (kilka nowych kodów naraz = jedna wiadomość, z polskim opisem). Kod, który zniknął, kończy epizod; stan epizodów w bazie, więc restart add-onu nie dubluje alertów. Stan `unavailable`/`unknown` niczego nie zmienia. Encja błędów: `heiko_errors_entity` w ustawieniach bazy (domyślna w kodzie, bez pola w Opcjach).
