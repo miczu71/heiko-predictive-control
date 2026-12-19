@@ -113,3 +113,18 @@ repo + `932f158..HEAD`) → poprawki → `release`:
 Każdy etap = osobny commit. Wycofanie: `gh release` poprzedniej wersji — reinstalacja 0.36.0 przez
 `ha_manage_app` (schemat bazy bez zmian, nowe ustawienia `attic_last_cycle_ts`/`attic_pending` są ignorowane przez
 0.36.0). Restart przy rollbacku jak przy wydaniu — poza oknem 23:30–00:30.
+
+## Status
+
+E1–E4 zrobione, 0.37.0 wydana i zainstalowana 19.12 ok. 23:05 (testy 1855 + 18 `test_rooms`, test `slot12_ab` id 16
+po restarcie `w_toku`, log bez ERROR, UI przez ingress 1280/390 px bez błędów konsoli).
+
+Różnice wobec planu (po review): stan pętli B w `attic_pending` (z `ts`) i `attic_last_result` zamiast
+`attic_last_cycle_ts`; suma „dziś” obejmuje zaległości; ostatni cykl przed północą zawsze zapisywany; średnie
+pętli B ważone czasem; waitress ≥3.0.1 z limitem żądania 1 MiB.
+
+Świadomie zostawione: insert wiersza i zerowanie `attic_pending` to dwa commity; powtarzająca się awaria alarmu
+komfortu widoczna tylko w logu.
+
+Do sprawdzenia: krok testu o 00:00 (20.12); wiersze pętli B ok. 1/h w bezczynności; pierwszy dzień roboczy —
+energia poddasza vs licznik AC; po 7 dniach przyrost bazy (ok. 0,15 MB/dobę).
