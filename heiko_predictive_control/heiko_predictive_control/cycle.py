@@ -17,6 +17,7 @@ from . import floor_plan as fp
 from . import ha_client
 from .analyzers import curve as curve_analyzer
 from .profiles import AtticProfiles, HeikoProfiles
+from .stats import AC_ON_MIN_W
 from . import tariff_feed
 
 logger = logging.getLogger(__name__)
@@ -356,6 +357,37 @@ def _open_since(get_state, entities: list[str]) -> datetime | None:
 
 
 _AC_UNAVAILABLE = ("", "unavailable", "unknown", "none")
+ATTIC_IDLE_ROW_MIN = 60           # bezczynną pętlę B zapisujemy co tyle minut, nie co cykl
+_ATTIC_IDLE_PHASES = ("poza_oknem", "czeka", "brak_dnia_roboczego")
+
+
+def _ac_on(power_w) -> bool:
+    return power_w is not None and power_w > AC_ON_MIN_W
+
+
+def _attic_idle(row: dict, decision, last, now: datetime, interval_min: float) -> bool:
+    """Czy wiersz pętli B można pominąć. Po wierszu z pracą albo otwartym oknem następny zapisujemy zawsze,
+    żeby statystyki nie rozciągnęły czasu pracy na całą przerwę."""
+    last_ts = _parse_ts(last["ts"]) if last else None
+    return (last_ts is not None and row["phase"] in _ATTIC_IDLE_PHASES and row["phase"] == last["phase"]
+            and not (_ac_on(row["ac_power_w"]) or row["window_open"] or row["wrote"])
+            and not (decision.events or decision.commands)
+            and not (_ac_on(last["ac_power_w"]) or last["window_open"])
+            and (now - last_ts).total_seconds() / 60.0 < ATTIC_IDLE_ROW_MIN - interval_min / 2)
+
+
+def _insert_attic_cycle(conn, settings: dict, row: dict, decision, last, now: datetime) -> None:
+    """Zapis wiersza pętli B; energia i koszt pominiętych cykli czekają w `attic_pending` na następny wiersz."""
+    pending = dbm.get_setting(conn, "attic_pending") or {}
+    kwh = row["attic_energy_kwh"] + pending.get("kwh", 0.0)
+    cost, pending_pln = row["attic_cost_pln"], pending.get("pln", 0.0)
+    if pending_pln:
+        cost = (cost or 0.0) + pending_pln
+    if _attic_idle(row, decision, last, now, float(settings.get("attic_cycle_interval_min") or 5)):
+        dbm.set_setting(conn, "attic_pending", {"kwh": kwh, "pln": cost or 0.0})
+        return
+    dbm.insert_cycle(conn, {**row, "attic_energy_kwh": kwh, "attic_cost_pln": cost})
+    dbm.set_setting(conn, "attic_pending", {"kwh": 0.0, "pln": 0.0})
 
 
 def run_attic_cycle(conn, settings: dict, now: datetime,
@@ -439,7 +471,8 @@ def run_attic_cycle(conn, settings: dict, now: datetime,
     # Energia i koszt AC — różnica stanu licznika energii; bez niego (brak, niedostępny,
     # reset, przerwa >30 min) całkowanie mocy chwilowej od poprzedniego cyklu.
     prev = dbm.latest_cycle(conn, "attic")
-    prev_ts = _parse_ts(prev["ts"]) if prev else None
+    prev_ts = _parse_ts(dbm.get_setting(conn, "attic_last_cycle_ts") or (prev["ts"] if prev else None))
+    dbm.set_setting(conn, "attic_last_cycle_ts", now.isoformat())
     dt_h = 0.0
     if prev_ts is not None and now > prev_ts:
         dt_h = min((now - prev_ts).total_seconds() / 3600.0, 0.5)
@@ -476,5 +509,5 @@ def run_attic_cycle(conn, settings: dict, now: datetime,
         "presence": None if presence is None else int(presence),
         "vacant_min": decision.vacant_min,
     }
-    dbm.insert_cycle(conn, result)
+    _insert_attic_cycle(conn, settings, result, decision, prev, now)
     return result

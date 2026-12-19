@@ -8,6 +8,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from statistics import median
 
+from . import db as dbm
+
 RANGES_H = (24, 168, 720)
 HOUR_S = 3600
 AC_ON_MIN_W = 50.0                  # poniżej tej mocy klimatyzacja „nie pracuje”
@@ -69,14 +71,17 @@ def _heiko_summary(rows: list[dict], step_h: float, meta: dict) -> dict:
     }
 
 
-def _attic_summary(rows: list[dict], step_h: float) -> dict:
+def _attic_summary(rows: list[dict], last_s: float) -> dict:
+    """Czas trwania wiersza = do następnego (najwyżej godzina: bezczynne cykle zapisujemy rzadziej);
+    ostatni wiersz = `last_s`."""
     indoor = [r["indoor_temp_c"] for r in rows if r["indoor_temp_c"] is not None]
+    dur_h = [min(b["t"] - a["t"], HOUR_S) / 3600 for a, b in zip(rows, rows[1:])] + [last_s / 3600]
     return {
         "avg_indoor_c": round(sum(indoor) / len(indoor), 2) if indoor else None,
         "energy_kwh": round(sum(r["attic_energy_kwh"] or 0 for r in rows), 3),
         "cost_pln": round(sum(r["attic_cost_pln"] or 0 for r in rows), 2),
-        "ac_on_h": round(sum(1 for r in rows if (r["ac_power_w"] or 0) > AC_ON_MIN_W) * step_h, 2),
-        "window_open_h": round(sum(1 for r in rows if r["window_open"]) * step_h, 2),
+        "ac_on_h": round(sum(h for r, h in zip(rows, dur_h) if (r["ac_power_w"] or 0) > AC_ON_MIN_W), 2),
+        "window_open_h": round(sum(h for r, h in zip(rows, dur_h) if r["window_open"]), 2),
         "writes": sum(1 for r in rows if r["wrote"]),
     }
 
@@ -112,6 +117,10 @@ def build(conn, loop: str, hours: int, now: datetime, meta: dict | None = None) 
     step_h = (step_min or 0) / 60
     summary = None
     if rows:
-        summary = _heiko_summary(rows, step_h, meta) if loop == "heiko" else _attic_summary(rows, step_h)
+        if loop == "heiko":
+            summary = _heiko_summary(rows, step_h, meta)
+        else:
+            interval_min = dbm.get_setting(conn, "attic_cycle_interval_min")
+            summary = _attic_summary(rows, float(interval_min) * 60 if interval_min else step_h * 3600)
     return {"loop": loop, "hours": hours, "bucket_s": bucket_s, "step_min": step_min, "meta": meta,
             "t": list(groups), "series": series, "summary": summary}

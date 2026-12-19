@@ -1,5 +1,5 @@
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from heiko_predictive_control import db as dbm
 from heiko_predictive_control.attic import AtticState
@@ -349,3 +349,116 @@ def test_window_end_off_of_foreign_ac_notifies_family():
     assert any("po oknie pracy" in n[2] for n in env.notes)
     st = AtticState.from_dict(dbm.get_setting(conn, "attic_ctrl_state"))
     assert st.foreign_on_day is None
+
+
+# ── Rzadszy zapis bezczynnej pętli B ──────────────────────────────────────
+
+def rows_of(conn):
+    return conn.execute("SELECT * FROM cycles WHERE loop = 'attic' ORDER BY id").fetchall()
+
+
+def every_5_min(env, conn, start, n, settings=SETTINGS, **kw):
+    return [env.run(conn, settings, start + timedelta(minutes=5 * i), **kw) for i in range(n)]
+
+
+def idle(power=10.0, **kw):
+    return make_conn(), Env(temp=22.0, power=power, **kw)
+
+
+def test_idle_cycles_give_one_row_per_hour():
+    conn, env = idle()
+    every_5_min(env, conn, at(18, 0), 12)
+    assert len(rows_of(conn)) == 1
+    env.run(conn, SETTINGS, at(19, 0))
+    assert len(rows_of(conn)) == 2
+
+
+def test_skipped_cycle_still_returns_its_own_energy():
+    conn, env = idle(power=12.0)
+    returned = every_5_min(env, conn, at(18, 0), 3)
+    assert returned[-1]["phase"] == "poza_oknem" and abs(returned[-1]["attic_energy_kwh"] - 0.001) < 1e-9
+
+
+def test_phase_change_is_written_at_once():
+    conn, env = idle()
+    every_5_min(env, conn, at(6, 0), 2)
+    env.run(conn, SETTINGS, at(6, 10), workday=False)
+    assert [r["phase"] for r in rows_of(conn)] == ["czeka", "poza_oknem"]
+
+
+def test_power_open_window_and_write_are_written_at_once():
+    conn, env = idle()
+    env.run(conn, SETTINGS, at(18, 0))
+    env.numeric["sensor.power"] = 300.0
+    env.run(conn, SETTINGS, at(18, 5))
+    assert len(rows_of(conn)) == 2
+    env.numeric["sensor.power"] = 10.0
+    env.run(conn, SETTINGS, at(18, 10))                     # pierwszy bezczynny po pracy
+    assert len(rows_of(conn)) == 3
+    env.run(conn, SETTINGS, at(18, 15))                     # kolejny już pominięty
+    assert len(rows_of(conn)) == 3
+    env.states["binary_sensor.w1"] = {"state": "on", "last_changed": "2026-01-12T18:19:00"}
+    env.run(conn, SETTINGS, at(18, 20))
+    assert len(rows_of(conn)) == 4
+    env.states["binary_sensor.w1"] = {"state": "off"}
+    env.run(conn, SETTINGS, at(18, 25))                     # pierwszy po zamknięciu okna
+    assert len(rows_of(conn)) == 5
+    env.run(conn, SETTINGS, at(18, 30))
+    assert len(rows_of(conn)) == 5
+
+
+def test_write_to_ac_is_written_at_once():
+    conn = make_conn()
+    dbm.set_setting(conn, "attic_ctrl_state", AtticState(foreign_on_day="2026-01-12").as_dict())
+    env = Env(temp=22.0, power=10.0)
+    env.run(conn, SETTINGS, at(17, 0))
+    env.states[AC] = {"state": "heat", "attributes": {"temperature": 24.0}}
+    dbm.set_setting(conn, "attic_ctrl_state", AtticState(foreign_on_day="2026-01-12").as_dict())
+    row = env.run(conn, SETTINGS, at(17, 5))
+    assert row["wrote"] == 1 and len(rows_of(conn)) == 2
+
+
+def test_working_phase_is_never_skipped():
+    conn, env = idle()
+    every_5_min(env, conn, at(12, 0), 4)
+    assert len(rows_of(conn)) == 4
+
+
+def test_day_energy_and_cost_survive_skipping():
+    conn, env = idle(power=24.0, price=0.5)                  # 24 W = 0,002 kWh / 5 min
+    every_5_min(env, conn, at(18, 0), 20)
+    pending = dbm.get_setting(conn, "attic_pending")
+    totals = dbm.attic_today_totals(conn, "2026-01-12")
+    assert len(rows_of(conn)) == 2 and pending["kwh"] > 0
+    assert abs(totals["kwh"] + pending["kwh"] - 19 * 0.002) < 1e-9
+    assert abs(totals["pln"] + pending["pln"] - 19 * 0.001) < 1e-9
+
+
+def test_pending_cost_is_kept_when_written_row_has_no_price():
+    conn, env = idle(power=24.0, price=0.5)
+    every_5_min(env, conn, at(6, 0), 3)
+    env.price = None                                         # godzina 7 bez wiersza taryfy
+    env.run(conn, SETTINGS, at(7, 0), workday=False)         # zmiana fazy -> zapis bez ceny
+    last = rows_of(conn)[-1]
+    assert last["price_pln_kwh"] is None
+    assert abs(last["attic_cost_pln"] - 0.002) < 1e-9
+    assert abs(last["attic_energy_kwh"] - (0.004 + 0.012)) < 1e-9     # 2 zaległe + 30 min bieżącego
+    assert dbm.get_setting(conn, "attic_pending") == {"kwh": 0.0, "pln": 0.0}
+
+
+def test_dt_after_skipped_cycles_is_one_interval():
+    conn, env = idle(power=24.0)
+    every_5_min(env, conn, at(18, 0), 6)
+    env.numeric["sensor.power"] = 1200.0
+    row = env.run(conn, SETTINGS, at(18, 30))
+    saved = rows_of(conn)[-1]
+    assert abs(row["attic_energy_kwh"] - 0.1) < 1e-9         # 1,2 kW * 5 min, nie 30 min
+    assert abs(saved["attic_energy_kwh"] - (0.1 + 5 * 0.002)) < 1e-9
+
+
+def test_dt_falls_back_to_last_row_without_setting():
+    conn, env = idle(power=1200.0)
+    dbm.insert_cycle(conn, {"ts": at(17, 55).isoformat(), "loop": "attic", "active_profile": "komfort",
+                            "write_enabled": 0})
+    row = env.run(conn, SETTINGS, at(18, 0))
+    assert abs(row["attic_energy_kwh"] - 0.1) < 1e-9

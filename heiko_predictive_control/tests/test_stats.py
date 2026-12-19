@@ -154,3 +154,22 @@ def test_source_split_counts_only_grid_as_peak_and_uses_real_cost(conn):
     assert sm["cost_pln"] == pytest.approx(0.85)
     assert sm["own_kwh"] == pytest.approx(0.4)
     assert sm["peak_share"] == pytest.approx(0.6)                                    # (0,1 + 0,5) / 1,0
+
+
+def test_attic_hours_follow_row_duration_with_mixed_steps(conn):
+    dbm.set_setting(conn, "attic_cycle_interval_min", 5)
+    start = NOW - timedelta(hours=5)
+    attic_row(conn, start, ac_power_w=10.0)                                       # bezczynny, godzina
+    attic_row(conn, start + timedelta(hours=1), ac_power_w=800.0)                  # praca 5 min
+    attic_row(conn, start + timedelta(minutes=65), ac_power_w=800.0, window_open=1)  # praca 5 min z oknem
+    attic_row(conn, start + timedelta(minutes=70), ac_power_w=10.0)
+    attic_row(conn, start + timedelta(hours=4), ac_power_w=800.0)                  # ostatni = interwał
+    sm = stats.build(conn, "attic", 24, NOW)["summary"]
+    assert sm["ac_on_h"] == pytest.approx(3 * 5 / 60, abs=0.01)
+    assert sm["window_open_h"] == pytest.approx(5 / 60, abs=0.01)
+
+
+def test_attic_row_duration_is_capped_to_one_hour(conn):
+    attic_row(conn, NOW - timedelta(hours=10), ac_power_w=800.0)                   # potem przerwa w działaniu
+    attic_row(conn, NOW - timedelta(hours=1), ac_power_w=10.0)
+    assert stats.build(conn, "attic", 24, NOW)["summary"]["ac_on_h"] == 1.0
