@@ -13,6 +13,16 @@ from . import db as dbm
 RANGES_H = (24, 168, 720)
 HOUR_S = 3600
 AC_ON_MIN_W = 50.0                  # poniżej tej mocy klimatyzacja „nie pracuje”
+ATTIC_IDLE_ROW_MIN = 60             # bezczynną pętlę B zapisujemy co tyle minut, nie co cykl
+
+
+def ac_on(power_w) -> bool:
+    return power_w is not None and power_w > AC_ON_MIN_W
+
+
+def attic_busy(row) -> bool:
+    """Klimatyzacja pracuje albo okno otwarte — tak samo rozumieją to zapis pętli B i statystyki."""
+    return bool(ac_on(row["ac_power_w"]) or row["window_open"])
 MODEL_OK_ERR_C = 0.5                # błąd modelu w granicach ±0,5 °C uznajemy za trafny
 
 # seria -> (kolumna cycles, sposób łączenia w godzinę)
@@ -72,19 +82,18 @@ def _heiko_summary(rows: list[dict], step_h: float, meta: dict) -> dict:
 
 
 def _attic_summary(rows: list[dict], last_s: float) -> dict:
-    """Czas trwania wiersza = do następnego, najwyżej godzina (bezczynne cykle zapisujemy rzadziej), a przy
+    """Czas trwania wiersza = do następnego, najwyżej ATTIC_IDLE_ROW_MIN (rzadszy zapis bezczynności), a przy
     pracy AC lub otwartym oknie najwyżej 2 interwały (dłuższa luka to przerwa w działaniu, nie praca);
     ostatni wiersz = `last_s`."""
     indoor = [r["indoor_temp_c"] for r in rows if r["indoor_temp_c"] is not None]
     def cap_s(r: dict) -> float:
-        busy = (r["ac_power_w"] or 0) > AC_ON_MIN_W or r["window_open"]
-        return 2 * last_s if busy and last_s else HOUR_S
+        return 2 * last_s if attic_busy(r) else ATTIC_IDLE_ROW_MIN * 60
     dur_h = [min(b["t"] - a["t"], cap_s(a)) / 3600 for a, b in zip(rows, rows[1:])] + [last_s / 3600]
     return {
         "avg_indoor_c": round(sum(indoor) / len(indoor), 2) if indoor else None,
         "energy_kwh": round(sum(r["attic_energy_kwh"] or 0 for r in rows), 3),
         "cost_pln": round(sum(r["attic_cost_pln"] or 0 for r in rows), 2),
-        "ac_on_h": round(sum(h for r, h in zip(rows, dur_h) if (r["ac_power_w"] or 0) > AC_ON_MIN_W), 2),
+        "ac_on_h": round(sum(h for r, h in zip(rows, dur_h) if ac_on(r["ac_power_w"])), 2),
         "window_open_h": round(sum(h for r, h in zip(rows, dur_h) if r["window_open"]), 2),
         "writes": sum(1 for r in rows if r["wrote"]),
     }
@@ -124,7 +133,6 @@ def build(conn, loop: str, hours: int, now: datetime, meta: dict | None = None) 
         if loop == "heiko":
             summary = _heiko_summary(rows, step_h, meta)
         else:
-            interval_min = dbm.get_setting(conn, "attic_cycle_interval_min")
-            summary = _attic_summary(rows, float(interval_min) * 60 if interval_min else step_h * 3600)
+            summary = _attic_summary(rows, float(dbm.get_setting(conn, "attic_cycle_interval_min") or 5) * 60)
     return {"loop": loop, "hours": hours, "bucket_s": bucket_s, "step_min": step_min, "meta": meta,
             "t": list(groups), "series": series, "summary": summary}

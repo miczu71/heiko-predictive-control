@@ -440,7 +440,10 @@ def attic_today_totals(conn: sqlite3.Connection, day_prefix: str) -> dict[str, f
         "SELECT COALESCE(SUM(attic_energy_kwh), 0) AS kwh, "
         "COALESCE(SUM(attic_cost_pln), 0) AS pln "
         "FROM cycles WHERE loop = 'attic' AND ts LIKE ?", (f"{day_prefix}%",)).fetchone()
-    return {"kwh": float(row["kwh"]), "pln": float(row["pln"])}
+    pending = get_setting(conn, "attic_pending") or {}          # cykle jeszcze niezapisane jako wiersz
+    if not str(pending.get("ts", "")).startswith(day_prefix):
+        pending = {}
+    return {"kwh": float(row["kwh"]) + pending.get("kwh", 0.0), "pln": float(row["pln"]) + pending.get("pln", 0.0)}
 
 
 def load_json_range(conn, table: str, start_utc, end_utc) -> list[dict]:

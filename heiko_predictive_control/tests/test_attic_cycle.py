@@ -430,8 +430,8 @@ def test_day_energy_and_cost_survive_skipping():
     pending = dbm.get_setting(conn, "attic_pending")
     totals = dbm.attic_today_totals(conn, "2026-01-12")
     assert len(rows_of(conn)) == 2 and pending["kwh"] > 0
-    assert abs(totals["kwh"] + pending["kwh"] - 19 * 0.002) < 1e-9
-    assert abs(totals["pln"] + pending["pln"] - 19 * 0.001) < 1e-9
+    assert abs(totals["kwh"] - 19 * 0.002) < 1e-9          # suma dnia obejmuje cykle jeszcze bez wiersza
+    assert abs(totals["pln"] - 19 * 0.001) < 1e-9
 
 
 def test_pending_cost_is_kept_when_written_row_has_no_price():
@@ -443,7 +443,8 @@ def test_pending_cost_is_kept_when_written_row_has_no_price():
     assert last["price_pln_kwh"] is None
     assert abs(last["attic_cost_pln"] - 0.002) < 1e-9
     assert abs(last["attic_energy_kwh"] - (0.004 + 0.012)) < 1e-9     # 2 zaległe + 30 min bieżącego
-    assert dbm.get_setting(conn, "attic_pending") == {"kwh": 0.0, "pln": 0.0}
+    pending = dbm.get_setting(conn, "attic_pending")
+    assert (pending["kwh"], pending["pln"]) == (0.0, 0.0)
 
 
 def test_dt_after_skipped_cycles_is_one_interval():
