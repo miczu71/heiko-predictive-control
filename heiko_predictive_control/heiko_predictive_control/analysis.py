@@ -235,6 +235,22 @@ def cop_curve_cond(conn) -> dict:
     return out
 
 
+def cop_freq(conn) -> dict | None:
+    """COP wg częstotliwości sprężarki: regresja (klucze `per_hz`/`se_hz`/…) z liczbą dób (UTC) i siatka; bez próbek None."""
+    samples = _telemetry_cop_samples(conn, "compressor_frequency")
+    if not samples:
+        return None
+    rows = [r[1:] for r in samples]
+    reg = cop_regression(rows)
+    if reg:
+        for old, new in (("per_water_c", "per_hz"), ("se_water", "se_hz"), ("t_water", "t_hz"),
+                         ("pct_per_water_c", "pct_per_hz"), ("water_range", "hz_range")):
+            reg[new] = reg.pop(old)
+        reg["days"] = len({r[0] // 86400 for r in samples})
+        reg["reliable"] = reg.pop("reliable_water") and reg["days"] >= COND_MIN_DAYS
+    return {"regression": reg, "grid": cop_grid(rows, (50, 65))}
+
+
 def cop_regression(rows: list[tuple[float, float, float]]) -> dict | None:
     """OLS COP = a + b·T_zewn + c·T_wody (równania normalne 3×3). `reliable_water` gdy |t(c)| ≥ 2."""
     n = len(rows)
@@ -461,6 +477,11 @@ def ideas(report: dict, offpeak_h: int | None = None) -> list[str]:
     if tc and tc["reliable"] and tc["per_water_c"] < 0:
         out.append(f"COP: każdy 1 °C niższej temperatury obiegu grzewczego (Tc) to ok. +{-tc['pct_per_water_c']:.1f}% COP — "
                    "argument za niższą krzywą (do sprawdzenia testem).")
+    hz = (report.get("cop_freq") or {}).get("regression")
+    if hz and hz["reliable"] and hz["per_hz"] != 0:
+        way, side = ("mniej", "niską") if hz["per_hz"] < 0 else ("więcej", "wyższą")
+        out.append(f"COP: przy tej samej temperaturze zewn. każde 10 Hz {way} na sprężarce to ok. "
+                   f"+{abs(hz['pct_per_hz']) * 10:.1f}% COP — argument za {side} modulacją (zależność z obserwacji, do sprawdzenia testem).")
     return out
 
 
@@ -533,6 +554,12 @@ def data_gaps(report: dict, now: datetime) -> list[str]:
         gaps.append("COP vs Tc: COP rośnie z Tc — sprzeczne z fizyką, nie używamy.")
     if (cond.get("tuo") or {}).get("regression"):
         gaps.append("COP(Tuo) obciążone pozorną zależnością: Tuo wchodzi też do licznika COP.")
+    hz = (report.get("cop_freq") or {}).get("regression")
+    if not hz:
+        gaps.append("Brak zależności COP od częstotliwości sprężarki — za mało próbek grzania.")
+    elif not hz["reliable"]:
+        lo, hi = hz["hz_range"]
+        gaps.append(f"COP vs częstotliwość: za mało danych na wniosek ({hz['days']} dób, od {lo:.0f} do {hi:.0f} Hz).")
     if not report.get("cycling"):
         gaps.append("Brak taktowania — za mało biegów podłogówki w klasach T zewn.")
     if not report.get("rooms"):
@@ -579,6 +606,9 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
     cond = cop_curve_cond(conn)
     if cond:
         report["cop_curve_cond"] = cond
+    freq = cop_freq(conn)
+    if freq:
+        report["cop_freq"] = freq
     report["rooms"] = room_dynamics(telemetry_room_samples(conn, zones, settings.get("grid_power_entity") or None, tz))
     report["cycling"] = cycling_by_class(heating_runs.load_runs(conn, days=365))
     cycle_rows = conn.execute("SELECT data FROM dhw_cycles ORDER BY start").fetchall()

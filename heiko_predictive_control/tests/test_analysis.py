@@ -628,3 +628,91 @@ def test_compute_report_without_tc_samples_names_gap(tmp_path):
     assert "Brak krzywej COP(Tc) — za mało próbek grzania." in report["data_gaps"]
     assert not any("COP(Tuo)" in g for g in report["data_gaps"])
     conn.close()
+
+
+def _freq_db(tmp_path, days=20, slope=-0.02, n=200):
+    """Syntetyczna baza: COP liniowy w T zewn. i częstotliwości sprężarki; próbki rozłożone na `days` dób UTC."""
+    import random
+    rng = random.Random(11)
+    conn = dbm.get_conn(str(tmp_path / "freq.db"))
+    dbm.migrate(conn)
+    for i in range(n):
+        to, hz = rng.uniform(-10, 10), rng.uniform(30, 80)
+        cop = 4 + 0.05 * to + slope * (hz - 55) + rng.gauss(0, 0.02)
+        _put(conn, (i % days) * 86400 + (i // days) * 600, _cop_row(cop=cop, tout=to, freq=hz))
+    return conn
+
+
+def _freq_report(conn):
+    report = an.compute_report(conn, {**SETTINGS, "timezone": "Europe/Warsaw"}, datetime(2026, 12, 19, 12, 0),
+                               get_statistics=lambda *a, **k: None, get_states=lambda: [])
+    conn.close()
+    return report
+
+
+def _freq_ideas(report):
+    return [i for i in report["ideas"] if "na sprężarce" in i]
+
+
+def test_cop_freq_key_names_and_days(tmp_path):
+    conn = _freq_db(tmp_path)
+    out = an.cop_freq(conn)
+    conn.close()
+    reg = out["regression"]
+    assert set(reg) == {"n", "intercept", "per_out_c", "per_hz", "se_hz", "t_hz", "pct_per_hz", "pct_per_out_c",
+                        "mean_cop", "resid_sd", "out_range", "hz_range", "days", "reliable"}
+    assert reg["per_hz"] == pytest.approx(-0.02, abs=0.001) and reg["days"] == 20 and reg["reliable"] is True
+    assert 30 <= reg["hz_range"][0] < reg["hz_range"][1] <= 80
+
+
+def test_cop_freq_grid_bands(tmp_path):
+    conn = dbm.get_conn(str(tmp_path / "bands.db"))
+    dbm.migrate(conn)
+    for i, hz in enumerate([49.0] * 5 + [50.0] * 5 + [65.0] * 5):
+        _put(conn, i + 1, _cop_row(freq=hz))
+    out = an.cop_freq(conn)
+    conn.close()
+    assert out["regression"] is None                                                     # n < 30
+    assert set(out["grid"][str(an.outdoor_class(0.0))]) == {"<50", "50-65", ">=65"}
+
+
+def test_cop_freq_none_without_samples(tmp_path):
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    assert an.cop_freq(conn) is None
+    conn.close()
+
+
+def test_compute_report_negative_freq_slope_says_less(tmp_path):
+    report = _freq_report(_freq_db(tmp_path))
+    reg = report["cop_freq"]["regression"]
+    [line] = _freq_ideas(report)
+    assert line == (f"COP: przy tej samej temperaturze zewn. każde 10 Hz mniej na sprężarce to ok. "
+                    f"+{abs(reg['pct_per_hz']) * 10:.1f}% COP — argument za niską modulacją "
+                    "(zależność z obserwacji, do sprawdzenia testem).")
+    assert not any("częstotliwo" in g for g in report["data_gaps"])
+
+
+def test_compute_report_positive_freq_slope_says_more(tmp_path):
+    report = _freq_report(_freq_db(tmp_path, slope=0.02))
+    reg = report["cop_freq"]["regression"]
+    [line] = _freq_ideas(report)
+    assert line == (f"COP: przy tej samej temperaturze zewn. każde 10 Hz więcej na sprężarce to ok. "
+                    f"+{abs(reg['pct_per_hz']) * 10:.1f}% COP — argument za wyższą modulacją "
+                    "(zależność z obserwacji, do sprawdzenia testem).")
+
+
+def test_compute_report_freq_under_14_days_gives_gap_not_idea(tmp_path):
+    report = _freq_report(_freq_db(tmp_path, days=13))
+    reg = report["cop_freq"]["regression"]
+    assert reg["reliable"] is False and not _freq_ideas(report)
+    lo, hi = reg["hz_range"]
+    assert f"COP vs częstotliwość: za mało danych na wniosek (13 dób, od {lo:.0f} do {hi:.0f} Hz)." in report["data_gaps"]
+
+
+def test_compute_report_without_freq_samples_names_gap(tmp_path):
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    report = _freq_report(conn)
+    assert "cop_freq" not in report
+    assert "Brak zależności COP od częstotliwości sprężarki — za mało próbek grzania." in report["data_gaps"]

@@ -2,6 +2,7 @@
 
 ## [0.36.0] unreleased
 
+- Dodane (Added): COP wg częstotliwości sprężarki w raporcie D1 (`cop_freq`): regresja COP = a + b·T zewn. + c·Hz i siatka klas T zewn. × pasma Hz, z liczbą dób i flagą `reliable` (|t| ≥ 2 i min. 14 dób). Doradca dostaje linię o modulacji tylko dla wiarygodnej zależności (z obserwacji, do sprawdzenia testem); braki opisuje `data_gaps`. Tylko odczyt bazy, bez zmian w UI i w pompie.
 - Dodane (Added): COP wg temperatury obiegu grzewczego (Tc) i zasilania (Tuo) w raporcie D1 (`cop_curve_cond`): regresja i siatka jak dla T wody, z liczbą dób i flagą `reliable` (|t| ≥ 2 i min. 14 dób). Doradca dostaje linię o niższej krzywej tylko dla wiarygodnego Tc z ujemnym współczynnikiem; COP(Tuo) jest obciążone (Tuo wchodzi do licznika COP) i nie trafia do Doradcy. Braki i zastrzeżenia opisuje `data_gaps`. Tylko odczyt bazy, bez zmian w UI i w pompie.
 
 ## [0.35.0] - 2026-12-19 — Alert błędów pompy, analizy A–D, zakładka Analizy
