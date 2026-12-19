@@ -1003,3 +1003,146 @@ def test_compute_report_without_pv_data_gives_gap(tmp_path):
     report = _pv_report(conn)
     assert "pv_shift" not in report
     assert _pv_lines(report) == ([], ["Potencjał PV: za mało dób z kompletem danych o grzaniu i oddawaniu do sieci."])
+
+
+# --- I: punkt równowagi budynku (balance_point) ---
+BAL_NOW = datetime(2026, 12, 19, 12, 0)
+BAL_SETTINGS = {**SETTINGS, "timezone": "Europe/Warsaw"}
+
+
+def _bal_day(conn, back, temp, kwh, samples=96):
+    """Doba `back` dni przed BAL_NOW: streszczenie energii i `samples` próbek T co 15 min od północy."""
+    day = BAL_NOW.date() - timedelta(days=back)
+    conn.execute("INSERT INTO daily_summary (day, topic, data) VALUES (?, 'energy', ?)",
+                 (day.isoformat(), json.dumps({"kwh": kwh})))
+    start = int(datetime(day.year, day.month, day.day, tzinfo=TZ).timestamp())
+    conn.execute("INSERT OR IGNORE INTO telemetry_keys (name) VALUES ('ambient_air_temperature')")
+    kid = conn.execute("SELECT id FROM telemetry_keys WHERE name = 'ambient_air_temperature'").fetchone()[0]
+    conn.executemany("INSERT INTO telemetry (ts, key_id, value) VALUES (?, ?, ?)",
+                     [(start + 900 * i, kid, temp) for i in range(samples)])
+    conn.commit()
+
+
+def _bal_db(tmp_path, temps=None, tb=12.25, base=8.0, slope=1.5, noise=0.0):
+    conn = dbm.get_conn(str(tmp_path / "bal.db"))
+    dbm.migrate(conn)
+    conn.execute("PRAGMA synchronous=OFF")
+    for i, t in enumerate(temps if temps is not None else [float(i % 20) for i in range(60)]):
+        _bal_day(conn, i + 1, t, base + slope * max(0.0, tb - t) + noise * ((i * 7) % 5 - 2))
+    return conn
+
+
+def test_balance_point_recovers_known_model(tmp_path):
+    conn = _bal_db(tmp_path)
+    for i in range(3):
+        _put(conn, 1000 + i, _cop_row(cop=4.0))
+    out = an.balance_point(conn, BAL_SETTINGS, BAL_NOW)
+    conn.close()
+    assert (out["tb_c"], out["base_kwh"], out["slope_kwh_k"]) == (12.25, 8.0, 1.5)
+    assert out["tb_range"] == [12.25, 12.25] and out["reliable"] is True
+    assert (out["days"], out["days_heating"], out["days_flat"]) == (60, 39, 21)
+    assert (out["cop"], out["w_per_k"], out["hdd_base_c"]) == (4.0, 250.0, 14.0)
+    assert out["rmse"] == 0.0 and out["rmse_base14"] > 0 and out["rmse_hdd14"] > out["rmse_base14"]
+    assert out["t_range"] == [0.0, 19.0]
+
+
+def test_balance_point_noisy_range_contains_truth_and_cop_missing(tmp_path):
+    conn = _bal_db(tmp_path, noise=1.0)
+    out = an.balance_point(conn, BAL_SETTINGS, BAL_NOW)
+    conn.close()
+    lo, hi = out["tb_range"]
+    assert lo < hi and lo <= out["tb_c"] <= hi and lo <= 12.25 <= hi
+    assert out["t"] > 2 and out["cop"] is None and out["w_per_k"] is None
+
+
+def test_balance_point_rmse_against_base14_by_hand(tmp_path):
+    conn = _bal_db(tmp_path, temps=[4.0, 9.0, 14.0, 19.0], tb=14.0, base=4.0, slope=2.0)
+    out = an.balance_point(conn, BAL_SETTINGS, BAL_NOW)
+    conn.close()
+    # y = 24, 14, 4, 4; x = 10, 5, 0, 0 → r = 310/125 = 2,48; reszty −0,8, 1,6, 4, 4 → RMSE = sqrt(35,2/4)
+    assert (out["rmse"], out["rmse_base14"], out["rmse_hdd14"]) == (0.0, 0.0, 2.97)
+    assert out["reliable"] is False                                          # po 2 doby z każdej strony
+
+
+def test_balance_point_skips_today_old_vacation_and_thin_days(tmp_path):
+    conn = _bal_db(tmp_path)
+    _bal_day(conn, 0, 0.0, 500.0)                                            # dzisiejsza
+    _bal_day(conn, 366, 0.0, 500.0)                                          # starsza niż 365 dób
+    _bal_day(conn, 61, 0.0, 500.0, samples=79)                               # za mało próbek
+    _bal_day(conn, 62, 0.0, 0.0)                                             # bez energii
+    _bal_day(conn, 70, 0.0, 500.0)                                           # urlop
+    day = (BAL_NOW.date() - timedelta(days=70)).isoformat()
+    out = an.balance_point(conn, {**BAL_SETTINGS, "vacation_enabled": True, "vacation_from": day,
+                                  "vacation_to": day}, BAL_NOW)
+    conn.close()
+    assert out["days"] == 60 and (out["tb_c"], out["base_kwh"]) == (12.25, 8.0)
+
+
+def test_balance_point_unreliable_with_few_warm_days_or_grid_edge(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    conn = _bal_db(tmp_path / "a", temps=[float(i % 12) for i in range(40)] + [15.0] * 13)
+    out = an.balance_point(conn, BAL_SETTINGS, BAL_NOW)
+    conn.close()
+    assert out["days_flat"] == 13 and out["reliable"] is False
+    conn = _bal_db(tmp_path / "b", temps=[float(i % 20 - 8) for i in range(60)] + [20.0] * 10, tb=6.0)
+    out = an.balance_point(conn, BAL_SETTINGS, BAL_NOW)
+    conn.close()
+    assert out["tb_range"][0] == 6.0 and min(out["days_heating"], out["days_flat"]) >= 14
+    assert out["reliable"] is False
+
+
+def test_balance_point_none_without_data_or_too_few_days(tmp_path):
+    conn = _bal_db(tmp_path, temps=[])
+    assert an.balance_point(conn, BAL_SETTINGS, BAL_NOW) is None
+    for back, t in ((1, 0.0), (2, 5.0), (3, 10.0)):
+        _bal_day(conn, back, t, 30.0 - t)
+    assert an.balance_point(conn, BAL_SETTINGS, BAL_NOW) is None            # n = 3
+    conn.close()
+
+
+def _bal_report(conn):
+    report = an.compute_report(conn, BAL_SETTINGS, BAL_NOW, get_statistics=lambda *a, **k: None,
+                               get_states=lambda: [])
+    conn.close()
+    return report
+
+
+def _bal_lines(report):
+    return ([i for i in report["ideas"] if i.startswith("Punkt równowagi")],
+            [g for g in report["data_gaps"] if g.startswith("Punkt równowagi")])
+
+
+BAL_CAVEAT = ("Punkt równowagi: z dobowych sum, bez bezwładności domu, słońca i wiatru; przedział jest raczej zbyt "
+              "wąski (kolejne doby są do siebie podobne); T z czujnika przy jednostce zewnętrznej.")
+
+
+def test_compute_report_balance_reliable_gives_idea_and_caveat(tmp_path):
+    conn = _bal_db(tmp_path)
+    for i in range(3):
+        _put(conn, 1000 + i, _cop_row(cop=4.0))
+    report = _bal_report(conn)
+    assert report["balance"]["reliable"] is True
+    assert _bal_lines(report) == (
+        ["Punkt równowagi: ogrzewanie dochodzi od ok. 12.2 °C (przedział 12.2–12.2); każdy 1 °C chłodniej to ok. "
+         "+1.5 kWh/dobę (ok. 250 W/K strat), stała część (CWU i czuwanie) 8.0 kWh/dobę. Stopniodni add-onu liczone "
+         "są od 14 °C, czyli powyżej tego przedziału."], [BAL_CAVEAT])
+
+
+def test_compute_report_balance_without_cop_and_above_hdd_base(tmp_path):
+    report = _bal_report(_bal_db(tmp_path, temps=[float(i % 24) for i in range(72)], tb=15.0))
+    assert _bal_lines(report)[0] == [
+        "Punkt równowagi: ogrzewanie dochodzi od ok. 15.0 °C (przedział 15.0–15.0); każdy 1 °C chłodniej to ok. "
+        "+1.5 kWh/dobę, stała część (CWU i czuwanie) 8.0 kWh/dobę."]
+
+
+def test_compute_report_balance_unreliable_gives_gap_not_idea(tmp_path):
+    report = _bal_report(_bal_db(tmp_path, temps=[float(i % 12) for i in range(40)] + [15.0] * 13))
+    assert _bal_lines(report) == (
+        [], ["Punkt równowagi: za mało danych na wniosek (53 dób: 40 grzewczych, 13 bez grzania)."])
+
+
+def test_compute_report_balance_without_data_gives_gap(tmp_path):
+    report = _bal_report(_bal_db(tmp_path, temps=[]))
+    assert "balance" not in report
+    assert _bal_lines(report) == ([], ["Punkt równowagi: za mało dób z energią pompy i temperaturą."])

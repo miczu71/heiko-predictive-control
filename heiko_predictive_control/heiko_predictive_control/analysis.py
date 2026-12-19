@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from . import db as dbm
-from . import catalog, ha_client, heating_runs, summaries, telemetry
+from . import catalog, day_anomaly, ha_client, heating_runs, summaries, telemetry, vacation
 from . import floor_model as fm
 from .comfort import min_room_entities
 from .floor_learn import HEATING_MAX_OUTDOOR_C, HEATING_MONTHS, cycle_segments, load_model, season_window
@@ -43,6 +43,9 @@ FLOOR_WEEK_MIN_CYCLES = 96  # minimum kompletnych cykli w bloku 7 dób
 PV_SHIFT_MIN_EXPORT_KW = 0.5  # oddawanie od tej mocy = cykl z nadwyżką PV (nadpisuje `pv_shift_min_export_kw`)
 PV_DAY_MIN_CYCLES = 80       # minimum kompletnych cykli, by doba liczyła się do potencjału PV
 PV_MATCH_S = 450             # największy odstęp próbki sieci od cyklu (s)
+BALANCE_GRID_C = (6.0, 20.0, 0.25)  # siatka punktu równowagi budynku: od, do, krok (°C)
+BALANCE_MIN_SIDE_DAYS = 14   # minimum dób grzewczych i bez grzania na wniosek
+BALANCE_F95 = 3.96           # kwantyl F(1, n−3) 95% do przedziału punktu równowagi
 COND_VARIANTS = (          # (klucz raportu, klucz telemetrii, granice pasm siatki °C)
     ("tc", "condenser_temperature", (22, 24)),
     ("tuo", "outdoor_unit_outlet_temperature", (27, 32)),
@@ -393,6 +396,88 @@ def _pv_days(conn, grid: list[tuple[int, float]], tz: ZoneInfo) -> dict[date, li
     return {d: rows for d, rows in sorted(days.items()) if len(rows) >= PV_DAY_MIN_CYCLES}
 
 
+def _mean_cop(conn) -> float | None:
+    """Średni COP z próbek grzania, ograniczony do [1.5, 6.0]; bez próbek None."""
+    samples = _telemetry_cop_samples(conn, "compressor_frequency")
+    return min(max(sum(r[1] for r in samples) / len(samples), 1.5), 6.0) if samples else None
+
+
+def _balance_fit(xs: list[float], ys: list[float]) -> tuple[float, float, float, float] | None:
+    """OLS y = a + b·x: (a, b, SSE, Sxx); None, gdy x stałe."""
+    if len(set(xs)) < 2:
+        return None
+    n = len(xs)
+    mx, my = sum(xs) / n, sum(ys) / n
+    sxx = sum((x - mx) ** 2 for x in xs)
+    if sxx <= 0:
+        return None
+    b = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+    a = my - b * mx
+    return a, b, sum((y - a - b * x) ** 2 for x, y in zip(xs, ys)), sxx
+
+
+def balance_point(conn, settings: dict, now: datetime) -> dict | None:
+    """Punkt równowagi budynku z dobowych kWh pompy (ogrzewanie + CWU) = base + slope · max(0, tb − T).
+    Doby z ostatnich 365 przed dzisiejszą, bez urlopu; `tb` z siatki o najmniejszym SSE. Bez danych None."""
+    tz_name = settings.get("timezone") or DEFAULT_TZ
+    today = now.astimezone(ZoneInfo(tz_name)).date()
+    temps, kwhs = [], []
+    for (iso,) in conn.execute("SELECT day FROM daily_summary WHERE topic = 'energy' AND day >= ? AND day < ? ORDER BY day",
+                               ((today - timedelta(days=365)).isoformat(), today.isoformat())).fetchall():
+        day = date.fromisoformat(iso)
+        kwh = day_anomaly._day_kwh(conn, day)
+        if kwh is None or kwh <= 0 or vacation.is_active(settings, day):
+            continue
+        mean, samples = day_anomaly.day_mean_temp(conn, day, tz_name)
+        if mean is None or samples < day_anomaly.MIN_SAMPLES:
+            continue
+        temps.append(mean)
+        kwhs.append(kwh)
+    n = len(temps)
+    if n <= 3:
+        return None
+
+    def xs_for(tb: float) -> list[float]:
+        return [max(0.0, tb - t) for t in temps]
+
+    lo, hi, step = BALANCE_GRID_C
+    fits = {}
+    for i in range(round((hi - lo) / step) + 1):
+        tb = lo + i * step
+        fit = _balance_fit(xs_for(tb), kwhs)
+        if fit:
+            fits[tb] = fit
+    if not fits:
+        return None
+    tb = min(fits, key=lambda k: fits[k][2])
+    base, slope, sse, sxx = fits[tb]
+    limit = sse * (1 + BALANCE_F95 / (n - 3))
+    inside = [k for k, f in fits.items() if f[2] <= limit]
+    se = (sse / (n - 2) / sxx) ** 0.5
+    t = slope / se if se > 0 else None
+    heating = sum(v < tb for v in temps)
+    reliable = (slope > 0 and (t is None or abs(t) >= 2)
+                and min(heating, n - heating) >= BALANCE_MIN_SIDE_DAYS
+                and min(inside) > lo and max(inside) < hi)
+    cop = _mean_cop(conn)
+    base14 = _balance_fit(xs_for(HEATING_MAX_OUTDOOR_C), kwhs)
+    hdd = xs_for(HEATING_MAX_OUTDOOR_C)
+    hdd_sq = sum(x * x for x in hdd)
+    rate = sum(x * y for x, y in zip(hdd, kwhs)) / hdd_sq if hdd_sq else None
+    sse_hdd = None if rate is None else sum((y - rate * x) ** 2 for x, y in zip(hdd, kwhs))
+
+    def rmse(value: float | None) -> float | None:
+        return None if value is None else _r((value / n) ** 0.5)
+
+    return {"days": n, "days_heating": heating, "days_flat": n - heating, "reliable": reliable,
+            "tb_c": _r(tb), "tb_range": [min(inside), max(inside)], "base_kwh": _r(base),
+            "slope_kwh_k": _r(slope), "t": _r(t), "cop": _r(cop),
+            "w_per_k": None if cop is None else _r(slope * cop * 1000 / 24, 0),
+            "hdd_base_c": HEATING_MAX_OUTDOOR_C, "rmse": rmse(sse),
+            "rmse_base14": rmse(base14[2] if base14 else None), "rmse_hdd14": rmse(sse_hdd),
+            "t_range": [_r(min(temps), 1), _r(max(temps), 1)]}
+
+
 def _source_price(rows: list) -> float:
     """Średnia cena cykli ważona energią z sieci; 0 bez energii."""
     kwh = sum(r["grid_kwh"] for r in rows)
@@ -409,8 +494,7 @@ def pv_shift(conn, settings: dict, tz: ZoneInfo) -> dict | None:
     min_kw = float(settings.get("pv_shift_min_export_kw", PV_SHIFT_MIN_EXPORT_KW))
     power = sorted(v for _, v in _telemetry_series(conn, "electrical_power") if v > 100)
     pmax_kw = percentile(power, 0.95) / 1000 if power else None
-    samples = _telemetry_cop_samples(conn, "compressor_frequency")
-    cop = min(max(sum(r[1] for r in samples) / len(samples), 1.5), 6.0) if samples else None
+    cop = _mean_cop(conn)
     model = load_model(conn)
     cap = None
     if model.identified and model.g > 0 and cop is not None:
@@ -655,6 +739,16 @@ def ideas(report: dict, offpeak_h: int | None = None) -> list[str]:
         out.append(f"PV i taryfa: na {pv['days']} dobach grzewczych najwyżej {a['kwh']:.0f} kWh (ok. {a['pln']:.2f} zł) grzania "
                    f"dało się przenieść na nadwyżkę PV, a bez PV — ze szczytu na tanią strefę najwyżej {b['kwh']:.0f} kWh "
                    f"(ok. {b['pln']:.2f} zł); to górne granice, nie obietnica (warianty się nie sumują).")
+    bal = report.get("balance")
+    if bal and bal["reliable"]:
+        lo, hi = bal["tb_range"]
+        loss = "" if bal["w_per_k"] is None else f" (ok. {bal['w_per_k']:.0f} W/K strat)"
+        line = (f"Punkt równowagi: ogrzewanie dochodzi od ok. {bal['tb_c']:.1f} °C (przedział {lo:.1f}–{hi:.1f}); "
+                f"każdy 1 °C chłodniej to ok. +{bal['slope_kwh_k']:.1f} kWh/dobę{loss}, "
+                f"stała część (CWU i czuwanie) {bal['base_kwh']:.1f} kWh/dobę.")
+        if bal["hdd_base_c"] > hi:
+            line += f" Stopniodni add-onu liczone są od {bal['hdd_base_c']:g} °C, czyli powyżej tego przedziału."
+        out.append(line)
     return out
 
 
@@ -748,6 +842,15 @@ def data_gaps(report: dict, now: datetime) -> list[str]:
         gaps.append("Potencjał PV: bez zmierzonej pojemności podłogi (albo COP) wynik nie jest wnioskiem.")
     else:
         gaps.append(f"Potencjał PV: za mało dób na wniosek ({pv['days']}).")
+    bal = report.get("balance")
+    if not bal:
+        gaps.append("Punkt równowagi: za mało dób z energią pompy i temperaturą.")
+    elif not bal["reliable"]:
+        gaps.append(f"Punkt równowagi: za mało danych na wniosek ({bal['days']} dób: {bal['days_heating']} grzewczych, "
+                    f"{bal['days_flat']} bez grzania).")
+    else:
+        gaps.append("Punkt równowagi: z dobowych sum, bez bezwładności domu, słońca i wiatru; przedział jest raczej "
+                    "zbyt wąski (kolejne doby są do siebie podobne); T z czujnika przy jednostce zewnętrznej.")
     if not report.get("cycling"):
         gaps.append("Brak taktowania — za mało biegów podłogówki w klasach T zewn.")
     if not report.get("rooms"):
@@ -803,6 +906,9 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
     pv = pv_shift(conn, settings, tz)
     if pv:
         report["pv_shift"] = pv
+    balance = balance_point(conn, settings, now)
+    if balance:
+        report["balance"] = balance
     report["rooms"] = room_dynamics(telemetry_room_samples(conn, zones, settings.get("grid_power_entity") or None, tz))
     report["cycling"] = cycling_by_class(heating_runs.load_runs(conn, days=365))
     cycle_rows = conn.execute("SELECT data FROM dhw_cycles ORDER BY start").fetchall()
