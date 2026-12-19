@@ -76,4 +76,9 @@ Poprawki do tabeli etapów (zastępują ją tam, gdzie się różnią):
 - E3 ZROBIONE (19.12): `report["cop_freq"]` + linia w Doradcy, commit 96c1b91 (lokalnie, bez push). Weryfikacja:
   test_analysis 54 (verifier APPROVE), test_web 124, test_no_pump_writes 44; test wsteczny w
   `/config/docs/ANALIZA_E3_0_36_cop_czestotliwosc.md` — wynik wiarygodny, werdykt ten sam z błędem po dobach.
-- Dalej: E4 (G, model podłogi). E5–E7 kolejno, E8 od 29.12.
+- E4 ZROBIONE (19.12): `report["floor_fit"]` + ostrzeżenie w Doradcy, commit 00702ae (lokalnie, bez push).
+  „W próbie” = tylko 14 dób przed `fitted_at`; tylko miesiące grzewcze. Weryfikacja: test_analysis 64, test_web 124,
+  test_no_pump_writes 44, verifier APPROVE; test wsteczny w `/config/docs/ANALIZA_E4_0_36_model_podlogi.md`.
+  Do decyzji przy E7/wydaniu: ostrzeżenie opiera się głównie na danych wrzesień–październik (poza oknem 6 h: 0,369 vs
+  0,358), a `data_gaps` wciąż mówi „bezwładność niezidentyfikowana”, choć model ma `identified=True`.
+- Dalej: E5 (H, potencjał PV). E6–E7 kolejno, E8 od 29.12.
