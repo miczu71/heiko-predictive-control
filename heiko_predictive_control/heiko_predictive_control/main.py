@@ -9,6 +9,7 @@ klimatyzatora w `cycle.run_attic_cycle`, tylko przy `attic_enabled`. Obie pętle
 mają osobne zadania harmonogramu (A: `cycle_interval_min`, B: `attic_cycle_interval_min`)."""
 from __future__ import annotations
 
+import functools
 import logging
 import os
 from datetime import datetime, timedelta
@@ -124,6 +125,28 @@ def main() -> None:
     engine.seed_builtin(conn)
     conn.close()
 
+    def db_job(label: str):
+        """Zadanie z własnym połączeniem do bazy: `fn(c)`. Wyjątek → `logger.exception(label)`, połączenie zawsze zamknięte."""
+        def deco(fn):
+            @functools.wraps(fn)
+            def job():
+                c = dbm.get_conn(db_path)
+                try:
+                    return fn(c)
+                except Exception:
+                    logger.exception(label)
+                finally:
+                    c.close()
+            return job
+        return deco
+
+    def guard(label: str, fn, *args) -> None:
+        """Alarm pomocniczy: wyjątek tylko w logu, nie przerywa cyklu (publikacja MQTT idzie dalej)."""
+        try:
+            fn(*args)
+        except Exception:
+            logger.exception(label)
+
     def get_settings() -> dict:
         c = dbm.get_conn(db_path)
         try:
@@ -164,222 +187,151 @@ def main() -> None:
             workday_cache[d] = default_is_workday(d) if verdict is None else verdict
         return workday_cache[d]
 
-    def run_heiko() -> None:
-        c = dbm.get_conn(db_path)
-        try:
-            settings = dbm.get_all_settings(c)
-            now = datetime.now()
-            heiko = cycle.run_heiko_cycle(c, settings, now)
-            plan = dbm.get_setting(c, "heiko_plan") or {}
-            summary = plan.get("summary") or {}
-            model = floor_learn.load_model(c)
-            comfort.comfort_alarm(c, settings, now)                  # tylko powiadomienie, bez zapisu do pompy
-            comfort.standby_alarm(c, settings, now)                  # j.w.: Standby ≥ 3 h, dom stygnie
-            try:
-                pump_errors.check(c, settings, now)                  # j.w.: tylko powiadomienie o kodach błędów pompy
-            except Exception:
-                logger.exception("Alert błędów pompy nie powiódł się")
-            try:
-                day_anomaly.check(c, settings, now)                  # j.w.: tylko powiadomienie o anomalii zużycia doby
-            except Exception:
-                logger.exception("Alert anomalii doby nie powiódł się")
-            recent = kpi.recent_kpi(c, now, settings.get("peak_baseline"))
-            mqtt_pub.publish_values({
-                "heiko_write_enabled": settings.get("heiko_enabled"),
-                "heiko_active_profile": heiko.get("active_profile"),
-                "heiko_setpoint_komfort": heiko.get("setpoint_komfort"),
-                "heiko_setpoint_ekonomia": heiko.get("setpoint_ekonomia"),
-                "heiko_savings_today_komfort": (summary.get("komfort") or {}).get("saving_pln"),
-                "heiko_savings_today_ekonomia": (summary.get("ekonomia") or {}).get("saving_pln"),
-                "heiko_savings_shift_komfort": (summary.get("komfort") or {}).get("saving_shift_pln"),
-                "heiko_savings_shift_ekonomia": (summary.get("ekonomia") or {}).get("saving_shift_pln"),
-                "heiko_model_k_loss": round(model.c, 4),
-                "heiko_model_k_gain": round(model.g, 4),
-                "heiko_model_tau": round(model.tau_h, 2),
-                "heiko_model_rmse": model.rmse_c,
-                "heiko_model_source": model.source,
-                "heiko_min_room": heiko.get("min_room_c"),
-                "heiko_fuse": plan.get("fuse_active", False),
-                "heiko_water_setpoint": heiko.get("water_setpoint_c"),
-                "heiko_reduced_state": {1: "aktywna", 0: "nieaktywna"}.get(heiko.get("reduced_active"), "nieznany"),
-                "heiko_peak_share": None if not recent else round(recent["share"] * 100, 1),
-                "heiko_peak_share_baseline": (None if not recent or recent["baseline_share"] is None
-                                              else round(recent["baseline_share"] * 100, 1)),
-                "last_cycle_ts": now.astimezone().isoformat(),   # HA odrzuca timestamp bez strefy
-            })
-        except Exception:
-            logger.exception("Cykl pętli A (Heiko) nieudany")
-        finally:
-            c.close()
+    @db_job("Cykl pętli A (Heiko) nieudany")
+    def run_heiko(c) -> None:
+        settings = dbm.get_all_settings(c)
+        now = datetime.now()
+        heiko = cycle.run_heiko_cycle(c, settings, now)
+        plan = dbm.get_setting(c, "heiko_plan") or {}
+        summary = plan.get("summary") or {}
+        model = floor_learn.load_model(c)
+        guard("Alert komfortu nie powiódł się", comfort.comfort_alarm, c, settings, now)   # tylko powiadomienie, bez zapisu do pompy
+        guard("Alarm standby nie powiódł się", comfort.standby_alarm, c, settings, now)    # j.w.: Standby ≥ 3 h, dom stygnie
+        guard("Alert błędów pompy nie powiódł się", pump_errors.check, c, settings, now)   # j.w.: tylko powiadomienie o kodach błędów pompy
+        guard("Alert anomalii doby nie powiódł się", day_anomaly.check, c, settings, now)   # j.w.: tylko powiadomienie o anomalii zużycia doby
+        recent = kpi.recent_kpi(c, now, settings.get("peak_baseline"))
+        mqtt_pub.publish_values({
+            "heiko_write_enabled": settings.get("heiko_enabled"),
+            "heiko_active_profile": heiko.get("active_profile"),
+            "heiko_setpoint_komfort": heiko.get("setpoint_komfort"),
+            "heiko_setpoint_ekonomia": heiko.get("setpoint_ekonomia"),
+            "heiko_savings_today_komfort": (summary.get("komfort") or {}).get("saving_pln"),
+            "heiko_savings_today_ekonomia": (summary.get("ekonomia") or {}).get("saving_pln"),
+            "heiko_savings_shift_komfort": (summary.get("komfort") or {}).get("saving_shift_pln"),
+            "heiko_savings_shift_ekonomia": (summary.get("ekonomia") or {}).get("saving_shift_pln"),
+            "heiko_model_k_loss": round(model.c, 4),
+            "heiko_model_k_gain": round(model.g, 4),
+            "heiko_model_tau": round(model.tau_h, 2),
+            "heiko_model_rmse": model.rmse_c,
+            "heiko_model_source": model.source,
+            "heiko_min_room": heiko.get("min_room_c"),
+            "heiko_fuse": plan.get("fuse_active", False),
+            "heiko_water_setpoint": heiko.get("water_setpoint_c"),
+            "heiko_reduced_state": {1: "aktywna", 0: "nieaktywna"}.get(heiko.get("reduced_active"), "nieznany"),
+            "heiko_peak_share": None if not recent else round(recent["share"] * 100, 1),
+            "heiko_peak_share_baseline": (None if not recent or recent["baseline_share"] is None
+                                          else round(recent["baseline_share"] * 100, 1)),
+            "last_cycle_ts": now.astimezone().isoformat(),   # HA odrzuca timestamp bez strefy
+        })
 
-    def bootstrap_model() -> None:
+    @db_job("Bootstrap modelu podłogówki nieudany")
+    def bootstrap_model(c) -> None:
         """Jednorazowo (do skutku) dopasuj model na LTS zeszłej zimy."""
-        c = dbm.get_conn(db_path)
-        try:
-            if dbm.get_setting(c, "floor_bootstrap") is None:
-                floor_learn.bootstrap(c, dbm.get_all_settings(c), datetime.now())
-        except Exception:
-            logger.exception("Bootstrap modelu podłogówki nieudany")
-        finally:
-            c.close()
+        if dbm.get_setting(c, "floor_bootstrap") is None:
+            floor_learn.bootstrap(c, dbm.get_all_settings(c), datetime.now())
 
-    def peak_baseline() -> None:
+    @db_job("Baza udziału szczytu nieudana")
+    def peak_baseline(c) -> None:
         """Co godzinę: baza udziału szczytu z LTS ostatniego sezonu wg stref pv_roi (ciężka praca najwyżej raz na dobę)."""
-        c = dbm.get_conn(db_path)
-        try:
-            kpi.ensure_peak_baseline(c, dbm.get_all_settings(c), datetime.now())
-        except Exception:
-            logger.exception("Baza udziału szczytu nieudana")
-        finally:
-            c.close()
+        kpi.ensure_peak_baseline(c, dbm.get_all_settings(c), datetime.now())
 
-    def refit_model() -> None:
+    @db_job("Dobowe dopasowanie modelu podłogówki nieudane")
+    def refit_model(c) -> None:
         """Dobowe dopasowanie modelu na własnych cyklach (faza cienia)."""
-        c = dbm.get_conn(db_path)
-        try:
-            now = datetime.now()
-            floor_learn.refit_from_cycles(c, dbm.get_all_settings(c), now,
-                                          excitation_since=experiments.last_inertia_start(c, now))
-        except Exception:
-            logger.exception("Dobowe dopasowanie modelu podłogówki nieudane")
-        finally:
-            c.close()
+        now = datetime.now()
+        floor_learn.refit_from_cycles(c, dbm.get_all_settings(c), now,
+                                      excitation_since=experiments.last_inertia_start(c, now))
 
-    def recheck_inertia() -> None:
+    @db_job("Ponowne przeliczenie testu Bezwładność nieudane")
+    def recheck_inertia(c) -> None:
         """Jednorazowo po starcie: przelicz ostatni test „Bezwładność” na jego oknie (wynik sprzed naprawy E1)."""
-        c = dbm.get_conn(db_path)
-        try:
-            if experiments.recheck_inertia(c, dbm.get_all_settings(c), datetime.now()):
-                logger.info("Test „Bezwładność” przeliczony ponownie na oknie testu")
-        except Exception:
-            logger.exception("Ponowne przeliczenie testu Bezwładność nieudane")
-        finally:
-            c.close()
+        if experiments.recheck_inertia(c, dbm.get_all_settings(c), datetime.now()):
+            logger.info("Test „Bezwładność” przeliczony ponownie na oknie testu")
 
-    def run_telemetry() -> None:
+    @db_job("Telemetria pompy nieudana")
+    def run_telemetry(c) -> None:
         """Próbka telemetrii pompy + dziennik zmian parametrów (tylko odczyt z HA)."""
-        c = dbm.get_conn(db_path)
-        try:
-            telemetry.run(c, dbm.get_all_settings(c), datetime.now())
-        except Exception:
-            logger.exception("Telemetria pompy nieudana")
-        finally:
-            c.close()
+        telemetry.run(c, dbm.get_all_settings(c), datetime.now())
 
-    def daily_summaries() -> None:
+    @db_job("Streszczenia dobowe nieudane")
+    def daily_summaries(c) -> None:
         """Streszczenia dobowe (sprężarka, CWU, HBH, P0, energia) z historii HA — brakujące doby z ostatnich 7."""
-        c = dbm.get_conn(db_path)
-        try:
-            now = datetime.now()
-            settings = dbm.get_all_settings(c)
-            states = ha_client.get_all_states() or []
-            for day in summaries.missing_days(c, now):
-                done = summaries.store_day(c, settings, day, states, now)
-                logger.info("Streszczenie doby %s: %s", day, sorted(done) or "brak danych")
-        except Exception:
-            logger.exception("Streszczenia dobowe nieudane")
-        finally:
-            c.close()
+        now = datetime.now()
+        settings = dbm.get_all_settings(c)
+        states = ha_client.get_all_states() or []
+        for day in summaries.missing_days(c, now):
+            done = summaries.store_day(c, settings, day, states, now)
+            logger.info("Streszczenie doby %s: %s", day, sorted(done) or "brak danych")
 
-    def battery_mix_replay() -> None:
+    @db_job("Replay składu baterii nieudany")
+    def battery_mix_replay(c) -> None:
         """Jednorazowy replay składu baterii z recordera HA (E2), przed backfillami; tylko odczyt z HA."""
-        c = dbm.get_conn(db_path)
-        try:
-            settings = dbm.get_all_settings(c)
-            feed = tariff_feed.for_settings(c, settings)
-            n = battery_replay.replay(c, settings, datetime.now(), ha_client.get_history, feed)
-            logger.info("Replay składu baterii: zapisano %d wierszy", n)
-        except Exception:
-            logger.exception("Replay składu baterii nieudany")
-        finally:
-            c.close()
+        settings = dbm.get_all_settings(c)
+        feed = tariff_feed.for_settings(c, settings)
+        n = battery_replay.replay(c, settings, datetime.now(), ha_client.get_history, feed)
+        logger.info("Replay składu baterii: zapisano %d wierszy", n)
 
-    def dhw_cycles_backfill() -> None:
+    @db_job("Dziennik cykli CWU nieudany")
+    def dhw_cycles_backfill(c) -> None:
         """Dziennik cykli CWU/AH (A2) — brakujące doby z zasięgu recordera (7 dni), zapis trwały."""
-        c = dbm.get_conn(db_path)
-        try:
-            now = datetime.now()
-            if not dbm.get_setting(c, battery_replay.DONE_KEY):
-                logger.warning("Cykle CWU: replay składu baterii niewykonany, pomijam (rekordy dostałyby `unknown` na stałe)")
-                return
-            settings = dbm.get_all_settings(c)
-            states = ha_client.get_all_states() or []
-            for day in dhw_cycles.missing_days(c, now):
-                stored = dhw_cycles.store_cycles(c, settings, day, states, now)
-                logger.info("Cykle CWU doby %s: zapisano %d", day, stored)
-        except Exception:
-            logger.exception("Dziennik cykli CWU nieudany")
-        finally:
-            c.close()
+        now = datetime.now()
+        if not dbm.get_setting(c, battery_replay.DONE_KEY):
+            logger.warning("Cykle CWU: replay składu baterii niewykonany, pomijam (rekordy dostałyby `unknown` na stałe)")
+            return
+        settings = dbm.get_all_settings(c)
+        states = ha_client.get_all_states() or []
+        for day in dhw_cycles.missing_days(c, now):
+            stored = dhw_cycles.store_cycles(c, settings, day, states, now)
+            logger.info("Cykle CWU doby %s: zapisano %d", day, stored)
 
-    def attic_runs_backfill() -> None:
+    @db_job("Dziennik runów AC nieudany")
+    def attic_runs_backfill(c) -> None:
         """Dziennik runów klimatyzacji na poddaszu (A2) — brakujące doby z zasięgu recordera (7 dni), zapis trwały."""
-        c = dbm.get_conn(db_path)
-        try:
-            now = datetime.now()
-            if not dbm.get_setting(c, battery_replay.DONE_KEY):
-                logger.warning("Runy AC: replay składu baterii niewykonany, pomijam (rekordy dostałyby `unknown` na stałe)")
-                return
-            settings = dbm.get_all_settings(c)
-            states = ha_client.get_all_states() or []
-            for day in attic_runs.missing_days(c, now):
-                stored = attic_runs.store_runs(c, settings, day, states)
-                logger.info("Runy AC doby %s: zapisano %d", day, stored)
-        except Exception:
-            logger.exception("Dziennik runów AC nieudany")
-        finally:
-            c.close()
+        now = datetime.now()
+        if not dbm.get_setting(c, battery_replay.DONE_KEY):
+            logger.warning("Runy AC: replay składu baterii niewykonany, pomijam (rekordy dostałyby `unknown` na stałe)")
+            return
+        settings = dbm.get_all_settings(c)
+        states = ha_client.get_all_states() or []
+        for day in attic_runs.missing_days(c, now):
+            stored = attic_runs.store_runs(c, settings, day, states)
+            logger.info("Runy AC doby %s: zapisano %d", day, stored)
 
-    def heating_runs_backfill() -> None:
+    @db_job("Dziennik runów ogrzewania nieudany")
+    def heating_runs_backfill(c) -> None:
         """Dziennik runów podłogówki (E2) — brakujące doby z zasięgu recordera (7 dni), zapis trwały."""
-        c = dbm.get_conn(db_path)
-        try:
-            now = datetime.now()
-            if not dbm.get_setting(c, battery_replay.DONE_KEY):
-                logger.warning("Runy ogrzewania: replay składu baterii niewykonany, pomijam (rekordy dostałyby `unknown` na stałe)")
-                return
-            settings = dbm.get_all_settings(c)
-            states = ha_client.get_all_states() or []
-            if not states:
-                logger.warning("Runy ogrzewania: brak stanów HA, pomijam przebieg")
-                return
-            for day in heating_runs.missing_days(c, now):
-                try:
-                    stored = heating_runs.store_runs(c, settings, day, states)
-                    logger.info("Runy ogrzewania doby %s: zapisano %d", day, stored)
-                except Exception:
-                    logger.exception("Runy ogrzewania doby %s nieudane", day)
-        except Exception:
-            logger.exception("Dziennik runów ogrzewania nieudany")
-        finally:
-            c.close()
+        now = datetime.now()
+        if not dbm.get_setting(c, battery_replay.DONE_KEY):
+            logger.warning("Runy ogrzewania: replay składu baterii niewykonany, pomijam (rekordy dostałyby `unknown` na stałe)")
+            return
+        settings = dbm.get_all_settings(c)
+        states = ha_client.get_all_states() or []
+        if not states:
+            logger.warning("Runy ogrzewania: brak stanów HA, pomijam przebieg")
+            return
+        for day in heating_runs.missing_days(c, now):
+            try:
+                stored = heating_runs.store_runs(c, settings, day, states)
+                logger.info("Runy ogrzewania doby %s: zapisano %d", day, stored)
+            except Exception:
+                logger.exception("Runy ogrzewania doby %s nieudane", day)
 
-    def run_advisor() -> None:
+    @db_job("Przebieg doradcy nieudany")
+    def run_advisor(c) -> None:
         """Doradca D2: analizatory -> propozycje w bazie -> powiadomienie. Tylko odczyt z HA, zero zapisów do pompy."""
-        c = dbm.get_conn(db_path)
-        try:
-            states = ha_client.get_all_states()
-            if not states:
-                logger.warning("Doradca: brak stanów HA, pomijam przebieg")
-                return
-            info = advisor.run(c, dbm.get_all_settings(c), datetime.now(), states)
-            logger.info("Doradca: %s", info)
-        except Exception:
-            logger.exception("Przebieg doradcy nieudany")
-        finally:
-            c.close()
+        states = ha_client.get_all_states()
+        if not states:
+            logger.warning("Doradca: brak stanów HA, pomijam przebieg")
+            return
+        info = advisor.run(c, dbm.get_all_settings(c), datetime.now(), states)
+        logger.info("Doradca: %s", info)
 
-    def run_tests() -> None:
+    @db_job("Krok testu nieudany")
+    def run_tests(c) -> None:
         """Wykonawca testów D3a: kroki harmonogramu i zabezpieczenia uruchomionego testu."""
-        c = dbm.get_conn(db_path)
-        try:
-            info = experiments.tick(c, dbm.get_all_settings(c), datetime.now())
-            if info:
-                logger.info("Test: %s", info)
-        except Exception:
-            logger.exception("Krok testu nieudany")
-        finally:
-            c.close()
+        info = experiments.tick(c, dbm.get_all_settings(c), datetime.now())
+        if info:
+            logger.info("Test: %s", info)
 
     def effective_settings(c, now: datetime) -> dict:
         """Ustawienia z nakładką bieżącej doby testu A/B (`overrides` z definicji) — dla jobów G13 i tail_cut."""
@@ -388,153 +340,103 @@ def main() -> None:
             logger.warning("Nakładka testu: pominięto nieznane opcje %s", settings["_overlay_rejected"])
         return settings
 
-    def run_g13_peak() -> None:
+    @db_job("Krok trybu Szczyt G13 nieudany")
+    def run_g13_peak(c) -> None:
         """Tryb „Szczyt G13” (domyślnie wyłączony): przesunięcie krzywej w oknach 13–21 w dni robocze."""
-        c = dbm.get_conn(db_path)
-        try:
-            now = datetime.now()
-            info = g13_exec.run(c, effective_settings(c, now), now)
-            if info is not None:
-                logger.info("Szczyt G13: %s", info)
-        except Exception:
-            logger.exception("Krok trybu Szczyt G13 nieudany")
-        finally:
-            c.close()
+        now = datetime.now()
+        info = g13_exec.run(c, effective_settings(c, now), now)
+        if info is not None:
+            logger.info("Szczyt G13: %s", info)
 
-    def run_vacation() -> None:
+    @db_job("Krok trybu urlopowego nieudany")
+    def run_vacation(c) -> None:
         """Tryb urlopowy (domyślnie wyłączony): krzywa obniżona o `vacation_curve_drop` (0–3) przez całą dobę."""
-        c = dbm.get_conn(db_path)
-        try:
-            info = vacation_exec.run(c, dbm.get_all_settings(c), datetime.now())
-            if info is not None:
-                logger.info("Tryb urlopowy: %s", info)
-        except Exception:
-            logger.exception("Krok trybu urlopowego nieudany")
-        finally:
-            c.close()
+        info = vacation_exec.run(c, dbm.get_all_settings(c), datetime.now())
+        if info is not None:
+            logger.info("Tryb urlopowy: %s", info)
 
-    def run_weekly_report() -> None:
+    @db_job("Raport tygodniowy nieudany")
+    def run_weekly_report(c) -> None:
         """Raport tygodniowy (H4c): powiadomienie w poniedziałek od 8:00, raz na tydzień; tylko odczyt i `notify`."""
-        c = dbm.get_conn(db_path)
-        try:
-            sent = weekly_report.run(c, dbm.get_all_settings(c), datetime.now())
-            if sent is not None:
-                logger.info("Raport tygodniowy wysłany")
-        except Exception:
-            logger.exception("Raport tygodniowy nieudany")
-        finally:
-            c.close()
+        sent = weekly_report.run(c, dbm.get_all_settings(c), datetime.now())
+        if sent is not None:
+            logger.info("Raport tygodniowy wysłany")
 
-    def run_tail_cut() -> None:
+    @db_job("Krok odcinania ogona grzania nieudany")
+    def run_tail_cut(c) -> None:
         """Odcinanie „ogona” grzania (domyślnie wyłączone): przełączenie Auto → CWU → Auto, co minutę."""
-        c = dbm.get_conn(db_path)
-        try:
-            now = datetime.now()
-            info = tail_cut.run(c, effective_settings(c, now), now)
-            if info is not None:
-                logger.info("Ogon grzania: %s", info)
-        except Exception:
-            logger.exception("Krok odcinania ogona grzania nieudany")
-        finally:
-            c.close()
+        now = datetime.now()
+        info = tail_cut.run(c, effective_settings(c, now), now)
+        if info is not None:
+            logger.info("Ogon grzania: %s", info)
 
     eta_tracker = dhw_eta.Tracker()
     eta_entities: dict = {"at": None, "ents": {}}
 
-    def run_dhw_eta() -> None:
+    @db_job("Estymata końca grzania CWU nieudana")
+    def run_dhw_eta(c) -> None:
         """Co minutę: estymata końca grzania CWU → sensor `dhw_eta_end` (tylko odczyt)."""
-        c = dbm.get_conn(db_path)
-        try:
-            now = datetime.now()
-            if eta_entities["at"] is None or now - eta_entities["at"] > timedelta(hours=1):
-                states = ha_client.get_all_states()
-                if states:
-                    eta_entities.update(at=now, ents=dhw_eta.resolve_entities(states))   # at także przy pustym wyniku: zrzut stanów najwyżej raz na godzinę
-            if eta_entities["ents"]:
-                dhw_eta.tick(c, dbm.get_all_settings(c), now, eta_tracker, eta_entities["ents"], mqtt_pub)
-        except Exception:
-            logger.exception("Estymata końca grzania CWU nieudana")
-        finally:
-            c.close()
+        now = datetime.now()
+        if eta_entities["at"] is None or now - eta_entities["at"] > timedelta(hours=1):
+            states = ha_client.get_all_states()
+            if states:
+                eta_entities.update(at=now, ents=dhw_eta.resolve_entities(states))   # at także przy pustym wyniku: zrzut stanów najwyżej raz na godzinę
+        if eta_entities["ents"]:
+            dhw_eta.tick(c, dbm.get_all_settings(c), now, eta_tracker, eta_entities["ents"], mqtt_pub)
 
-    def refit_dhw_eta() -> None:
+    @db_job("Uczenie estymaty końca grzania CWU nieudane")
+    def refit_dhw_eta(c) -> None:
         """Nocne uczenie modelu estymaty i kalibracja (po zapisie cykli dnia)."""
-        c = dbm.get_conn(db_path)
-        try:
-            dhw_eta.refit(c, datetime.now())
-        except Exception:
-            logger.exception("Uczenie estymaty końca grzania CWU nieudane")
-        finally:
-            c.close()
+        dhw_eta.refit(c, datetime.now())
 
-    def recover_tail_cut() -> None:
+    @db_job("Powrót z odcięcia ogona po restarcie nieudany")
+    def recover_tail_cut(c) -> None:
         """Restart add-onu w trakcie odcięcia (pompa w trybie CWU) — powrót do Auto."""
-        c = dbm.get_conn(db_path)
-        try:
-            info = tail_cut.recover_on_start(c, dbm.get_all_settings(c), datetime.now())
-            if info:
-                logger.warning("Ogon grzania po restarcie: %s", info)
-        except Exception:
-            logger.exception("Powrót z odcięcia ogona po restarcie nieudany")
-        finally:
-            c.close()
+        info = tail_cut.recover_on_start(c, dbm.get_all_settings(c), datetime.now())
+        if info:
+            logger.warning("Ogon grzania po restarcie: %s", info)
 
-    def recover_tests() -> None:
+    @db_job("Powrót testu po restarcie nieudany")
+    def recover_tests(c) -> None:
         """Test „w toku” sprzed restartu add-onu: po długiej przerwie (albo bez znacznika) powrót do wartości
         wyjściowej, po krótkiej o wznowieniu decyduje `run_tests`."""
-        c = dbm.get_conn(db_path)
-        try:
-            info = experiments.recover_on_start(c, dbm.get_all_settings(c), datetime.now())
-            if info:
-                logger.warning("Test sprzed restartu: %s", info)
-        except Exception:
-            logger.exception("Powrót testu po restarcie nieudany")
-        finally:
-            c.close()
+        info = experiments.recover_on_start(c, dbm.get_all_settings(c), datetime.now())
+        if info:
+            logger.warning("Test sprzed restartu: %s", info)
 
-    def note_boot() -> None:
+    @db_job("Zapis przerwy testu po restarcie nieudany")
+    def note_boot(c) -> None:
         """Przed schedulerem: przerwa w działaniu testu z zapisami (pierwszy `tick` nadpisałby znacznik)."""
-        c = dbm.get_conn(db_path)
-        try:
-            experiments.note_boot(c, datetime.now())
-        except Exception:
-            logger.exception("Zapis przerwy testu po restarcie nieudany")
-        finally:
-            c.close()
+        experiments.note_boot(c, datetime.now())
 
-    def run_attic() -> None:
-        c = dbm.get_conn(db_path)
-        try:
-            settings = dbm.get_all_settings(c)
-            now = datetime.now()
-            is_workday = ha_client.get_bool_state("binary_sensor.workday")
-            vacation_entity = settings.get("attic_vacation_entity")
-            on_vacation = True if vacation.is_active(settings, now.date()) else (
-                ha_client.get_bool_state(vacation_entity) if vacation_entity else False)
-            attic = cycle.run_attic_cycle(c, settings, now, is_workday, on_vacation)
-            today = dbm.attic_today_totals(c, now.date().isoformat())
-            state = attic_mod.AtticState.from_dict(dbm.get_setting(c, "attic_ctrl_state"))
-            planned = attic.get("planned_start")
-            mqtt_pub.publish_values({
-                "attic_write_enabled": settings.get("attic_enabled"),
-                "attic_active_profile": attic.get("active_profile"),
-                "attic_target_komfort": attic.get("setpoint_komfort"),
-                "attic_target_ekonomia": attic.get("setpoint_ekonomia"),
-                "attic_phase": attic.get("phase"),
-                "attic_owned": state.owned,
-                "attic_offset": round(state.offset_c, 2),
-                "attic_heat_rate": round(state.heat_rate_c_h, 2),
-                "attic_ac_setpoint_cmd": attic.get("ac_cmd_setpoint"),
-                "attic_planned_start": (datetime.fromisoformat(planned).astimezone().isoformat()
-                                        if planned else None),
-                "attic_energy_today": round(today["kwh"], 3),
-                "attic_cost_today": round(today["pln"], 2),
-                "attic_last_cycle_ts": now.astimezone().isoformat(),
-            })
-        except Exception:
-            logger.exception("Cykl pętli B (AC poddasza) nieudany")
-        finally:
-            c.close()
+    @db_job("Cykl pętli B (AC poddasza) nieudany")
+    def run_attic(c) -> None:
+        settings = dbm.get_all_settings(c)
+        now = datetime.now()
+        is_workday = ha_client.get_bool_state("binary_sensor.workday")
+        vacation_entity = settings.get("attic_vacation_entity")
+        on_vacation = True if vacation.is_active(settings, now.date()) else (
+            ha_client.get_bool_state(vacation_entity) if vacation_entity else False)
+        attic = cycle.run_attic_cycle(c, settings, now, is_workday, on_vacation)
+        today = dbm.attic_today_totals(c, now.date().isoformat())
+        state = attic_mod.AtticState.from_dict(dbm.get_setting(c, "attic_ctrl_state"))
+        planned = attic.get("planned_start")
+        mqtt_pub.publish_values({
+            "attic_write_enabled": settings.get("attic_enabled"),
+            "attic_active_profile": attic.get("active_profile"),
+            "attic_target_komfort": attic.get("setpoint_komfort"),
+            "attic_target_ekonomia": attic.get("setpoint_ekonomia"),
+            "attic_phase": attic.get("phase"),
+            "attic_owned": state.owned,
+            "attic_offset": round(state.offset_c, 2),
+            "attic_heat_rate": round(state.heat_rate_c_h, 2),
+            "attic_ac_setpoint_cmd": attic.get("ac_cmd_setpoint"),
+            "attic_planned_start": (datetime.fromisoformat(planned).astimezone().isoformat()
+                                    if planned else None),
+            "attic_energy_today": round(today["kwh"], 3),
+            "attic_cost_today": round(today["pln"], 2),
+            "attic_last_cycle_ts": now.astimezone().isoformat(),
+        })
 
     initial = get_settings()
     scheduler = BackgroundScheduler(timezone=_env("TZ", "Europe/Warsaw"))
