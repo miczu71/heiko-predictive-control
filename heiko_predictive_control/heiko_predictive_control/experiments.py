@@ -779,6 +779,7 @@ def recover_on_start(conn, settings: dict, now: datetime, writer=None, notify=No
         schedule = json.loads(test["schedule"])
         uncounted = _is_uncounted(test, resume, current, expected, last, schedule)
         if uncounted and _is_return_step(test, schedule, current):
+            logger.info("Test %s: powrót do wartości wyjściowej już zapisany — kończy go tick", test["id"])
             return None                                   # test skończony (powrót zapisany): dokończy go `tick`, z przerwą w wyniku
         if current is not None and not uncounted and not _is_own(current, expected, last):
             return _abort_manual(conn, settings, test, TARGET_WHAT.get(target, "przesunięcia"), current, expected, now,

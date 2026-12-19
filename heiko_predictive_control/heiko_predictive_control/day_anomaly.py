@@ -101,6 +101,7 @@ def check(conn, settings: dict, now: datetime, notify=ha_client.notify) -> dict 
     try:
         pct = float(settings.get("day_anomaly_pct", ANOMALY_PCT))
     except (TypeError, ValueError):
+        logger.warning("Anomalia doby: nieprawidłowe day_anomaly_pct=%r, używam %g", settings.get("day_anomaly_pct"), ANOMALY_PCT)
         pct = ANOMALY_PCT
     if pct <= 0 or now.hour < MIN_HOUR:
         return None
@@ -113,6 +114,7 @@ def check(conn, settings: dict, now: datetime, notify=ha_client.notify) -> dict 
         return None
     profile = _day_profile(conn, day, tz)
     if profile is None:
+        logger.info("Anomalia doby %s: pominięta (brak kWh/próbek temperatury, HDD < %g albo doba testowa)", day, MIN_HDD)
         _save(conn, day)
         return None
     kwh, hdd, mean = profile["kwh"], profile["hdd"], profile["mean"]
