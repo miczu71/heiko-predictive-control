@@ -624,6 +624,8 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .k-zones tr.zones-row td { padding-top: 0; }
 .k-scroll { overflow-x: auto; max-width: 100%; }
 .k-scroll .zonelegend { white-space: normal; }
+.analizy .day-table th { white-space: normal; vertical-align: bottom; }
+.analizy .day-table tbody th { overflow-wrap: anywhere; vertical-align: top; }
 
 /* Testy: definicje, edytor, wynik wariant × miara (E5) */
 .section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }

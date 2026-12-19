@@ -1113,8 +1113,8 @@ def _bal_lines(report):
             [g for g in report["data_gaps"] if g.startswith("Punkt równowagi")])
 
 
-BAL_CAVEAT = ("Punkt równowagi: z dobowych sum, bez bezwładności domu, słońca i wiatru; przedział jest raczej zbyt "
-              "wąski (kolejne doby są do siebie podobne); T z czujnika przy jednostce zewnętrznej.")
+BAL_CAVEAT = ("Punkt równowagi: z dobowych sum, bez bezwładności domu, słońca i wiatru; niepewność jest większa, "
+              "niż wynika z dopasowania (kolejne doby są do siebie podobne); T z czujnika przy jednostce zewnętrznej.")
 
 
 def test_compute_report_balance_reliable_gives_idea_and_caveat(tmp_path):

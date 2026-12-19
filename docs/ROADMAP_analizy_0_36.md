@@ -89,4 +89,8 @@ Poprawki do tabeli etapów (zastępują ją tam, gdzie się różnią):
   test_analysis 85 (verifier APPROVE), test_web 124, test_no_pump_writes 44 (worker); test wsteczny w
   `/config/docs/ANALIZA_E6_0_36_punkt_rownowagi.md`. Do decyzji przy E7/wydaniu: przedział Tb w raporcie jest zbyt
   wąski (połówki okresu dają 12,5 i 8,25 °C), a linia w Doradcy go podaje; rozważyć szerszy przedział albo bez niego.
-- Dalej: E7 (UI), E8 od 29.12.
+- E7 ZROBIONE (19.12): sekcje E–I w „Analizy” i kosmetyka 0.35.0, commit 4ea71ae + poprawka tabel 390 px (lokalnie,
+  bez push). Weryfikacja: pełne testy 1848 passed (przed poprawką; po niej `test_analysis -k "gaps or balance"` 14),
+  verifier APPROVE, podgląd na kopii bazy 390/1280 px bez przewijania strony i błędów konsoli; tabele taktowania
+  i trafności modelu przewijają się w swoim polu. Przedział punktu równowagi usunięty z Doradcy i UI (zostaje w danych).
+- Dalej: E8 od 29.12 (E5b, simplify, code-review, release 0.36.0).

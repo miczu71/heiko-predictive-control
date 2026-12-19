@@ -851,8 +851,8 @@ def data_gaps(report: dict, now: datetime) -> list[str]:
         gaps.append(f"Punkt równowagi: za mało danych na wniosek ({bal['days']} dób: {bal['days_heating']} grzewczych, "
                     f"{bal['days_flat']} bez grzania).")
     else:
-        gaps.append("Punkt równowagi: z dobowych sum, bez bezwładności domu, słońca i wiatru; przedział jest raczej "
-                    "zbyt wąski (kolejne doby są do siebie podobne); T z czujnika przy jednostce zewnętrznej.")
+        gaps.append("Punkt równowagi: z dobowych sum, bez bezwładności domu, słońca i wiatru; niepewność jest większa, "
+                    "niż wynika z dopasowania (kolejne doby są do siebie podobne); T z czujnika przy jednostce zewnętrznej.")
     if not report.get("cycling"):
         gaps.append("Brak taktowania — za mało biegów podłogówki w klasach T zewn.")
     if not report.get("rooms"):
