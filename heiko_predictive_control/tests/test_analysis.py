@@ -344,3 +344,108 @@ def test_compute_report_cycling_from_saved_runs(tmp_path):                      
                                get_statistics=lambda *a, **k: None, get_states=lambda: [])
     assert report["cycling"]["0"]["runs"] == 3 and report["cycling"]["0"]["gaps"] == 2
     conn.close()
+
+
+# --- E6: dynamika pokoi (stygnięcie nocą, zysk słoneczny z eksportu) ---
+ROOM = "sensor.termometr_salon_temperature"
+ROOM2 = "sensor.termometr_sypialnia_temperature"
+GRID = "sensor.power_meter_active_power"
+T0 = int(datetime(2026, 12, 1, 0, tzinfo=timezone.utc).timestamp())   # 01:00 lokalnie
+
+
+def _room_db(tmp_path):
+    conn = dbm.get_conn(str(tmp_path / "e6.db"))
+    dbm.migrate(conn)
+    return conn
+
+
+def test_room_samples_idle_pairs_only(tmp_path):                                         # (a)
+    conn = _room_db(tmp_path)
+    _put(conn, T0, {ROOM: 20.0, "electrical_power": 0.0, GRID: 2000.0})
+    _put(conn, T0 + 900, {ROOM: 19.9, "electrical_power": 0.0, GRID: 2000.0})          # para A–B: wchodzi
+    _put(conn, T0 + 1800, {ROOM: 19.8, "electrical_power": 80.0, GRID: 2000.0})        # C busy: B–C, C–D odpadają
+    _put(conn, T0 + 2700, {ROOM: 19.7, "electrical_power": 0.0, GRID: -300.0})
+    _put(conn, T0 + 4500, {ROOM: 19.6, "electrical_power": 0.0, GRID: 1000.0})         # D–E: przerwa 1800 s
+    _put(conn, T0 + 5100, {ROOM: 19.5, "electrical_power": 0.0, GRID: 500.0})          # E–F: 600 s, wchodzi
+    out = an.telemetry_room_samples(conn, [ROOM], GRID, TZ)
+    assert [(round(s, 6), h, e) for s, h, e in out[ROOM]] == [(-0.4, 1, 2.0), (-0.6, 2, 1.0)]
+    # eksport tylko z dodatniej mocy sieci (ujemna = pobór → 0)
+    _put(conn, T0 + 5700, {ROOM: 19.4, "electrical_power": 0.0, GRID: -400.0})          # G: pobór z sieci
+    _put(conn, T0 + 6300, {ROOM: 19.3, "electrical_power": 0.0, GRID: -400.0})          # H
+    out = an.telemetry_room_samples(conn, [ROOM], GRID, TZ)
+    assert [e for _, _, e in out[ROOM]] == [2.0, 1.0, 0.5, 0.0]                       # max(0, moc) z próbki a
+    # bez grid_key: eksport None; pokój bez klucza w bazie pominięty
+    out = an.telemetry_room_samples(conn, [ROOM, "sensor.brak_temperature"], None, TZ)
+    assert set(out) == {ROOM} and all(e is None for _, _, e in out[ROOM])
+    conn.close()
+
+
+def _syn(slopes_export, hour=12):
+    return [(0.2 * e, hour, e) for e in slopes_export]
+
+
+def test_room_dynamics_night_median_and_min_samples():                                   # (b1)
+    res = an.room_dynamics({ROOM: [(-0.1, 2, None)] * 40})
+    assert res[ROOM]["night"]["n"] == 40
+    assert res[ROOM]["night"]["median_k_h"] == pytest.approx(-0.1)
+    assert res[ROOM]["night"]["mean_k_h"] == pytest.approx(-0.1)
+    assert res[ROOM]["solar"] is None
+    assert an.room_dynamics({ROOM: [(-0.1, 2, None)] * 29}) is None                      # n < 30 → pokój pominięty
+
+
+def test_room_dynamics_solar_slope_from_export():                                        # (b2)
+    exports = [0.1 * i for i in range(40)]
+    res = an.room_dynamics({ROOM: _syn(exports)})
+    sol = res[ROOM]["solar"]
+    assert sol["n"] == 40
+    assert sol["k_h_per_kw"] == pytest.approx(0.2, abs=1e-3)
+    assert sol["reliable"] is True
+    assert res[ROOM]["night"] is None
+
+
+def test_room_dynamics_constant_export_gives_no_solar():                                 # (b3)
+    res = an.room_dynamics({ROOM: [(-0.1, 12, 1.0)] * 40, ROOM2: [(-0.1, 2, None)] * 40})
+    assert ROOM not in res                                  # ani night, ani solar → pominięty
+    assert res[ROOM2]["night"]["n"] == 40 and res[ROOM2]["solar"] is None
+
+
+def test_room_dynamics_empty_room_skipped_and_all_empty_none():                          # (b4)
+    res = an.room_dynamics({ROOM: [], ROOM2: [(-0.1, 2, None)] * 40})
+    assert ROOM not in res and ROOM2 in res
+    assert an.room_dynamics({ROOM: [], ROOM2: []}) is None
+    assert an.room_dynamics({}) is None
+
+
+def test_room_dynamics_rank_cooling_fastest_first():                                     # (b5)
+    res = an.room_dynamics({ROOM: [(-0.1, 2, None)] * 40,
+                            ROOM2: [(-0.3, 3, None)] * 40,
+                            "sensor.x_temperature": [(0.5, 4, None)] * 40})
+    assert res["rank_cooling"] == [ROOM2, ROOM, "sensor.x_temperature"]
+
+
+def test_compute_report_rooms_none_and_gap_on_empty_db(tmp_path):                        # (c1)
+    conn = _room_db(tmp_path)
+    settings = {**SETTINGS, "day_zone_temp_entities": ROOM, "grid_power_entity": GRID, "timezone": "Europe/Warsaw"}
+    report = an.compute_report(conn, settings, datetime(2026, 12, 19, 12, 0),
+                               get_statistics=lambda *a, **k: None, get_states=lambda: [])
+    assert report["rooms"] is None
+    assert any("Brak dynamiki pokoi" in g for g in report["data_gaps"])
+    assert any("zastępnik" in g for g in report["data_gaps"])
+    conn.close()
+
+
+def test_compute_report_rooms_present_with_data(tmp_path):                               # (c2)
+    conn = _room_db(tmp_path)
+    for d in range(1, 11):
+        for h in range(0, 4):                                                            # UTC 0–3 = 01–04 lokalnie
+            for q in range(4):
+                i = (d * 4 + h) * 4 + q
+                ts = int(datetime(2026, 12, d, h, q * 15, tzinfo=timezone.utc).timestamp())
+                _put(conn, ts, {ROOM: 20.0 - 0.01 * i, "electrical_power": 0.0, GRID: 1000.0})
+    settings = {**SETTINGS, "day_zone_temp_entities": ROOM, "grid_power_entity": GRID, "timezone": "Europe/Warsaw"}
+    report = an.compute_report(conn, settings, datetime(2026, 12, 19, 12, 0),
+                               get_statistics=lambda *a, **k: None, get_states=lambda: [])
+    assert report["rooms"][ROOM]["night"]["n"] >= 30
+    assert report["rooms"][ROOM]["night"]["median_k_h"] == pytest.approx(-0.04, abs=1e-3)
+    assert report["rooms"]["rank_cooling"] == [ROOM]
+    conn.close()

@@ -11,6 +11,7 @@
 - Raport tygodniowy: przy ciepłym tygodniu (0 stopniodni) pisze „bez grzania”, a nie „brak danych”.
 - Dodane (Added): analiza COP wg temperatury zewnętrznej i wody w raporcie D1 (`cop_curve`): regresja COP = a + b·T zewn. + c·T wody z błędem standardowym i flagą `reliable_water` (|t| ≥ 2), siatka klas T zewn. × pasma T wody; gdy T wody nie tłumaczy COP, raport mówi to wprost w `data_gaps`. Tylko odczyt bazy, bez zmian w UI i w pompie.
 - Dodane (Added): taktowanie podłogówki wg temperatury zewnętrznej w raporcie D1 (`cycling`): okres taktu z granic biegów (przerwy ≤ 6 h), mediana i średnia, udział krótkich biegów (< 30 min), starty/h, udział czasu grzania i kWh na bieg per klasa T zewn.; gdy za mało biegów, raport mówi to w `data_gaps`. Tylko odczyt bazy, bez zmian w UI i w pompie.
+- Analiza pokoi w raporcie D1 (`rooms`): stygnięcie każdego termometru pokoju nocą (godz. 1–5, pompa bezczynna, pary próbek 10–20 min): mediana i średnia K/h, ranking najszybciej stygnących. Zysk słoneczny jako nachylenie K/h na kW oddawania do sieci (moc licznika > 0) (godz. 10–14, OLS z flagą `reliable` przy |t| ≥ 2) — to zastępnik, bo licznik nie mierzy PV; wynik orientacyjny, zaznaczony w `data_gaps`. Tylko odczyt bazy, bez zmian w UI i w pompie.
 
 ## 0.34.0 — Szacowany koniec grzania CWU jako encja HA
 

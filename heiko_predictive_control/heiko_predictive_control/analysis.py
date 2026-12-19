@@ -24,6 +24,11 @@ COP_SINCE = datetime(2026, 10, 11, 22, tzinfo=timezone.utc)   # 12.10 lokalnie: 
 DEFAULT_TZ = "Europe/Warsaw"
 CYCLE_GAP_MAX_H = 6       # przerwa dłuższa = przerwa w ogrzewaniu, nie takt
 SHORT_RUN_MIN = 30         # bieg krótszy = „krótki” w taktowaniu
+IDLE_POWER_W = 50          # pompa bezczynna: moc elektryczna poniżej tej wartości (W)
+ROOM_PAIR_GAP_S = (600, 1200)  # odstęp dwóch próbek pokoju, z których liczymy nachylenie
+NIGHT_HOURS = (1, 5)       # godziny lokalne stygnięcia bez zysku słonecznego
+SOLAR_HOURS = (10, 14)     # godziny lokalne z możliwym zyskiem słonecznym
+ROOM_MIN_N = 30            # minimum par próbek na pokój i tryb
 
 
 def _entities(raw) -> list[str]:
@@ -305,6 +310,79 @@ def cycling_by_class(runs: list[dict]) -> dict | None:
     return out or None
 
 
+def _telemetry_series(conn, name: str) -> list[tuple[int, float]]:
+    return [(r[0], r[1]) for r in conn.execute(
+        """SELECT t.ts, t.value FROM telemetry t JOIN telemetry_keys k ON k.id = t.key_id
+           WHERE k.name = ? AND t.value IS NOT NULL ORDER BY t.ts""", (name,))]
+
+
+def telemetry_room_samples(conn, rooms: list[str], grid_key: str | None, tz: ZoneInfo) -> dict[str, list[tuple]]:
+    """Pary kolejnych próbek pokoju (600–1200 s) przy bezczynnej pompie: (K/h, godzina a, eksport kW | None).
+    Eksport = max(0, moc sieci w chwili a) (+ oddawanie, − pobór) — dolne ograniczenie PV. Pokój bez klucza w bazie pominięty."""
+    known = {r[0] for r in conn.execute("SELECT name FROM telemetry_keys")}
+    power = dict(_telemetry_series(conn, "electrical_power")) if "electrical_power" in known else {}
+    grid = dict(_telemetry_series(conn, grid_key)) if grid_key and grid_key in known else {}
+    lo, hi = ROOM_PAIR_GAP_S
+    out: dict[str, list[tuple]] = {}
+    for room in rooms:
+        if room not in known:
+            continue
+        series = _telemetry_series(conn, room)
+        pairs: list[tuple] = []
+        for (ta, va), (tb, vb) in zip(series, series[1:]):
+            if not lo <= tb - ta <= hi:
+                continue
+            pa, pb = power.get(ta), power.get(tb)
+            if pa is None or pb is None or pa >= IDLE_POWER_W or pb >= IDLE_POWER_W:
+                continue
+            g = grid.get(ta)
+            export = None if g is None else max(0.0, g) / 1000
+            pairs.append(((vb - va) / ((tb - ta) / 3600), datetime.fromtimestamp(ta, tz).hour, export))
+        out[room] = pairs
+    return out
+
+
+def _ols1(xs: list[float], ys: list[float]) -> dict | None:
+    """OLS y = a + b·x dla jednej zmiennej; SE = sqrt(σ²/Sxx), jak w cop_regression."""
+    n = len(xs)
+    if len(set(xs)) < 2:
+        return None
+    mx, my = sum(xs) / n, sum(ys) / n
+    sxx = sum((x - mx) ** 2 for x in xs)
+    if sxx <= 0:
+        return None
+    b = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+    a = my - b * mx
+    sigma2 = sum((y - a - b * x) ** 2 for x, y in zip(xs, ys)) / (n - 2)
+    se = (sigma2 / sxx) ** 0.5
+    t = b / se if se > 0 else None
+    reliable = abs(t) >= 2 if t is not None else b != 0
+    return {"n": n, "k_h_per_kw": _r(b, 3), "se": _r(se, 3), "t": _r(t, 2), "reliable": bool(reliable)}
+
+
+def room_dynamics(samples: dict[str, list[tuple]]) -> dict | None:
+    """Per pokój (klucz = entity_id): `night` (mediana i średnia K/h, godz. 1–5) i `solar` (nachylenie K/h
+    na kW eksportu, godz. 10–14). Top-level `rank_cooling`: pokoje z `night` od najszybciej stygnących.
+    None, gdy żaden pokój nie ma danych."""
+    out: dict = {}
+    for room, rows in samples.items():
+        night = [s for s, h, _ in rows if NIGHT_HOURS[0] <= h <= NIGHT_HOURS[1]]
+        night_out = None
+        if len(night) >= ROOM_MIN_N:
+            night_out = {"n": len(night), "median_k_h": _r(statistics.median(night), 3),
+                         "mean_k_h": _r(sum(night) / len(night), 3)}
+        solar = [(e, s) for s, h, e in rows if SOLAR_HOURS[0] <= h <= SOLAR_HOURS[1] and e is not None]
+        solar_out = None
+        if len(solar) >= ROOM_MIN_N:
+            solar_out = _ols1([e for e, _ in solar], [s for _, s in solar])
+        if night_out or solar_out:
+            out[room] = {"night": night_out, "solar": solar_out}
+    if not out:
+        return None
+    out["rank_cooling"] = sorted((r for r in out if out[r]["night"]), key=lambda r: out[r]["night"]["median_k_h"])
+    return out
+
+
 def own_data(sums: dict[str, dict[str, dict]], changes: dict) -> dict:
     """Dane zebrane przez add-on: dobowe streszczenia (sprężarka, CWU, grzałka, P0) i licznik zmian parametrów."""
     def avg(topic, field):
@@ -388,6 +466,9 @@ def data_gaps(report: dict, now: datetime) -> list[str]:
                     "współczynnik nieistotny statystycznie; temperatura wody to najpewniej powrót/zasobnik, nie zasilanie.")
     if not report.get("cycling"):
         gaps.append("Brak taktowania — za mało biegów podłogówki w klasach T zewn.")
+    if not report.get("rooms"):
+        gaps.append("Brak dynamiki pokoi — za mało nocnych próbek przy bezczynnej pompie")
+    gaps.append("Zysk słoneczny liczony z eksportu do sieci to zastępnik (dolne ograniczenie PV, zużycie domu go zaniża) — wynik orientacyjny.")
     gaps.append("Odszranianie wymaga próbkowania 1 min (E5b).")
     return gaps
 
@@ -423,6 +504,7 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
     rows = telemetry_cop_rows(conn)
     if rows:
         report["cop_curve"] = {"regression": cop_regression(rows), "grid": cop_grid(rows)}
+    report["rooms"] = room_dynamics(telemetry_room_samples(conn, zones, settings.get("grid_power_entity") or None, tz))
     report["cycling"] = cycling_by_class(heating_runs.load_runs(conn, days=365))
     report["own"] = own_data(summaries.load_summaries(conn), telemetry.changes_summary(conn, now))
     report["ideas"] = ideas(report, tariff_feed.offpeak_hours_per_day(conn))
