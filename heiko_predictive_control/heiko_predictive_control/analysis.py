@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import json
 import logging
+import statistics
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
-from . import catalog, ha_client, summaries, telemetry
+from . import catalog, ha_client, heating_runs, summaries, telemetry
 from .comfort import min_room_entities
 from .floor_learn import HEATING_MAX_OUTDOOR_C, HEATING_MONTHS, season_window
 from . import tariff_feed
@@ -21,6 +22,8 @@ logger = logging.getLogger(__name__)
 HEIKO_SINCE = datetime(2026, 4, 12, tzinfo=timezone.utc)      # integracja `heiko_heatpump` działa od tej daty
 COP_SINCE = datetime(2026, 10, 11, 22, tzinfo=timezone.utc)   # 12.10 lokalnie: integracja 1.14.0 liczy COP z Tuo−Tui; wcześniej Tw−Tc (CWU vs grzewcza) = bezwartościowe
 DEFAULT_TZ = "Europe/Warsaw"
+CYCLE_GAP_MAX_H = 6       # przerwa dłuższa = przerwa w ogrzewaniu, nie takt
+SHORT_RUN_MIN = 30         # bieg krótszy = „krótki” w taktowaniu
 
 
 def _entities(raw) -> list[str]:
@@ -263,6 +266,45 @@ def cop_grid(rows: list[tuple[float, float, float]]) -> dict:
     return out
 
 
+def _iso_utc(s: str) -> datetime:
+    t = datetime.fromisoformat(s)
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def cycling_by_class(runs: list[dict]) -> dict | None:
+    """Takt podłogówki wg klas T zewn. z granic biegów (bez przebiegu minutowego; odszranianie to E5b)."""
+    rows = sorted(((_iso_utc(r["start"]), _iso_utc(r["end"]), outdoor_class(r["outdoor_c"]), r)
+                   for r in runs if r.get("outdoor_c") is not None), key=lambda x: x[0])
+    by_cls: dict[int, dict] = {}
+    for i, (start, end, cls, r) in enumerate(rows):
+        c = by_cls.setdefault(cls, {"runs": [], "periods": [], "on": []})
+        energy = r.get("energy_kwh")
+        c["runs"].append(((end - start).total_seconds() / 60, energy))
+        if i + 1 < len(rows):
+            nxt = rows[i + 1][0]
+            if (nxt - end).total_seconds() / 3600 <= CYCLE_GAP_MAX_H:
+                c["periods"].append((nxt - start).total_seconds() / 60)
+                c["on"].append((end - start).total_seconds() / 60)
+    out = {}
+    for cls, c in sorted(by_cls.items()):
+        if len(c["runs"]) < 3:
+            continue
+        periods, on = c["periods"], c["on"]
+        total_min = sum(periods)
+        kwh = [e for _, e in c["runs"] if e is not None]
+        out[str(cls)] = {
+            "runs": len(c["runs"]),
+            "median_min": _r(statistics.median(periods)) if periods else None,
+            "mean_min": _r(total_min / len(periods)) if periods else None,
+            "short_share": _r(sum(d < SHORT_RUN_MIN for d, _ in c["runs"]) / len(c["runs"])),
+            "gaps": len(periods),
+            "starts_per_h": _r(len(periods) / (total_min / 60)) if periods else None,
+            "duty": _r(sum(on) / total_min) if periods else None,
+            "kwh_per_run": _r(sum(kwh) / len(kwh)) if kwh else None,
+        }
+    return out or None
+
+
 def own_data(sums: dict[str, dict[str, dict]], changes: dict) -> dict:
     """Dane zebrane przez add-on: dobowe streszczenia (sprężarka, CWU, grzałka, P0) i licznik zmian parametrów."""
     def avg(topic, field):
@@ -344,6 +386,9 @@ def data_gaps(report: dict, now: datetime) -> list[str]:
     elif not reg["reliable_water"]:
         gaps.append(f"T wody nie tłumaczy COP w danych od {COP_SINCE.astimezone(ZoneInfo(DEFAULT_TZ)).date().isoformat()} — "
                     "współczynnik nieistotny statystycznie; temperatura wody to najpewniej powrót/zasobnik, nie zasilanie.")
+    if not report.get("cycling"):
+        gaps.append("Brak taktowania — za mało biegów podłogówki w klasach T zewn.")
+    gaps.append("Odszranianie wymaga próbkowania 1 min (E5b).")
     return gaps
 
 
@@ -378,6 +423,7 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
     rows = telemetry_cop_rows(conn)
     if rows:
         report["cop_curve"] = {"regression": cop_regression(rows), "grid": cop_grid(rows)}
+    report["cycling"] = cycling_by_class(heating_runs.load_runs(conn, days=365))
     report["own"] = own_data(summaries.load_summaries(conn), telemetry.changes_summary(conn, now))
     report["ideas"] = ideas(report, tariff_feed.offpeak_hours_per_day(conn))
     report["data_gaps"] = data_gaps(report, now)

@@ -274,3 +274,73 @@ def test_compute_report_adds_cop_curve_and_gap_when_water_unreliable(tmp_path): 
     assert curve["regression"]["reliable_water"] is False and curve["grid"]
     assert any("T wody nie tłumaczy COP" in g for g in report["data_gaps"])
     conn.close()
+
+
+def _run(start, end, outdoor=1.0, kwh=None):
+    """Bieg podłogówki (kształt jak w heating_runs): granice ISO UTC, T zewn. na starcie."""
+    run = {"start": f"2026-12-01T{start}:00+00:00", "end": f"2026-12-01T{end}:00+00:00", "outdoor_c": outdoor}
+    if kwh is not None:
+        run["energy_kwh"] = kwh
+    return run
+
+
+def test_cycling_by_class_periods_and_shares():                                          # (a)
+    runs = [_run("06:00", "06:40", kwh=1.0), _run("07:10", "07:35", kwh=0.5), _run("08:10", "08:40", kwh=0.75)]
+    res = an.cycling_by_class(runs)
+    c = res["0"]
+    assert c["runs"] == 3 and c["median_min"] == 65 and c["mean_min"] == 65
+    assert c["gaps"] == 2
+    assert c["starts_per_h"] == pytest.approx(120 / 130, abs=0.01)   # 2 okresy / 130 min
+    assert c["duty"] == pytest.approx(65 / 130, abs=0.01)            # biegi z okresem: 40+25 min / 130 min
+    assert c["short_share"] == pytest.approx(1 / 3, abs=0.01)        # bieg 25 min
+    assert c["kwh_per_run"] == pytest.approx(0.75, abs=0.01)
+
+
+def test_cycling_by_class_ignores_gap_over_six_hours():                                  # (b)
+    runs = [_run("06:00", "06:40"), _run("07:10", "07:35"), _run("08:10", "08:40"), _run("20:00", "20:30")]
+    c = an.cycling_by_class(runs)["0"]
+    assert c["runs"] == 4          # bieg po przerwie liczy się w `runs`
+    assert c["gaps"] == 2          # przerwa 11 h nie daje okresu
+    assert c["median_min"] == 65
+
+
+def test_cycling_by_class_skips_small_classes_and_runs_without_outdoor():                # (c)
+    runs = [_run("06:00", "06:40"), _run("07:10", "07:35"), _run("08:10", "08:40"),
+            _run("12:00", "12:30", outdoor=9.0), _run("13:00", "13:30", outdoor=9.0),
+            {"start": "2026-12-02T06:00:00+00:00", "end": "2026-12-02T06:30:00+00:00", "outdoor_c": None}]
+    res = an.cycling_by_class(runs)
+    assert set(res) == {"0"} and res["0"]["runs"] == 3
+    assert an.cycling_by_class([]) is None
+    assert an.cycling_by_class([_run("06:00", "06:40"), _run("07:10", "07:35")]) is None
+
+
+def test_compute_report_cycling_empty_db_gap(tmp_path):                                  # (d1)
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    settings = {**SETTINGS, "outdoor_temp_entity": "out", "timezone": "Europe/Warsaw"}
+    report = an.compute_report(conn, settings, datetime(2026, 12, 19, 12, 0),
+                               get_statistics=lambda *a, **k: None, get_states=lambda: [])
+    assert not report.get("cycling")
+    assert any("Brak taktowania" in g for g in report["data_gaps"])
+    assert any("E5b" in g for g in report["data_gaps"])
+    conn.close()
+
+
+def test_compute_report_cycling_from_saved_runs(tmp_path):                               # (d2)
+    from datetime import timedelta
+    import json as _json
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    base = datetime.now(timezone.utc).replace(microsecond=0, second=0) - timedelta(hours=5)
+    for i in range(3):
+        s = base + timedelta(hours=i)
+        e = s + timedelta(minutes=30)
+        conn.execute("INSERT INTO heating_runs (start, end, data) VALUES (?, ?, ?)",
+                     (s.isoformat(), e.isoformat(), _json.dumps({"start": s.isoformat(), "end": e.isoformat(),
+                                                                 "outdoor_c": 1.0, "energy_kwh": 1.0})))
+    conn.commit()
+    settings = {**SETTINGS, "outdoor_temp_entity": "out", "timezone": "Europe/Warsaw"}
+    report = an.compute_report(conn, settings, datetime(2026, 12, 19, 12, 0),
+                               get_statistics=lambda *a, **k: None, get_states=lambda: [])
+    assert report["cycling"]["0"]["runs"] == 3 and report["cycling"]["0"]["gaps"] == 2
+    conn.close()
