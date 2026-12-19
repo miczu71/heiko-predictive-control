@@ -9,6 +9,7 @@
 - Widok osi doby: w urlopie zapowiedź docisku −3 znika w dniu, w którym docisk jest wstrzymany do jutra albo zadziałał bezpiecznik.
 - Test „kWh/HDD” pokazuje, ile rozpoczętych dób pominął (za ciepło albo za mało temperatur); ostrzeżenie w wyniku, werdykt bez zmian.
 - Raport tygodniowy: przy ciepłym tygodniu (0 stopniodni) pisze „bez grzania”, a nie „brak danych”.
+- Dodane (Added): analiza COP wg temperatury zewnętrznej i wody w raporcie D1 (`cop_curve`): regresja COP = a + b·T zewn. + c·T wody z błędem standardowym i flagą `reliable_water` (|t| ≥ 2), siatka klas T zewn. × pasma T wody; gdy T wody nie tłumaczy COP, raport mówi to wprost w `data_gaps`. Tylko odczyt bazy, bez zmian w UI i w pompie.
 
 ## 0.34.0 — Szacowany koniec grzania CWU jako encja HA
 

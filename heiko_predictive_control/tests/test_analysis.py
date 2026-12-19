@@ -181,3 +181,96 @@ def test_own_data_lists_p0_days_with_spread_newest_first():
     out = an.own_data(sums, {})["p0_days"]
     assert [d["day"] for d in out] == ["2026-10-14", "2026-10-12"]
     assert out[1] == {"day": "2026-10-12", "run_min": 1.0, "stop_min": 6.0, "spread_c": 1.1, "zones_avg_c": 21.4, "samples": 40}
+
+
+def _put(conn, ts, values):
+    for name, v in values.items():
+        conn.execute("INSERT OR IGNORE INTO telemetry_keys (name) VALUES (?)", (name,))
+        kid = conn.execute("SELECT id FROM telemetry_keys WHERE name = ?", (name,)).fetchone()[0]
+        conn.execute("INSERT INTO telemetry (ts, key_id, value) VALUES (?, ?, ?)", (ts, kid, v))
+    conn.commit()
+
+
+def _cop_row(cop=3.0, tw=40.0, tout=0.0, freq=50.0, mode=2.0):
+    return {"cop_estimated": cop, "water_temperature": tw, "ambient_air_temperature": tout,
+            "compressor_frequency": freq, "working_mode": mode}
+
+
+def _noise_rows(n=300, seed=1):
+    """Syntetyczne próbki, w których COP zależy od T zewn., a T wody jest niezależna od COP."""
+    import random
+    rng = random.Random(seed)
+    rows = []
+    for _ in range(n):
+        to = rng.uniform(-10, 15)
+        tw = rng.uniform(25, 55)
+        rows.append((2 + 0.1 * to + rng.gauss(0, 0.5), tw, to))
+    return rows
+
+
+def test_cop_regression_recovers_linear_model():                                         # (a)
+    rows = []
+    for i in range(60):
+        to = -10 + i % 13
+        tw = 30 + (i * 5) % 17
+        rows.append((2 + 0.1 * to - 0.03 * tw, tw, to))
+    out = an.cop_regression(rows)
+    assert out["n"] == 60
+    assert out["per_out_c"] == pytest.approx(0.1, abs=1e-4)
+    assert out["per_water_c"] == pytest.approx(-0.03, abs=1e-4)
+    assert out["intercept"] == pytest.approx(2.0, abs=1e-3)
+    assert out["reliable_water"] is True
+    assert out["pct_per_water_c"] == pytest.approx(-0.03 / out["mean_cop"] * 100, abs=0.01)
+    assert out["out_range"] == [-10.0, 2.0] and out["water_range"] == [30.0, 46.0]
+
+
+def test_cop_regression_flags_water_temperature_without_effect():                        # (b)
+    out = an.cop_regression(_noise_rows())
+    assert out is not None and out["reliable_water"] is False
+    assert abs(out["t_water"]) < 2
+
+
+def test_cop_regression_none_for_small_or_constant_samples():                            # (c)
+    assert an.cop_regression(_noise_rows(n=29)) is None
+    flat = [(cop, 40.0, to) for cop, _, to in _noise_rows(n=100)]
+    assert an.cop_regression(flat) is None
+
+
+def test_telemetry_cop_rows_applies_filters(tmp_path):                                   # (d)
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    _put(conn, 1, _cop_row())                                                           # OK
+    _put(conn, 2, _cop_row(mode=1.0))                                                 # CWU
+    _put(conn, 3, _cop_row(freq=0.0))                                                 # sprężarka stoi
+    _put(conn, 4, _cop_row(cop=13.0))                                                 # bezsensowny COP
+    _put(conn, 5, _cop_row(cop=0.0))
+    _put(conn, 6, {k: v for k, v in _cop_row().items() if k != "water_temperature"})   # brak klucza
+    _put(conn, 7, _cop_row(cop=12.0))                                                 # granica 12 włącznie
+    assert an.telemetry_cop_rows(conn) == [(3.0, 40.0, 0.0), (12.0, 40.0, 0.0)]
+    conn.close()
+
+
+def test_cop_grid_classes_bands_and_min_cells():                                         # (e)
+    cls = str(an.outdoor_class(0.0))
+    rows = ([(4.0, 34.9, 0.0)] * 5 + [(3.0, 35.0, 0.0)] * 5 + [(2.0, 45.0, 0.0)] * 4)
+    grid = an.cop_grid(rows)
+    assert set(grid[cls]) == {"<35", "35-45"}                                           # ≥45 ma n=4 < 5
+    assert grid[cls]["<35"] == {"n": 5, "mean": 4.0}
+    assert grid[cls]["35-45"] == {"n": 5, "mean": 3.0}
+
+
+def test_compute_report_adds_cop_curve_and_gap_when_water_unreliable(tmp_path):          # (f)
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    ts = 0
+    for cop, tw, to in _noise_rows(n=120):
+        ts += 900
+        _put(conn, ts, {"cop_estimated": cop, "water_temperature": tw, "ambient_air_temperature": to,
+                        "compressor_frequency": 50.0, "working_mode": 2.0})
+    settings = {**SETTINGS, "outdoor_temp_entity": "out", "timezone": "Europe/Warsaw"}
+    report = an.compute_report(conn, settings, datetime(2026, 12, 19, 12, 0),
+                               get_statistics=lambda *a, **k: None, get_states=lambda: [])
+    curve = report["cop_curve"]
+    assert curve["regression"]["reliable_water"] is False and curve["grid"]
+    assert any("T wody nie tłumaczy COP" in g for g in report["data_gaps"])
+    conn.close()

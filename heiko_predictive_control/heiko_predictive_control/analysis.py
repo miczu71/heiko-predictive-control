@@ -176,6 +176,93 @@ def cop_by_class(stats: dict, cop: str, outdoor: str) -> dict | None:
             for k, v in sorted(classes.items())}
 
 
+def telemetry_cop_rows(conn) -> list[tuple[float, float, float]]:
+    """(COP, T wody, T zewn.) z próbek grzania (tryb 2) z pracującą sprężarką; tylko gdy wszystkie klucze są w tym samym `ts`."""
+    rows = conn.execute(
+        """SELECT c.value, w.value, o.value
+           FROM telemetry c
+           JOIN telemetry_keys kc ON kc.id = c.key_id AND kc.name = 'cop_estimated'
+           JOIN telemetry w ON w.ts = c.ts
+           JOIN telemetry_keys kw ON kw.id = w.key_id AND kw.name = 'water_temperature'
+           JOIN telemetry o ON o.ts = c.ts
+           JOIN telemetry_keys ko ON ko.id = o.key_id AND ko.name = 'ambient_air_temperature'
+           JOIN telemetry f ON f.ts = c.ts
+           JOIN telemetry_keys kf ON kf.id = f.key_id AND kf.name = 'compressor_frequency'
+           JOIN telemetry m ON m.ts = c.ts
+           JOIN telemetry_keys km ON km.id = m.key_id AND km.name = 'working_mode'
+           WHERE c.value > 0 AND c.value <= 12 AND f.value > 0 AND m.value = 2
+           ORDER BY c.ts"""
+    ).fetchall()
+    return [(float(r[0]), float(r[1]), float(r[2])) for r in rows]
+
+
+def _solve(a: list[list[float]], b: list[float]) -> list[float] | None:
+    """Gauss-Jordan z częściowym wyborem pivota; None gdy macierz (prawie) osobliwa."""
+    n = len(b)
+    m = [row[:] + [b[i]] for i, row in enumerate(a)]
+    scale = max(abs(x) for row in a for x in row) or 1.0
+    for col in range(n):
+        piv = max(range(col, n), key=lambda r: abs(m[r][col]))
+        if abs(m[piv][col]) <= 1e-10 * scale:
+            return None
+        m[col], m[piv] = m[piv], m[col]
+        for r in range(n):
+            if r != col:
+                f = m[r][col] / m[col][col]
+                for k in range(col, n + 1):
+                    m[r][k] -= f * m[col][k]
+    return [m[i][n] / m[i][i] for i in range(n)]
+
+
+def cop_regression(rows: list[tuple[float, float, float]]) -> dict | None:
+    """OLS COP = a + b·T_zewn + c·T_wody (równania normalne 3×3). `reliable_water` gdy |t(c)| ≥ 2."""
+    n = len(rows)
+    if n < 30:
+        return None
+    if len({r[1] for r in rows}) < 2 or len({r[2] for r in rows}) < 2:
+        return None
+    xtx = [[0.0] * 3 for _ in range(3)]
+    xty = [0.0] * 3
+    for cop, tw, to in rows:
+        x = (1.0, to, tw)
+        for i in range(3):
+            xty[i] += x[i] * cop
+            for j in range(3):
+                xtx[i][j] += x[i] * x[j]
+    beta = _solve(xtx, xty)
+    inv_w = _solve(xtx, [0.0, 0.0, 1.0])                      # kolumna (XᵀX)⁻¹ dla c = T_wody
+    if beta is None or inv_w is None:
+        return None
+    a, b, c = beta
+    ssr = sum((cop - (a + b * to + c * tw)) ** 2 for cop, tw, to in rows)
+    sigma2 = ssr / (n - 3)
+    se_w = (max(sigma2, 0.0) * inv_w[2]) ** 0.5
+    t_w = c / se_w if se_w > 0 else None
+    reliable = abs(t_w) >= 2 if t_w is not None else c != 0
+    mean_cop = sum(r[0] for r in rows) / n
+    return {"n": n, "intercept": _r(a, 4), "per_out_c": _r(b, 4), "per_water_c": _r(c, 4),
+            "se_water": _r(se_w, 4), "t_water": _r(t_w, 2), "pct_per_water_c": _r(c / mean_cop * 100, 2),
+            "pct_per_out_c": _r(b / mean_cop * 100, 2), "mean_cop": _r(mean_cop, 3),
+            "resid_sd": _r((ssr / (n - 3)) ** 0.5, 4), "reliable_water": bool(reliable),
+            "out_range": [min(r[2] for r in rows), max(r[2] for r in rows)],
+            "water_range": [min(r[1] for r in rows), max(r[1] for r in rows)]}
+
+
+def cop_grid(rows: list[tuple[float, float, float]]) -> dict:
+    """Średni COP i n: klasa T zewn. × pasmo T wody (<35, 35–45, ≥45 °C); komórki z n < 5 pominięte."""
+    def band(tw):
+        return "<35" if tw < 35 else ("35-45" if tw < 45 else ">=45")
+    cells: dict[tuple[int, str], list[float]] = {}
+    for cop, tw, to in rows:
+        cells.setdefault((outdoor_class(to), band(tw)), []).append(cop)
+    out: dict[str, dict] = {}
+    for (cls, bnd), vals in sorted(cells.items()):
+        if len(vals) < 5:
+            continue
+        out.setdefault(str(cls), {})[bnd] = {"n": len(vals), "mean": _r(sum(vals) / len(vals), 2)}
+    return out
+
+
 def own_data(sums: dict[str, dict[str, dict]], changes: dict) -> dict:
     """Dane zebrane przez add-on: dobowe streszczenia (sprężarka, CWU, grzałka, P0) i licznik zmian parametrów."""
     def avg(topic, field):
@@ -251,6 +338,12 @@ def data_gaps(report: dict, now: datetime) -> list[str]:
         gaps.append(f"Własne streszczenia dobowe add-onu: {own_days} dni — statystyki cykli będą wiarygodne po ~2 tygodniach.")
     if not report.get("energy"):
         gaps.append("Brak statystyk energii pompy / temperatury zewnętrznej w oknie sezonu.")
+    reg = (report.get("cop_curve") or {}).get("regression")
+    if not reg:
+        gaps.append("Brak krzywej COP (T zewn. × T wody) — za mało próbek grzania z pracującą sprężarką.")
+    elif not reg["reliable_water"]:
+        gaps.append(f"T wody nie tłumaczy COP w danych od {COP_SINCE.astimezone(ZoneInfo(DEFAULT_TZ)).date().isoformat()} — "
+                    "współczynnik nieistotny statystycznie; temperatura wody to najpewniej powrót/zasobnik, nie zasilanie.")
     return gaps
 
 
@@ -282,6 +375,9 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
         got = get_statistics([cop_id, outdoor], COP_SINCE.isoformat(), now.astimezone(timezone.utc).isoformat())
         if got:
             report["cop"] = cop_by_class(got, cop_id, outdoor)
+    rows = telemetry_cop_rows(conn)
+    if rows:
+        report["cop_curve"] = {"regression": cop_regression(rows), "grid": cop_grid(rows)}
     report["own"] = own_data(summaries.load_summaries(conn), telemetry.changes_summary(conn, now))
     report["ideas"] = ideas(report, tariff_feed.offpeak_hours_per_day(conn))
     report["data_gaps"] = data_gaps(report, now)
