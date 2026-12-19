@@ -14,6 +14,7 @@
 - Analiza pokoi w raporcie D1 (`rooms`): stygnięcie każdego termometru pokoju nocą (godz. 1–5, pompa bezczynna, pary próbek 10–20 min): mediana i średnia K/h, ranking najszybciej stygnących. Zysk słoneczny jako nachylenie K/h na kW oddawania do sieci (moc licznika > 0) (godz. 10–14, OLS z flagą `reliable` przy |t| ≥ 2) — to zastępnik, bo licznik nie mierzy PV; wynik orientacyjny, zaznaczony w `data_gaps`. Tylko odczyt bazy, bez zmian w UI i w pompie.
 - Straty zasobnika CWU w raporcie D1 (`dhw_loss`): spadek temperatury wody między kolejnymi cyklami (przerwy ≤ 3 h), kWh na 1 K z cykli, straty w kWh i zł na dobę oraz koszt dobowy +1 °C nastawy. To górne ograniczenie (pobór wody wlicza się w spadek); osobnego czujnika zasobnika nie ma. Tylko odczyt bazy.
 - Alert anomalii doby (`day_anomaly`): raz na dobę, po 06:00, porównuje wczorajsze kWh pompy z modelem kWh/HDD (mediana z 30 dób, min. 14) i wysyła powiadomienie, gdy przekroczenie > 30 % (ustawienie `day_anomaly_pct`, ≤ 0 wyłącza). Pomija urlop, doby z testem zapisu, doby z HDD < 3 i bez kompletnych danych. Tylko powiadomienie, bez zapisu do pompy.
+- Dodane (Added): zakładka „Analizy” (`/analizy`) — COP wg T zewn./wody, taktowanie podłogówki, dynamika pokoi i straty zasobnika CWU z raportu D1; tylko odczyt, bez zmian backendu.
 
 ## 0.34.0 — Szacowany koniec grzania CWU jako encja HA
 
