@@ -85,4 +85,8 @@ Poprawki do tabeli etapów (zastępują ją tam, gdzie się różnią):
   test_analysis 75, test_web 124, test_no_pump_writes 44 (worker), verifier APPROVE (sam puścił `-k pv_shift`, 10
   passed); test wsteczny w `/config/docs/ANALIZA_E5_0_36_pv.md`: nadwyżka PV daje mało, więcej unikanie szczytu.
   Test_analysis trwa ~160 s (narzędzie Bash przenosi w tło po 180 s) — puszczać w tle albo porcjami.
-- Dalej: E6 (I, punkt równowagi), potem E7 (UI), E8 od 29.12.
+- E6 ZROBIONE (19.12): `report["balance"]` + linia w Doradcy, commit 4ef5a2e (lokalnie, bez push). Weryfikacja:
+  test_analysis 85 (verifier APPROVE), test_web 124, test_no_pump_writes 44 (worker); test wsteczny w
+  `/config/docs/ANALIZA_E6_0_36_punkt_rownowagi.md`. Do decyzji przy E7/wydaniu: przedział Tb w raporcie jest zbyt
+  wąski (połówki okresu dają 12,5 i 8,25 °C), a linia w Doradcy go podaje; rozważyć szerszy przedział albo bez niego.
+- Dalej: E7 (UI), E8 od 29.12.
