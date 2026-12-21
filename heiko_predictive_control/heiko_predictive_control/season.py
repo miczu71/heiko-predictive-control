@@ -2,11 +2,14 @@
 z zeszłej zimy) i porównanie zużycia pompy z rokiem wcześniej (LTS). **Tylko odczyt**: zero zapisów do pompy, HA i bazy."""
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, timedelta
 from typing import Callable
 
 from . import costs, floor_learn, ha_client
 from .day_summary import _tz
+
+logger = logging.getLogger(__name__)
 
 SEASON_START = (10, 15)                # (miesiąc, dzień) — obie granice włącznie
 SEASON_END = (4, 15)
@@ -107,6 +110,16 @@ def _compare(energy: dict[date, float], temps: dict[date, float], start: date, t
     return out
 
 
+def _savings(conn, settings: dict, now: datetime) -> dict | None:
+    """Rozliczenie oszczędności trybów (E3); błąd modułu nie psuje kafla — logowany, pole None."""
+    from . import savings                  # import lokalny: `savings` korzysta z `season`
+    try:
+        return savings.build(conn, settings, now)
+    except Exception:
+        logger.warning("Sezon: rozliczenie oszczędności trybów nie powiodło się", exc_info=True)
+        return None
+
+
 def build(conn, settings: dict, now: datetime, today_fn: Callable[[], dict] | None = None,
           get_statistics=ha_client.get_statistics) -> dict:
     """Dane kafla „Sezon”; poza sezonem `{"active": False}` bez czytania bazy i LTS. `now` ze strefą."""
@@ -121,7 +134,7 @@ def build(conn, settings: dict, now: datetime, today_fn: Callable[[], dict] | No
            "totals": {n: {"kwh": report["totals"][n]["kwh"], "pln": report["totals"][n]["pln"]}
                       for n in (*costs.NAMES, "total")},
            "oldest": {n: report["coverage"][n]["oldest"] for n in costs.NAMES},
-           "forecast": None, "forecast_reason": None, "compare": None}
+           "forecast": None, "forecast_reason": None, "compare": None, "savings": _savings(conn, settings, now)}
     # najpóźniejszy z początków dzienników: wcześniej suma nie ma któregoś składnika
     data_from = max([start, *(date.fromisoformat(d) for d in out["oldest"].values() if d)])
     out["data_from"] = data_from.isoformat() if data_from > start else None

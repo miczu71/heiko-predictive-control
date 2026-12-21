@@ -35,6 +35,17 @@ function compare(d) {
     + (c.price === null ? "" : ` *Zł to szacunek: obie zimy wycenione dzisiejszą średnią ceną kWh pompy (${nf(c.price)} zł), bo dawnych cen nie mamy.`) + `</p>`;
 }
 
+function savings(d) {
+  const s = d.savings;
+  if (!s) return "";
+  if (s.status !== "ok") return `<p class="sub">Oszczędność trybów: ${esc(s.reason || "brak danych")}</p>`;
+  const t = s.total, range = `przedział 95%: ${nf(t.kwh_lo, 0)} do ${nf(t.kwh_hi, 0)} kWh`;
+  if (t.verdict === "brak dowodu") return `<p class="sub">Tryby (odcinanie ogona, G13, urlop): brak dowodu oszczędności (${range}).</p>`;
+  const pln = t.pln === null ? "" : `, ${nf(Math.abs(t.pln), 0)} zł`;
+  return `<p>Tryby: <strong>${esc(t.verdict)}</strong> ok. ${nf(Math.abs(t.kwh), 0)} kWh${pln}</p>`
+    + `<p class="sub">${range}; doby: ${s.days_baseline} bez trybu, ${s.days_mode} z trybem.</p>`;
+}
+
 const setShort = text => HPC.text("season-short", text);
 const sign = v => v > 0 ? "gorzej" : "lepiej";
 // zwinięta notka: koszt i % po wyrównaniu pogody (surowe kWh zimą 25% zimniejszą od poprzedniej mylą)
@@ -52,7 +63,7 @@ function render(d) {
   body.innerHTML = `<p class="sub">Od ${day(d.from)} do dziś.</p>`
     + (d.data_from ? `<p class="notice-inline">Komplet dzienników dopiero od ${day(d.data_from)} — suma i szacunek są zaniżone o wcześniejsze doby.</p>` : "")
     + `<table class="day-table"><thead><tr><th></th><th>Energia</th><th>Koszt</th></tr></thead><tbody>${ROWS.map(r => row(r, d.totals)).join("")}</tbody></table>`
-    + forecast(d) + compare(d);
+    + forecast(d) + compare(d) + savings(d);
 }
 
 async function load() {

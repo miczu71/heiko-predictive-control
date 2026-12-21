@@ -225,3 +225,14 @@ def test_late_log_start_is_reported_and_excluded_from_rate(conn):
     # doba 15.10 z samą CWU nie zaniża stawki: 19 dób od 17.10
     assert res["data_from"] == PAST[2].isoformat() and res["forecast"]["days_used"] == 19
     assert res["forecast"]["kwh_hdd"] == 1.0
+
+
+def test_savings_field_present_and_module_error_does_not_break(conn, monkeypatch):
+    from heiko_predictive_control import savings
+    fill(conn)
+    res = build(conn, lts())
+    assert "savings" in res and res["savings"]["status"] == "brak_temperatury"
+    def boom(*a, **k):
+        raise RuntimeError("x")
+    monkeypatch.setattr(savings, "build", boom)
+    assert build(conn, lts())["savings"] is None

@@ -273,3 +273,21 @@ def test_warm_week_zero_degree_days_is_not_missing_data(conn, build):
     msg = notify.calls[0][2]
     assert "Na stopniodzień: bez grzania (0 stopniodni)" in msg
     assert "brak danych" not in msg
+
+
+def test_savings_line_added(conn, build, monkeypatch):
+    build(example_usage())
+    monkeypatch.setattr(weekly_report.savings, "build", lambda *a, **k: {"total": {
+        "verdict": "oszczędność", "kwh": 45.0, "kwh_lo": 20.0, "kwh_hi": 70.0, "pln": 30.0}})
+    _, notify, _ = run(conn, MON_8, {})
+    assert notify.calls[0][2].endswith("Tryby w sezonie: oszczędność ok. 45 kWh, ok. 30 zł (przedział 95%: 20 do 70 kWh).")
+
+
+def test_savings_failure_does_not_block_report(conn, build, monkeypatch):
+    build(example_usage())
+
+    def boom(*a, **k):
+        raise RuntimeError("x")
+    monkeypatch.setattr(weekly_report.savings, "build", boom)
+    result, notify, _ = run(conn, MON_8, {})
+    assert result == "sent" and "Tryby" not in notify.calls[0][2]
