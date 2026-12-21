@@ -55,3 +55,33 @@ baza = `6dc8ea5`) → poprawki → `release` (bump `config.yaml` na `0.38.0`, CH
   do zrobienia na żywo po wydaniu 0.38.0 (ingress). `check()` i alert bez zmian.
   Uwagi: /dev/shm (64 MB) zapełniony cudzymi katalogami testowymi → pytest z `--basetemp` w scratchpadzie;
   `pump_errors.js` bez testu JS (jak `season.js`).
+
+## E2 — Wykonawca (paczka jedna, „ryzyko” → `sonnet-worker`; statystyka + alert)
+Repo: `/config/addons/heiko_predictive_control`, pakiet `heiko_predictive_control/heiko_predictive_control/`. Baza `80ae234`.
+Odchylenie od opisu E2: logika w **nowym module `cop_trend.py`** (analysis.py ma 935 linii), do `analysis.py` tylko
+wpięcie `report["cop_trend"]` w `compute_report` (obok `cop_curve_cond`/`cop_freq`, ~l. 901).
+- `cop_trend.py`: `weekly(conn, tz, now)` → lista tygodni (ISO, lokalny `tz`, tylko zakończone) z `index`, `days`,
+  `drop_pct` vs tydzień wcześniej, `defrost: {episodes, kwh, cost_pln}`. Indeks tygodnia = Σ COP / Σ ref(komórka)
+  po próbkach z `analysis._telemetry_cop_samples(conn, "water_temperature")`; komórka = (`outdoor_class(Tout)`, pasmo T wody
+  z `COND_VARIANTS`), ref = średni COP komórki z całej historii (komórki n<5 pomijane; 1,0 = typowo). Tydzień z <5 dób
+  próbek w siatce → `index: None` (bez alertu).
+- Odszranianie: brak jawnego klucza w telemetrii, proxy = `working_mode`=2, `compressor_frequency`>0,
+  `fan_1_speed`=0, `ambient_air_temperature`<7 (na kopii bazy ~4% próbek przy Tout<7). Epizod = ciąg kolejnych próbek.
+  Energia z `electrical_power` × odstęp próbek (sprawdź jednostkę i interwał w telemetry.py), koszt wg ceny używanej w
+  `season.py`/`costs.py` (nie wymyślaj nowej). W sekcji i docstringu opisz to jako **szacunek (proxy)**.
+- `check(conn, settings, now, get_state/notify wstrzykiwane)`: alert, gdy `drop_pct` ostatniego zakończonego tygodnia >
+  `settings.get("cop_drop_alert_pct", 15)`; tylko `notify` (`notify_service`), wzorzec `pump_errors.check` (stan w
+  `settings` pod kluczem `cop_drop_alert`, epizod kończy tydzień z drop ≤ próg, nieudane `notify` → ponów, brak
+  `notify_service` → tylko log). Wołane raz na dobę/po przeliczeniu raportu (NIE co cykl pętli A — zapytanie jest
+  ciężkie): znajdź w `main.py`, gdzie liczy się `compute_report`, i podłącz przez `guard(...)`.
+- Sekcja w „Analizy”: `static/` + szablon wg istniejących sekcji (np. `cop_freq`): tabela tygodni (indeks, spadek %,
+  doby, odszraniania: epizody/kWh/zł) i jedna linia werdyktu; brak danych → „za mało danych”.
+- Testy `tests/test_cop_trend.py` (tdd): tydzień bez spadku, spadek >próg → 1 powiadomienie, kolejny tydzień nadal
+  spadek → brak 2. powiadomienia, powrót poniżej progu i nowy epizod → powiadomienie, <5 dób → `None`, `notify` zwraca
+  False → ponowienie, proxy odszraniania (epizody, brak przy Tout≥7). `tests/test_no_pump_writes.py` musi przechodzić.
+- DONE: testy zielone (`test_cop_trend`, `test_analysis`, `test_no_pump_writes`, `test_main_wiring`; pytest z
+  `--basetemp` w scratchpadzie, `test_analysis` ~160 s → w tle); wpięcie w main + sekcja Analiz; skrypt wsteczny
+  `scripts/`-niepotrzebny — **test wsteczny robię ja** na kopii bazy `.../scratchpad/db/heiko_predictive_control.db`
+  (tylko do odczytu; worker dostarcza funkcję `weekly` działającą na dowolnym `conn`).
+- NIE RÓB: żadnych zapisów do pompy/`ha_client.set_*`, zmian schematu bazy, zmian `pump_errors.py`, `season.py`,
+  bumpu wersji/CHANGELOG, commitów, pushy, dotykania `/dev/shm`.
