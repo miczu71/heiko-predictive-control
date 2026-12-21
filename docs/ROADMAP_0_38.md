@@ -157,3 +157,16 @@ Nowy moduł **`forecast_view.py`** (tylko odczyt + `notify`; dopisać do `OBSERV
   2019 okienek 3 h, suma `model_err_c` mediana −0,03, p5 −0,45, min −1,47 °C → 0 alarmów przy progu 1,5 (próg bez fałszywych alarmów, czułości nie da się zmierzyć).
   Nieweryfikowane: render kafla 390/1280 px, format `datetime` z encji pogody w HA, cron na żywo. Uwagi do code-review: `_rate` liczy kWh z klimatyzacją,
   a cena = pompa (podłoga+CWU); `drift_check` sprawdza tylko ostatni wiersz `window_open=1`.
+- SIMPLIFY ZROBIONE (21.12): `pump_price` → `costs.py`, `_tz` w cop_trend (fca26d8). Pominięte (do raportu): wspólny `episode_alert`, `settings_float`,
+  rejestr linii raportu, cache `cop_trend.section`, N+1 w `savings`/`forecast_view` po dobach, dublet `costs.build` w season/savings.
+
+## Poprawki po code-review (R1) — Wykonawca (`sonnet-worker`, jedna paczka). Baza: HEAD po `fca26d8`
+Pakiet `heiko_predictive_control/heiko_predictive_control/`. Wszystko TDD, test-first.
+1. `savings.py` (~l.50-56): doba z etykietą `urlop` NIE dostaje `g13` (zapis przesunięcia krzywej na urlopie robi `vacation_exec` tą samą ścieżką). Test: doba urlopu z zapisem shift → tylko `urlop`.
+2. `analysis.py` (~l.901-908): wywołanie `cop_trend.section` w `try/except Exception` + `logger.warning(..., exc_info=True)` → `report["cop_trend"] = None`. Test: `section` rzuca → `compute_report` nie rzuca (znajdź istniejący tani test wzorca; nie uruchamiaj pełnego test_analysis więcej niż raz).
+3. `cop_trend.check` i `forecast_view.drift_check`: przy pustym `notify_service` tylko log (warning) i `return None` BEZ `set_setting(active=True)` (powiadomienie dojdzie, gdy usługę ustawiono później). Dostosuj istniejące testy „brak notify_service”. NIE zmieniaj `pump_errors.py`.
+4. `savings._t975`: df>30 → `1.96 + 2.4/df` (df=58 ≈ 2.00); test na wartości df 31 i 58 (tolerancja 0,01 względem 2.040 i 2.002).
+5. `forecast_view._room_c`: start z ostatniego `indoor_temp_c` tylko gdy `ts` ≤ 1 h od `now` (`_same_clock`), inaczej `None`; test.
+6. Testy: (a) `test_forecast_view.py::test_drift_alert_once_per_episode` — po pierwszym alercie dosyp świeże próbki `-0.2` do NOW+1h, by dedupe było realnie sprawdzane (usunięcie `if active: return None` ma wywalić test); (b) `test_weekly_report.py` — fake `costs.build` rozszerz o `coverage`, `buckets[].floor/dhw`, `totals.floor/dhw`, żeby `savings.build`/`forecast_view.build` nie rzucały KeyError połykanego przez except, oraz jeden test, że linie „Tryby”/„Prognoza” faktycznie powstają przy realnych (niezmockowanych) modułach, jeśli to tanie; (c) `test_costs.py`: `costs.pump_price` — średnia ważona Σpln/Σkwh floor+dhw (`pytest.approx`), kwh==0 → None, wyjątek z `build` → None; (d) `test_savings.py:~130` usuń hedge `or status=="za_malo_danych"`; (e) `test_analizy_js.py` zamień `"3" in html` na asercję wiersza/kolumny dób.
+DONE: `pytest tests/test_savings.py tests/test_cop_trend.py tests/test_forecast_view.py tests/test_costs.py tests/test_weekly_report.py tests/test_analizy_js.py tests/test_main_wiring.py tests/test_no_pump_writes.py tests/test_season.py` zielone (--basetemp w scratchpadzie).
+NIE RÓB: zmian pump_errors.py, schematu bazy, zapisów do pompy, bumpu wersji/CHANGELOG, commitów, /dev/shm, refaktorów poza listą.
