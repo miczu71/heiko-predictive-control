@@ -151,3 +151,9 @@ Nowy moduł **`forecast_view.py`** (tylko odczyt + `notify`; dopisać do `OBSERV
   alarmów od 12.10 przy progu 1,5 °C (fałszywe → wracam do progu z userem).
 - NIE RÓB: zapisów do pompy/`ha_client.set_*`, zmian schematu bazy, zmian `pump_errors.py`/`cop_trend.py`/`savings.py` (poza ewent. wydzieleniem
   wspólnej funkcji w `season.py` bez zmiany zachowania), bumpu wersji/CHANGELOG, commitów, pushy, `/dev/shm` (pytest z `--basetemp` w scratchpadzie; testy >60 s w tle).
+- E4 ZROBIONE (21.12): `forecast_view.py` (`build`, `line`, `drift_check`), `GET /api/forecast`, kafel „Jutro” (`forecast.js`), linia w raporcie
+  tygodniowym, job `run_model_drift` co godz. (:20), `season._rate` wydzielone z `_forecast` (bez zmiany zachowania). Commit f88e037 na `main` (bez pusha).
+  Weryfikacja: worker 151 + test_web 129 passed; verifier APPROVE (126 passed, test_web tylko `-k forecast`). **Test wsteczny** (kopia bazy 19.12):
+  2019 okienek 3 h, suma `model_err_c` mediana −0,03, p5 −0,45, min −1,47 °C → 0 alarmów przy progu 1,5 (próg bez fałszywych alarmów, czułości nie da się zmierzyć).
+  Nieweryfikowane: render kafla 390/1280 px, format `datetime` z encji pogody w HA, cron na żywo. Uwagi do code-review: `_rate` liczy kWh z klimatyzacją,
+  a cena = pompa (podłoga+CWU); `drift_check` sprawdza tylko ostatni wiersz `window_open=1`.
