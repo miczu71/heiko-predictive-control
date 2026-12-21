@@ -116,3 +116,11 @@ Nowy moduł **`savings.py`** (tylko odczyt; dopisać do `tests/test_no_pump_writ
 - DONE: testy zielone; **test wsteczny robię ja** na kopii bazy → `/config/docs/ANALIZA_savings_0_38.md` (bramka decyzji o pkt 5).
 - NIE RÓB: zapisów do pompy/`ha_client.set_*`, zmian schematu bazy, zmian `pump_errors.py`/`cop_trend.py`, bumpu wersji/CHANGELOG,
   commitów, pushy, `/dev/shm` (pytest z `--basetemp` w scratchpadzie; testy >60 s w tle).
+- E3 ZROBIONE (21.12): `savings.py` (OLS kWh~HDD na dobach bez trybów, przedział predykcji sumy 95%, „brak dowodu” gdy obejmuje 0),
+  pole `savings` w `season.build` (try/except+log), linia w `weekly_report.py`, `season.js`. Commit 57df58d na `main` (bez pusha).
+  Weryfikacja: 99 passed (test_savings 13, season, weekly_report, no_pump_writes) niezależnie worker i verifier; verifier APPROVE.
+  **Test wsteczny** (kopia bazy 19.12): baseline tylko 14 dób, 24 dób z trybem → ogon „strata” −20 kWh (3 doby), G13 brak dowodu,
+  razem −52 kWh [−96, −8] — najpewniej artefakt cienkiego baseline; raport `/config/docs/ANALIZA_savings_0_38.md`; **pkt 5 NO-GO**.
+  Do code-review: podnieść próg dób baseline (~21) i/lub kontrola zakresu HDD baseline vs doby z trybem; hedge w
+  `test_test_day_excluded_from_both_groups`; testy weekly_report z fake `costs.build` bez floor/dhw maskują błąd try/except;
+  `season.build` robi dodatkowe `costs.build` (cache 3600 s). Nieweryfikowane: render w przeglądarce, `test_web` z nowym polem.
