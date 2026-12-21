@@ -104,6 +104,13 @@
     <p class="sub"><a href="{{ base }}/koszty">Koszty w czasie →</a></p>
   </div>
 </details>
+
+<details class="rowfold" id="errors-tile">
+  <summary><span class="fold-name" id="errors-title">Błędy pompy</span><span class="fold-state"><span id="errors-short"></span></span>{{ chev() }}</summary>
+  <div class="fold-content">
+    <div id="errors-body" class="day-body" aria-live="polite">ładowanie…</div>
+  </div>
+</details>
 </div>
 
 <section class="house-layout" data-heiko-profile="{{ settings.heiko_active_profile or 'ekonomia' }}">
@@ -129,6 +136,7 @@
 <script src="{{ base }}/static/dashboard.js?v={{ version }}"></script>
 <script src="{{ base }}/static/day.js?v={{ version }}"></script>
 <script src="{{ base }}/static/season.js?v={{ version }}"></script>
+<script src="{{ base }}/static/pump_errors.js?v={{ version }}"></script>
 <script src="{{ base }}/static/g13.js?v={{ version }}"></script>
 <script src="{{ base }}/static/cwu_peak.js?v={{ version }}"></script>
 <script src="{{ base }}/static/tail_cut.js?v={{ version }}"></script>

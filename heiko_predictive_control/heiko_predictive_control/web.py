@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from flask import Flask, jsonify, render_template, request
 
 from . import (__version__, advisor, analysis, attic, attic_runs, catalog, comfort, costs, day_summary, dhw_cycles, dhw_eta, dhw_model, experiments, floor_learn,
-               ha_client, heating_runs, layout, live, rooms, season, stats, tariff_feed, telemetry)
+               ha_client, heating_runs, layout, live, pump_errors, rooms, season, stats, tariff_feed, telemetry)
 from . import day_extras, timeline
 from . import cwu_peak_view, floor_model, g13_view, kpi, tail_cut, tail_cut_view, vacation_exec, vacation_view
 from . import db as dbm
@@ -613,6 +613,11 @@ def create_app(db_path: str,
             season_cache.clear()
             season_cache[key] = (time.monotonic(), data)
         return jsonify(data)
+
+    @app.get("/api/pump_errors")
+    def api_pump_errors():
+        """Kafel „Błędy pompy”: aktywne kody z encji integracji. Tylko odczyt, bez cache (wywołanie jest tanie)."""
+        return jsonify(pump_errors.current(get_settings(), get_state))
 
     extras_cache: dict = {}                # data lokalna -> (czas, wynik)
 

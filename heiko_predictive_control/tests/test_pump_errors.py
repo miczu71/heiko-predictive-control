@@ -163,3 +163,41 @@ def test_unavailable_does_not_warn(caplog):
     for state in ("unavailable", "unknown"):
         pump_errors.check(conn, SETTINGS, NOW, get_state=_state([], state=state), notify=Sink())
     assert not [r for r in caplog.records if r.levelname == "WARNING"]
+
+
+def test_current_lists_active_codes_with_pl_description():
+    res = pump_errors.current(SETTINGS, get_state=_state(["P01", "X99"], {"X99": "Strange fault"}))
+    assert res == {"available": True, "codes": [
+        {"code": "P01", "text": "Zabezpieczenia nadprądowe"},
+        {"code": "X99", "text": "Strange fault"},
+    ]}
+
+
+def test_current_no_codes_is_available_and_empty():
+    assert pump_errors.current(SETTINGS, get_state=_state([])) == {"available": True, "codes": []}
+
+
+def test_current_unavailable_state_is_not_available():
+    for st in ("unavailable", "unknown"):
+        assert pump_errors.current(SETTINGS, get_state=_state(["P01"], state=st)) == {"available": False, "codes": []}
+
+
+def test_current_missing_entity_is_not_available():
+    assert pump_errors.current(SETTINGS, get_state=lambda eid: None) == {"available": False, "codes": []}
+
+
+def test_current_codes_not_a_list_is_not_available():
+    gs = lambda eid: {"state": "2", "attributes": {"codes": "P01"}}
+    assert pump_errors.current(SETTINGS, get_state=gs) == {"available": False, "codes": []}
+
+
+def test_current_default_and_custom_entity():
+    seen = []
+
+    def gs(eid):
+        seen.append(eid)
+        return {"state": "0", "attributes": {"codes": []}}
+
+    pump_errors.current({}, get_state=gs)
+    pump_errors.current({"heiko_errors_entity": "sensor.custom_errors"}, get_state=gs)
+    assert seen == [ENTITY, "sensor.custom_errors"]

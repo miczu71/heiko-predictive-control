@@ -123,3 +123,18 @@ def check(conn, settings: dict, now: datetime, get_state=ha_client.get_state, no
     dbm.set_setting(conn, _STATE_KEY, {"active": kept + new})
     logger.warning("Błąd pompy%s: %s", "" if service else " (brak notify_service, bez powiadomienia)", msg)
     return new
+
+
+def current(settings: dict, get_state=ha_client.get_state) -> dict:
+    """Aktywne kody błędów do kafla „Błędy pompy” na Pulpicie. Tylko odczyt: nie rusza stanu w bazie ani `check()`."""
+    entity = settings.get("heiko_errors_entity") or DEFAULT_ENTITY
+    st = get_state(entity)
+    if not st or st.get("state") in _UNAVAILABLE:
+        return {"available": False, "codes": []}
+    attrs = st.get("attributes") or {}
+    codes = attrs.get("codes")
+    if not isinstance(codes, list):
+        return {"available": False, "codes": []}
+    descriptions = attrs.get("descriptions") or {}
+    return {"available": True,
+            "codes": [{"code": str(c), "text": _describe(str(c), descriptions)} for c in codes]}

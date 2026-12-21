@@ -1230,3 +1230,26 @@ def test_dashboard_next_step_shows_unit_of_write_target(tmp_path, writes, value,
     conn.commit()
     conn.close()
     assert f"następny krok 10:00 → {expected}<" in app.test_client().get("/").get_data(as_text=True)
+
+
+# ── /api/pump_errors (kafel „Błędy pompy”, tylko odczyt) ──
+
+def test_api_pump_errors_reads_live_state_without_cache(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    conn = dbm.get_conn(db_path)
+    dbm.migrate(conn)
+    conn.close()
+    states = {"sensor.heiko_heat_pump_error_codes": {"state": "1", "attributes": {"codes": ["P01"], "descriptions": {}}}}
+    app = create_app(db_path, lambda: dict(SETTINGS), lambda k, v: None,
+                     get_state=lambda eid: states.get(eid), get_numeric=get_numeric, house=HOUSE)
+    client = app.test_client()
+    assert client.get("/api/pump_errors").get_json() == {
+        "available": True, "codes": [{"code": "P01", "text": "Zabezpieczenia nadprądowe"}]}
+    states["sensor.heiko_heat_pump_error_codes"] = {"state": "unavailable", "attributes": {}}
+    assert client.get("/api/pump_errors").get_json() == {"available": False, "codes": []}
+
+
+def test_dashboard_has_visible_errors_tile(client):
+    html = client.get("/").get_data(as_text=True)
+    assert 'id="errors-tile"' in html and not re.search(r'id="errors-tile"[^>]* hidden', html)
+    assert 'id="errors-body"' in html and "static/pump_errors.js?v=" in html
