@@ -47,4 +47,11 @@ baza = `6dc8ea5`) → poprawki → `release` (bump `config.yaml` na `0.38.0`, CH
 → weryfikacja na żywo (test `slot12_ab` id 16 nietknięty, log bez ERROR, ingress 390/1280 px).
 
 ## Status
-- E0 ZROBIONE (21.12): roadmapa i plan w repo.
+- E0 ZROBIONE (21.12): roadmapa i plan w repo (commit 82183a0).
+- E1 ZROBIONE (21.12): kafel „Błędy pompy” — `pump_errors.current()`, `GET /api/pump_errors` (bez cache, `get_state`
+  wstrzykiwany do `create_app`), `errors-tile` + `static/pump_errors.js`. Commit 48fcb69 na `main` (bez pusha).
+  Weryfikacja: test_pump_errors + test_web + test_no_pump_writes 191 passed (worker i verifier niezależnie),
+  verifier APPROVE, `node --check` JS ok. **Nieweryfikowane: renderowanie kafla w przeglądarce 390/1280 px** —
+  do zrobienia na żywo po wydaniu 0.38.0 (ingress). `check()` i alert bez zmian.
+  Uwagi: /dev/shm (64 MB) zapełniony cudzymi katalogami testowymi → pytest z `--basetemp` w scratchpadzie;
+  `pump_errors.js` bez testu JS (jak `season.js`).
