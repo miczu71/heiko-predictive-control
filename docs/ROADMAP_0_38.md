@@ -85,3 +85,11 @@ wpięcie `report["cop_trend"]` w `compute_report` (obok `cop_curve_cond`/`cop_fr
   (tylko do odczytu; worker dostarcza funkcję `weekly` działającą na dowolnym `conn`).
 - NIE RÓB: żadnych zapisów do pompy/`ha_client.set_*`, zmian schematu bazy, zmian `pump_errors.py`, `season.py`,
   bumpu wersji/CHANGELOG, commitów, pushy, dotykania `/dev/shm`.
+- E2 ZROBIONE (21.12): `cop_trend.py` (indeks tygodniowy Σcop/Σref po siatce Tout × pasmo T wody (35/45, nie COND_VARIANTS),
+  odszranianie = proxy fan_1_speed=0 przy pracującej sprężarce i Tout<7), alert `notify_service` (stan `cop_drop_alert`,
+  próg `cop_drop_alert_pct` 15), job `run_cop_trend` 01:10, sekcja w „Analizy”. Commit 079514f na `main` (bez pusha).
+  Weryfikacja: test_cop_trend 12, analizy_js 48, main_wiring 10, no_pump_writes 45 (dodano cop_trend), test_analysis 91;
+  verifier APPROVE. **Test wsteczny** na kopii bazy (dane od 12.10 = COP_SINCE, nie od 26.09): 10 tygodni, indeks 0,98–1,02,
+  największy spadek 2,2% → 0 alarmów przy progu 15%; odszraniania 0–18 epizodów/tydz., 0–1,5 kWh, ~0,4 zł/tydz. (cena 0,73 zł/kWh).
+  Nieweryfikowane: render sekcji w przeglądarce, cron na żywo. Uwagi z verifiera (do code-review): `section` nie łapie
+  wyjątków (błąd położy `compute_report`); przy pustym `notify_service` epizod ustawiany bez ogłoszenia.
