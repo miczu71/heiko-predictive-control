@@ -170,3 +170,14 @@ Pakiet `heiko_predictive_control/heiko_predictive_control/`. Wszystko TDD, test-
 6. Testy: (a) `test_forecast_view.py::test_drift_alert_once_per_episode` — po pierwszym alercie dosyp świeże próbki `-0.2` do NOW+1h, by dedupe było realnie sprawdzane (usunięcie `if active: return None` ma wywalić test); (b) `test_weekly_report.py` — fake `costs.build` rozszerz o `coverage`, `buckets[].floor/dhw`, `totals.floor/dhw`, żeby `savings.build`/`forecast_view.build` nie rzucały KeyError połykanego przez except, oraz jeden test, że linie „Tryby”/„Prognoza” faktycznie powstają przy realnych (niezmockowanych) modułach, jeśli to tanie; (c) `test_costs.py`: `costs.pump_price` — średnia ważona Σpln/Σkwh floor+dhw (`pytest.approx`), kwh==0 → None, wyjątek z `build` → None; (d) `test_savings.py:~130` usuń hedge `or status=="za_malo_danych"`; (e) `test_analizy_js.py` zamień `"3" in html` na asercję wiersza/kolumny dób.
 DONE: `pytest tests/test_savings.py tests/test_cop_trend.py tests/test_forecast_view.py tests/test_costs.py tests/test_weekly_report.py tests/test_analizy_js.py tests/test_main_wiring.py tests/test_no_pump_writes.py tests/test_season.py` zielone (--basetemp w scratchpadzie).
 NIE RÓB: zmian pump_errors.py, schematu bazy, zapisów do pompy, bumpu wersji/CHANGELOG, commitów, /dev/shm, refaktorów poza listą.
+
+## WYDANIE 0.38.0 — ZAMKNIĘTE (21.12, ~20:10)
+Commit release f113535, `gh release v0.38.0` (nie draft), Supervisor: zainstalowana 0.38.0, stan `started`. Pełne testy: **1941 passed** (bez `tests/test_rooms.py` —
+brak modułu `yaml` w tym środowisku, plik poza diffem). pubguard 0 oflagowanych; grep LAN/sekretów w diffie pusty; brak nowych obrazów/zależności.
+Review: simplify (fca26d8), code-review high + silent-failure-hunter + pr-test-analyzer + security → poprawki R1 (c008493), verifier APPROVE (test mutacyjny dedupe dryfu).
+Na żywo: log po restarcie 0 ERROR/CRITICAL/Traceback, joby `run_cop_trend`/`run_model_drift` dodane; `/api/forecast` i `/api/pump_errors` 200; Pulpit 1280 i 390 px
+(bez przewijania poziomego): plakietka v0.38.0, kafle Błędy pompy („brak”), Jutro („13 kWh, 9 zł · 3 °C”), Sezon; sekcja „Degradacja COP” w Analizach renderuje „za mało próbek”.
+Zrzuty: /config/playwright/heiko038-{1280,390}.png, heiko038-analizy-390.png.
+Nieweryfikowane: pierwsze uruchomienie crona 01:10 (`run_cop_trend`) i godzinnego `run_model_drift` (log po restarcie obejmował 6 min); wiersz „Tryby” w rozwiniętym kaflu Sezon;
+Analizy przy 1280 px; test `slot12_ab` id 16 (przerwany 20.12) nie sprawdzany osobno. Do sprawdzenia jutro: log po 01:10 bez ERROR.
+Rollback: wydanie 0.37.0 (schemat bazy bez zmian). Propozycje na później (poza wydaniem): wspólny `episode_alert`, `settings_float`, cache `cop_trend.section`, N+1 po dobach w savings/forecast_view, `config.yaml` bez opcji `cop_drop_alert_pct`/`model_drift_k` (tylko ustawienia w bazie).
