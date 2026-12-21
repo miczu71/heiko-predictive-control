@@ -93,3 +93,26 @@ wpięcie `report["cop_trend"]` w `compute_report` (obok `cop_curve_cond`/`cop_fr
   największy spadek 2,2% → 0 alarmów przy progu 15%; odszraniania 0–18 epizodów/tydz., 0–1,5 kWh, ~0,4 zł/tydz. (cena 0,73 zł/kWh).
   Nieweryfikowane: render sekcji w przeglądarce, cron na żywo. Uwagi z verifiera (do code-review): `section` nie łapie
   wyjątków (błąd położy `compute_report`); przy pustym `notify_service` epizod ustawiany bez ogłoszenia.
+
+## E3 — Wykonawca (paczka jedna, „ryzyko” → `sonnet-worker`; statystyka). Baza: `5bd2e03`
+Repo: `/config/addons/heiko_predictive_control`, pakiet `heiko_predictive_control/heiko_predictive_control/`. Worktree `wt new … e3-savings`.
+Nowy moduł **`savings.py`** (tylko odczyt; dopisać do `tests/test_no_pump_writes.py` jak `cop_trend`).
+- Doba z trybem = (a) zapis `pump_writes` `ok=1`, `test_id IS NULL`, `entity_id = experiments.MODE_WRITE_ID` (odcinanie ogona, doba lokalna
+  z `ts` — naiwny czas lokalny add-onu), (b) zapis `entity_id LIKE '%heating_curve_parallel_shift'`, `test_id IS NULL` (G13 / urlop),
+  (c) doba w oknie urlopu (`vacation.is_active`-logika na `vacation_from/to`; brak historii okien → tylko z (b)). Doby z testami
+  (`test_id NOT NULL`, `day_anomaly`) wykluczone z obu grup. Etykieta trybu(ów) per doba: `tail_cut` | `g13` | `urlop`.
+- Doba bez trybu = baseline do regresji kWh ~ a + b·HDD (OLS, bez numpy jeśli go nie ma w `requirements.txt`). kWh doby = floor+dhw
+  z `costs.build(..., "day")`, tylko `kwh > 0` i `d >= data_from`; HDD = `season._hdd` ze średniej dobowej temperatury zewn. z telemetrii
+  (to samo źródło co `cop_trend`; jeśli brak → powód). Min. 14 dób baseline (`season.MIN_DAYS`) i ≥3 doby z trybem, inaczej „za mało danych”.
+- Wynik per tryb i razem: Σ(baseline_pred − rzeczywiste) kWh i zł (cena `cop_trend.pump_price`) z przedziałem 95% (błąd predykcji OLS:
+  t-Studenta/1,96 dla n>30, wariancja reszt + niepewność parametrów; doby sumowane niezależnie). Przedział obejmuje 0 → `verdict
+  "brak dowodu"`; >0 → „oszczędność”, <0 → „strata”. Doba z kilkoma trybami: osobna etykieta `mieszane`, liczona tylko w sumie.
+- Wyjście: `build(conn, settings, now)` → dict `{status, days_baseline, days_mode, by_mode:{...,kwh,kwh_lo,kwh_hi,pln,...,verdict}, total}`.
+  Wpięcie: pole `savings` w `season.build` (kafel Sezon: 1–2 linie tekstu w `static/season.js`) i linia w `weekly_report.py`.
+  Poza sezonem / błąd modułu → `None`, bez wyjątku do `season.build` (try/except z logiem, nie cichy).
+- Testy `tests/test_savings.py` (tdd): za mało dób → „za mało danych”; przedział obejmuje 0 → „brak dowodu”; wyraźna oszczędność
+  (syntetyczne dane z szumem, seed); doba z kilkoma trybami; doba z testem wykluczona; brak temperatury. + `test_season`, `test_web`
+  (season), `test_weekly_report`, `test_no_pump_writes` zielone.
+- DONE: testy zielone; **test wsteczny robię ja** na kopii bazy → `/config/docs/ANALIZA_savings_0_38.md` (bramka decyzji o pkt 5).
+- NIE RÓB: zapisów do pompy/`ha_client.set_*`, zmian schematu bazy, zmian `pump_errors.py`/`cop_trend.py`, bumpu wersji/CHANGELOG,
+  commitów, pushy, `/dev/shm` (pytest z `--basetemp` w scratchpadzie; testy >60 s w tle).
