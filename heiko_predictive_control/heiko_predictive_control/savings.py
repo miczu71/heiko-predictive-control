@@ -26,7 +26,7 @@ _T975 = (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 
 
 
 def _t975(df: int) -> float:
-    return _T975[df - 1] if 1 <= df <= len(_T975) else 1.96
+    return _T975[df - 1] if 1 <= df <= len(_T975) else 1.96 + 2.4 / df
 
 
 def _write_days(conn, where: str, params: tuple = ()) -> set[date]:
@@ -50,10 +50,10 @@ def _labels(conn, settings: dict, days: list[date]) -> dict[date, set[str]]:
         labels = set()
         if d in tail:
             labels.add("tail_cut")
-        if d in shift:
-            labels.add("g13")
         if vacation.is_active(settings, d):
-            labels.add("urlop")
+            labels.add("urlop")          # zapis przesunięcia na urlopie to vacation_exec — nie g13
+        elif d in shift:
+            labels.add("g13")
         out[d] = labels
     return out
 

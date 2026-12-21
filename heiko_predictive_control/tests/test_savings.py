@@ -122,12 +122,27 @@ def test_vacation_window_labels_days(conn):
     assert res["by_mode"]["urlop"]["days"] == 6 and res["by_mode"]["urlop"]["verdict"] == "oszczędność"
 
 
+def test_vacation_day_with_shift_write_is_only_urlop(conn):
+    fill(conn, effect=5.0, mode_days=DAYS[30:36])
+    for d in DAYS[30:36]:
+        add_write(conn, d, "number.x_heating_curve_parallel_shift")      # zapis robi vacation_exec
+    settings = {**SETTINGS, "vacation_enabled": True, "vacation_from": DAYS[30].isoformat(),
+                "vacation_to": DAYS[35].isoformat()}
+    res = savings.build(conn, settings, NOW)
+    assert res["by_mode"]["urlop"]["days"] == 6 and "g13" not in res["by_mode"] and res["mixed_days"] == 0
+
+
+def test_t975_large_df_smooth():
+    assert savings._t975(31) == pytest.approx(2.040, abs=0.01)
+    assert savings._t975(58) == pytest.approx(2.002, abs=0.01)
+    assert savings._t975(30) == 2.042
+
+
 def test_test_day_excluded_from_both_groups(conn):
     fill(conn)
     add_write(conn, DAYS[5], experiments.MODE_WRITE_ID, test_id=1)
     add_write(conn, DAYS[6], experiments.MODE_WRITE_ID)
     res = savings.build(conn, SETTINGS, NOW)
-    assert (res["days_baseline"], res["days_mode"]) == (48, 1) or res["status"] == "za_malo_danych"
     assert res["days_baseline"] == 48 and res["days_mode"] == 1
 
 

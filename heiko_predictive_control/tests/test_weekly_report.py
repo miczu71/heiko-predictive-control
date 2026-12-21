@@ -59,7 +59,8 @@ def make_build(usage, calls=None):
         d = a
         while d <= b:
             u = usage.get(d, EMPTY)
-            buckets.append({"key": d.isoformat(), "total": {"kwh": u["kwh"], "pln": u["pln"], "zones": u["zones"]}})
+            buckets.append({"key": d.isoformat(), "total": {"kwh": u["kwh"], "pln": u["pln"], "zones": u["zones"]},
+                            "floor": {"kwh": u["kwh"], "pln": u["pln"]}, "dhw": {"kwh": 0.0, "pln": 0.0}})
             for name, z in u["zones"].items():
                 acc = zs.setdefault(name, {"kwh": 0.0, "pln": 0.0, "pv_kwh": 0.0})
                 acc["kwh"] += z["kwh"]
@@ -68,8 +69,9 @@ def make_build(usage, calls=None):
             ac_kwh += u["ac"][0]
             ac_pln += u["ac"][1]
             d += timedelta(days=1)
-        return {"buckets": buckets, "totals": {"total": {"kwh": kwh, "pln": pln, "zones": zs},
-                                               "ac": {"kwh": ac_kwh, "pln": ac_pln}}}
+        return {"buckets": buckets, "coverage": {"floor": {"oldest": None}, "dhw": {"oldest": None}},
+                "totals": {"total": {"kwh": kwh, "pln": pln, "zones": zs}, "ac": {"kwh": ac_kwh, "pln": ac_pln},
+                           "floor": {"kwh": kwh, "pln": pln}, "dhw": {"kwh": 0.0, "pln": 0.0}}}
     return build
 
 
@@ -281,6 +283,13 @@ def test_savings_line_added(conn, build, monkeypatch):
         "verdict": "oszczędność", "kwh": 45.0, "kwh_lo": 20.0, "kwh_hi": 70.0, "pln": 30.0}})
     _, notify, _ = run(conn, MON_8, {})
     assert notify.calls[0][2].endswith("Tryby w sezonie: oszczędność ok. 45 kWh, ok. 30 zł (przedział 95%: 20 do 70 kWh).")
+
+
+def test_savings_and_forecast_build_accept_fake_costs_shape(conn, build):
+    """Atrapa `costs.build` ma kształt używany przez savings/forecast_view — bez KeyError połykanego przez except."""
+    build(example_usage())
+    assert weekly_report.savings.build(conn, SETTINGS, MON_8)["status"] == "brak_temperatury"
+    assert weekly_report.forecast_view.build(conn, SETTINGS, MON_8)["status"] == "brak prognozy"
 
 
 def test_savings_failure_does_not_block_report(conn, build, monkeypatch):

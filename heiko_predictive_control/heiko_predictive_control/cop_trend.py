@@ -149,7 +149,10 @@ def check(conn, settings: dict, now: datetime, notify=ha_client.notify) -> dict 
     msg = (f"Tydzień {last['week']}: indeks COP {last['index']:.2f} (1,00 = typowo), "
            f"spadek {last['drop_pct']:.1f} % wobec poprzedniego tygodnia (próg {threshold:g} %).")
     service = settings.get("notify_service", "")
-    if service and not notify(service, title, msg):
+    if not service:
+        logger.warning("Spadek COP: brak notify_service, bez powiadomienia (ponowię po ustawieniu usługi): %s", msg)
+        return None
+    if not notify(service, title, msg):
         logger.warning("Spadek COP: powiadomienie nie wyszło, ponowię przy następnym przebiegu: %s", msg)
         return None
     dbm.set_setting(conn, STATE_KEY, {"active": True})

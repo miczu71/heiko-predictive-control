@@ -266,7 +266,7 @@ def test_trend_table_verdict_and_proxy_note():
 def test_trend_no_drop_verdict_and_missing_index():
     rep = {"weeks": [_week(0, None, None, days=3, cost=None), _week(1, 1.0, 1.2)], "threshold_pct": 15, "proxy": True}
     html = call("renderTrend", rep)
-    assert "3" in html and "poniżej progu" in html and "—" in html
+    assert "<td>3</td>" in html and "poniżej progu" in html and "—" in html
 
 
 def test_trend_only_unrated_weeks_says_too_few():

@@ -65,12 +65,15 @@ def _room_c(conn, settings: dict, now: datetime, tz: ZoneInfo, tomorrow: date, g
     model = floor_learn.load_model(conn)
     if model.rmse_c is None or model.source == floor_model.SOURCE_DEFAULT:
         return None
-    row = conn.execute("SELECT indoor_temp_c FROM cycles WHERE loop = 'heiko' AND indoor_temp_c IS NOT NULL "
+    row = conn.execute("SELECT indoor_temp_c, ts FROM cycles WHERE loop = 'heiko' AND indoor_temp_c IS NOT NULL "
                        "ORDER BY ts DESC LIMIT 1").fetchone()
     sp = conn.execute("SELECT COALESCE(plan_setpoint_c, water_setpoint_c) FROM cycles WHERE loop = 'heiko' "
                       "AND COALESCE(plan_setpoint_c, water_setpoint_c) IS NOT NULL ORDER BY ts DESC LIMIT 1").fetchone()
     if row is None or sp is None:
         return None
+    seen = _same_clock(row[1], now)
+    if seen is None or not (timedelta(0) <= now - seen <= timedelta(hours=1)):
+        return None                      # stary odczyt pokoi — start symulacji byłby nieprawdziwy
     hourly = {}
     for item in get_forecast(settings.get("weather_entity", ""), "hourly") or []:
         when = _local(item.get("datetime"), tz)
@@ -209,7 +212,10 @@ def drift_check(conn, settings: dict, now: datetime, notify=ha_client.notify) ->
     msg = (f"Przez ostatnie {DRIFT_WINDOW_H} h temperatura w domu spadła o {-total:.1f} °C więcej, niż przewiduje model "
            f"podłogówki (próg {threshold:g} °C). Sprawdź okna, wentylację i nastawy.")
     service = settings.get("notify_service", "")
-    if service and not notify(service, title, msg):
+    if not service:
+        logger.warning("Dryf modelu: brak notify_service, bez powiadomienia (ponowię po ustawieniu usługi): %s", msg)
+        return None
+    if not notify(service, title, msg):
         logger.warning("Dryf modelu: powiadomienie nie wyszło, ponowię przy następnym przebiegu: %s", msg)
         return None
     dbm.set_setting(conn, STATE_KEY, {"active": True})

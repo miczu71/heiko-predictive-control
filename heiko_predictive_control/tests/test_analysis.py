@@ -1213,3 +1213,19 @@ def test_pv_shift_skips_dhw_transition_step(tmp_path):
     before = an.pv_shift(conn, PV_SETTINGS, TZ)["heating_grid_kwh"]
     conn.execute("UPDATE cycles SET heat_kw = 0 WHERE ts = ?", (datetime(2026, 12, 1, 6, 0).isoformat(),))
     assert an.pv_shift(conn, PV_SETTINGS, TZ)["heating_grid_kwh"] == before - 0.5
+
+
+def test_compute_report_survives_cop_trend_failure(tmp_path, monkeypatch):
+    from heiko_predictive_control import cop_trend
+
+    def boom(*a, **k):
+        raise RuntimeError("x")
+    monkeypatch.setattr(cop_trend, "section", boom)
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    settings = {**SETTINGS, "day_zone_temp_entities": "a,b", "outdoor_temp_entity": "out", "pump_energy_entity": "e",
+                "timezone": "Europe/Warsaw"}
+    report = an.compute_report(conn, settings, datetime(2026, 9, 26, 12, 0),
+                               get_statistics=lambda *a, **k: None, get_states=lambda: [])
+    assert report.get("cop_trend") is None
+    conn.close()

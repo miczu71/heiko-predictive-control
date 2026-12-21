@@ -335,3 +335,25 @@ def test_load_range_is_half_open(conn, module_name, table):
         insert(conn, table, start, kwh)
     got = module.load_range(conn, lo, hi)
     assert [r[KWH_KEY[table]] for r in got] == [2.0, 4.0]
+
+
+# ── pump_price: średnia ważona Σpln/Σkwh podłoga + CWU ──
+def _fake_totals(floor, dhw):
+    return lambda *a, **k: {"totals": {"floor": {"kwh": floor[0], "pln": floor[1]}, "dhw": {"kwh": dhw[0], "pln": dhw[1]}}}
+
+
+def test_pump_price_weighted_average(conn, monkeypatch):
+    monkeypatch.setattr(costs, "build", _fake_totals((10.0, 5.0), (30.0, 30.0)))
+    assert costs.pump_price(conn, SETTINGS, NOW) == pytest.approx(35.0 / 40.0)
+
+
+def test_pump_price_none_without_kwh(conn, monkeypatch):
+    monkeypatch.setattr(costs, "build", _fake_totals((0.0, 0.0), (0.0, 0.0)))
+    assert costs.pump_price(conn, SETTINGS, NOW) is None
+
+
+def test_pump_price_none_when_build_raises(conn, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("x")
+    monkeypatch.setattr(costs, "build", boom)
+    assert costs.pump_price(conn, SETTINGS, NOW) is None

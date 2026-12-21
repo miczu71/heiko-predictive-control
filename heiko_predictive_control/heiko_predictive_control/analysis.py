@@ -905,7 +905,11 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
     freq = cop_freq(conn)
     if freq:
         report["cop_freq"] = freq
-    trend = cop_trend.section(conn, settings, now)
+    try:
+        trend = cop_trend.section(conn, settings, now)
+    except Exception:
+        logger.warning("Raport: sekcja trendu COP nie powiodła się", exc_info=True)
+        trend = None
     if trend:
         report["cop_trend"] = trend
     fit = floor_fit(conn, now)

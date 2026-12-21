@@ -127,8 +127,10 @@ def test_without_notify_service_only_logs(caplog):
     conn, sink = _conn(), Sink()
     _fill(conn, [3.0, 3.0, 3.0, 3.0, 2.4])
     with caplog.at_level(logging.WARNING):
-        assert cop_trend.check(conn, {"timezone": "Europe/Warsaw"}, _now(5), notify=sink) is not None
-    assert sink.sent == [] and "COP" in caplog.text
+        assert cop_trend.check(conn, {"timezone": "Europe/Warsaw"}, _now(5), notify=sink) is None
+    assert sink.sent == [] and "brak notify_service" in caplog.text
+    assert dbm.get_setting(conn, cop_trend.STATE_KEY) is None
+    assert cop_trend.check(conn, SETTINGS, _now(5), notify=sink) is not None and len(sink.sent) == 1
 
 
 def _defrost(conn, start, n, tout, power=1200.0, fan=0.0, step_min=15):

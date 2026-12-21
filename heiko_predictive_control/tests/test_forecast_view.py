@@ -174,6 +174,14 @@ def test_room_c_none_without_hourly_forecast(conn):
     assert res["status"] == "ok" and res["tomorrow"]["room_c"] is None
 
 
+def test_room_c_none_with_stale_indoor_reading(conn):
+    fill(conn)
+    _model(conn)
+    _cycle(conn, NOW - timedelta(hours=2), indoor_temp_c=21.0, plan_setpoint_c=30.0)
+    res = forecast_view.build(conn, SETTINGS, NOW, get_forecast=getter(daily((1, 5.0, None)), _hourly(0.0)))
+    assert res["tomorrow"]["room_c"] is None
+
+
 def test_room_c_none_without_cycle(conn):
     fill(conn)
     _model(conn)
@@ -214,7 +222,9 @@ def test_drift_alert_once_per_episode(conn):
     sink = Sink()
     first = forecast_view.drift_check(conn, SETTINGS, NOW, notify=sink)
     assert first is not None and first["sum_c"] == pytest.approx(-2.4)
-    assert forecast_view.drift_check(conn, SETTINGS, NOW + timedelta(hours=1), notify=sink) is None
+    later = NOW + timedelta(hours=1)
+    _errs(conn, -0.2, end=later)                        # świeże próbki: bez dedupe alert poszedłby drugi raz
+    assert forecast_view.drift_check(conn, SETTINGS, later, notify=sink) is None
     assert len(sink.sent) == 1 and sink.sent[0][0] == "notify.family"
     assert "stygnie szybciej niż model" in sink.sent[0][1]
 
@@ -291,7 +301,10 @@ def test_drift_without_notify_service_only_logs(conn, caplog):
     sink = Sink()
     with caplog.at_level("WARNING"):
         res = forecast_view.drift_check(conn, {**SETTINGS, "notify_service": ""}, NOW, notify=sink)
-    assert res is not None and not sink.sent and "brak notify_service" in caplog.text
+    assert res is None and not sink.sent and "brak notify_service" in caplog.text
+    assert dbm.get_setting(conn, forecast_view.STATE_KEY) is None            # stan nietknięty
+    assert forecast_view.drift_check(conn, SETTINGS, NOW, notify=sink) is not None   # po ustawieniu usługi dojdzie
+    assert len(sink.sent) == 1
 
 
 def test_drift_naive_now(conn):
