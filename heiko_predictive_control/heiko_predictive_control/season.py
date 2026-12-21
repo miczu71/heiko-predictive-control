@@ -55,27 +55,36 @@ def _pct(now: float | None, prev: float | None) -> float | None:
     return round((now / prev - 1) * 100, 1)
 
 
-def _forecast(buckets: list[dict], temps: dict[date, float], today: date, end: date,
-              data_from: date) -> tuple[dict | None, str | None]:
-    """(prognoza, None) albo (None, powód). `buckets` to doby z `costs.build`."""
+def _rate(buckets: list[dict], temps: dict[date, float], today: date,
+          data_from: date) -> tuple[float | None, int, str | None]:
+    """(kWh na stopniodzień, liczba użytych dób, None) albo (None, n, powód). `buckets` to doby z `costs.build`."""
     past = [(date.fromisoformat(b["key"]), b["total"]) for b in buckets if b["key"] < today.isoformat()]
     # doba bez rekordów to dziura w danych, nie zerowe zużycie
     paired = [(part["kwh"], _hdd(temps[d])) for d, part in past if d >= data_from and d in temps and part["kwh"] > 0]
     if len(paired) < MIN_DAYS:
-        return None, f"Za mało pełnych dób z temperaturą i zużyciem: {len(paired)} z wymaganych {MIN_DAYS}."
+        return None, len(paired), f"Za mało pełnych dób z temperaturą i zużyciem: {len(paired)} z wymaganych {MIN_DAYS}."
     hdd_sum = sum(h for _, h in paired)
     if hdd_sum <= 0:
-        return None, "Brak stopniodni w zebranych dobach (było zbyt ciepło)."
+        return None, len(paired), "Brak stopniodni w zebranych dobach (było zbyt ciepło)."
+    return sum(k for k, _ in paired) / hdd_sum, len(paired), None
+
+
+def _forecast(buckets: list[dict], temps: dict[date, float], today: date, end: date,
+              data_from: date) -> tuple[dict | None, str | None]:
+    """(prognoza, None) albo (None, powód). `buckets` to doby z `costs.build`."""
+    past = [(date.fromisoformat(b["key"]), b["total"]) for b in buckets if b["key"] < today.isoformat()]
+    rate, used, reason = _rate(buckets, temps, today, data_from)
+    if rate is None:
+        return None, reason
     rest = _days(today, end)
     known = [_hdd(temps[d]) for d in map(_year_back, rest) if d in temps]
     if len(known) < MIN_TEMP_COVERAGE * len(rest):
         return None, "Za mało temperatur z zeszłej zimy dla pozostałej części sezonu."
-    rate = sum(k for k, _ in paired) / hdd_sum
     rest_kwh = rate * sum(known) / len(known) * len(rest)
     kwh = sum(part["kwh"] for _, part in past)
     pln = sum(part["pln"] for _, part in past)
     return {"kwh_total": round(kwh + rest_kwh, 3), "pln_total": round(pln + rest_kwh * pln / kwh, 2),
-            "kwh_hdd": round(rate, 3), "days_used": len(paired)}, None
+            "kwh_hdd": round(rate, 3), "days_used": used}, None
 
 
 def _compare(energy: dict[date, float], temps: dict[date, float], start: date, today: date,

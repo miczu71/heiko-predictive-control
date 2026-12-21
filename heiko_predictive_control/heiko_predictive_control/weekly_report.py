@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 from datetime import date, datetime, time, timedelta
 
-from . import costs, floor_learn, ha_client, savings, season, tariff_feed
+from . import costs, floor_learn, forecast_view, ha_client, savings, season, tariff_feed
 from . import db as dbm
 from .day_summary import _tz
 
@@ -82,7 +82,8 @@ def _line(label: str, value: str | None, prev: str | None) -> str | None:
     return f"{label}: {value}" + (f" (poprzednio {prev})" if prev is not None else "")
 
 
-def _message(cur: dict, prev: dict | None, savings_line: str | None = None) -> str:
+def _message(cur: dict, prev: dict | None, savings_line: str | None = None,
+             forecast_line: str | None = None) -> str:
     p = prev
     lines = [
         _line("Zużycie", f"{_kwh(cur['kwh'])}, {_pln(cur['pln'])}",
@@ -96,6 +97,8 @@ def _message(cur: dict, prev: dict | None, savings_line: str | None = None) -> s
     out = [line for line in lines if line is not None]
     if savings_line:
         out.append(savings_line)
+    if forecast_line:
+        out.append(forecast_line)
     if cur["days"] < 7:
         out.append(f"Dane z {cur['days']}/7 dób.")
     if p is not None and p["days"] < 7:
@@ -147,8 +150,14 @@ def run(conn, settings: dict, now: datetime, notify=ha_client.notify,
         logger.warning("Raport tygodniowy: rozliczenie oszczędności trybów nie powiodło się", exc_info=True)
         savings_line = None
 
+    try:
+        forecast_line = forecast_view.line(forecast_view.build(conn, settings, local))
+    except Exception:
+        logger.warning("Raport tygodniowy: prognoza nie powiodła się", exc_info=True)
+        forecast_line = None
+
     title = f"Heiko Predictive: raport tygodniowy {cur_a:%d.%m}–{cur_b:%d.%m}"
-    if not notify(settings.get("notify_service", ""), title, _message(cur, prev, savings_line)):
+    if not notify(settings.get("notify_service", ""), title, _message(cur, prev, savings_line, forecast_line)):
         logger.warning("Raport tygodniowy: powiadomienie nie wyszło (notify_service=%r)", settings.get("notify_service"))
         return None
     dbm.set_setting(conn, STATE_KEY, {"week": this_mon.isoformat()})

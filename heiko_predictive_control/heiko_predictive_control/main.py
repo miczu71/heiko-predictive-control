@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from . import (__version__, advisor, battery_replay, comfort, cop_trend, day_anomaly, pump_errors, weekly_report, attic_runs, cycle, dhw_cycles, dhw_eta, experiments, floor_learn, g13_exec, ha_client, heating_runs, kpi, layout,
+from . import (__version__, advisor, battery_replay, comfort, cop_trend, day_anomaly, forecast_view, pump_errors, weekly_report, attic_runs, cycle, dhw_cycles, dhw_eta, experiments, floor_learn, g13_exec, ha_client, heating_runs, kpi, layout,
                summaries, tail_cut, tariff_feed, telemetry, vacation, vacation_exec)
 from . import attic as attic_mod
 from . import db as dbm
@@ -376,6 +376,13 @@ def main() -> None:
         if sent is not None:
             logger.info("Alert degradacji COP wysłany: %s", sent.get("week"))
 
+    @db_job("Alert dryfu modelu podłogi nieudany")
+    def run_model_drift(c) -> None:
+        """Dryf modelu (E4): co godzinę; tylko odczyt cykli i `notify`."""
+        sent = forecast_view.drift_check(c, dbm.get_all_settings(c), datetime.now())
+        if sent is not None:
+            logger.info("Alert dryfu modelu wysłany: %s", sent)
+
     @db_job("Krok odcinania ogona grzania nieudany")
     def run_tail_cut(c) -> None:
         """Odcinanie „ogona” grzania (domyślnie wyłączone): przełączenie Auto → CWU → Auto, co minutę."""
@@ -463,6 +470,7 @@ def main() -> None:
     scheduler.add_job(daily_summaries, "cron", hour=0, minute=20, max_instances=1, coalesce=True)
     scheduler.add_job(run_weekly_report, "cron", minute=0, max_instances=1, coalesce=True)
     scheduler.add_job(run_cop_trend, "cron", hour=1, minute=10, max_instances=1, coalesce=True)
+    scheduler.add_job(run_model_drift, "cron", minute=20, max_instances=1, coalesce=True)
     def startup_backfills() -> None:
         """Po starcie po kolei: replay składu baterii, potem streszczenia i backfille (korzystają ze składu)."""
         for job in (battery_mix_replay, daily_summaries, dhw_cycles_backfill, attic_runs_backfill, heating_runs_backfill):

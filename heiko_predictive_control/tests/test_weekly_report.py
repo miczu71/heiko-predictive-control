@@ -291,3 +291,21 @@ def test_savings_failure_does_not_block_report(conn, build, monkeypatch):
     monkeypatch.setattr(weekly_report.savings, "build", boom)
     result, notify, _ = run(conn, MON_8, {})
     assert result == "sent" and "Tryby" not in notify.calls[0][2]
+
+
+def test_forecast_line_added(conn, build, monkeypatch):
+    build(example_usage())
+    monkeypatch.setattr(weekly_report.forecast_view, "build", lambda *a, **k: {
+        "status": "ok", "week": {"days": 7, "hdd": 70.0, "kwh": 105.0, "pln": 52.5}})
+    _, notify, _ = run(conn, MON_8, {})
+    assert notify.calls[0][2].endswith("Prognoza na 7 dób: ok. 105 kWh, ok. 52 zł.")
+
+
+def test_forecast_failure_does_not_block_report(conn, build, monkeypatch):
+    build(example_usage())
+
+    def boom(*a, **k):
+        raise RuntimeError("x")
+    monkeypatch.setattr(weekly_report.forecast_view, "build", boom)
+    result, notify, _ = run(conn, MON_8, {})
+    assert result == "sent" and "Prognoza" not in notify.calls[0][2]

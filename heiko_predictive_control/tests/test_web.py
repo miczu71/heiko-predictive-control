@@ -954,6 +954,38 @@ def test_api_season_does_not_cache_failed_lts(tmp_path, monkeypatch):
     assert len(calls) == 2
 
 
+def _forecast_client(tmp_path, monkeypatch, results):
+    calls = []
+
+    def build(conn, settings, now, **kw):
+        calls.append(now)
+        return results[min(len(calls), len(results)) - 1]
+    monkeypatch.setattr(web.forecast_view, "build", build)
+    return _app_with_db(tmp_path, {"timezone": "Europe/Warsaw"}).test_client(), calls
+
+
+def test_api_forecast_cached_when_ok(tmp_path, monkeypatch):
+    ok = {"status": "ok", "reason": None, "tomorrow": {"kwh": 1.0}, "week": {"days": 1}}
+    client, calls = _forecast_client(tmp_path, monkeypatch, [ok])
+    assert client.get("/api/forecast").get_json() == ok
+    assert client.get("/api/forecast").get_json() == ok and len(calls) == 1
+
+
+def test_api_forecast_not_cached_without_forecast(tmp_path, monkeypatch):
+    bad = {"status": "brak prognozy", "reason": "brak prognozy", "tomorrow": None, "week": None}
+    client, calls = _forecast_client(tmp_path, monkeypatch, [bad])
+    for _ in range(2):
+        resp = client.get("/api/forecast")
+        assert resp.status_code == 200 and resp.get_json()["status"] == "brak prognozy"
+    assert len(calls) == 2
+
+
+def test_dashboard_has_hidden_forecast_tile(client):
+    html = client.get("/").get_data(as_text=True)
+    assert re.search(r'<details class="rowfold" id="forecast-tile"[^>]* hidden>', html)
+    assert 'id="forecast-body"' in html and "static/forecast.js?v=" in html
+
+
 def test_dashboard_has_hidden_season_tile(client):
     html = client.get("/").get_data(as_text=True)
     assert re.search(r'<details class="rowfold" id="season-tile"[^>]* hidden>', html)

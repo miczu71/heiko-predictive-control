@@ -176,3 +176,13 @@ def test_cop_trend_job_is_daily_cron_and_calls_check(monkeypatch, tmp_path):
     monkeypatch.setattr(cop_trend, "check", lambda *a, **k: calls.append(a) or None)
     _job(s, "run_cop_trend")[0]()
     assert len(calls) == 1
+
+
+def test_model_drift_job_is_hourly_cron_and_calls_check(monkeypatch, tmp_path):
+    s = _start_main(monkeypatch, tmp_path)
+    _, trigger, kwargs = _job(s, "run_model_drift")
+    assert trigger == "cron" and kwargs.get("minute") == 20 and "hour" not in kwargs and kwargs.get("coalesce") is True
+    calls = []
+    monkeypatch.setattr(main.forecast_view, "drift_check", lambda *a, **k: calls.append(a) or None)
+    _job(s, "run_model_drift")[0]()
+    assert len(calls) == 1

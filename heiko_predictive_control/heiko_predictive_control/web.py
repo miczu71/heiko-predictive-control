@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from flask import Flask, jsonify, render_template, request
 
 from . import (__version__, advisor, analysis, attic, attic_runs, catalog, comfort, costs, day_summary, dhw_cycles, dhw_eta, dhw_model, experiments, floor_learn,
-               ha_client, heating_runs, layout, live, pump_errors, rooms, season, stats, tariff_feed, telemetry)
+               forecast_view, ha_client, heating_runs, layout, live, pump_errors, rooms, season, stats, tariff_feed, telemetry)
 from . import day_extras, timeline
 from . import cwu_peak_view, floor_model, g13_view, kpi, tail_cut, tail_cut_view, vacation_exec, vacation_view
 from . import db as dbm
@@ -612,6 +612,27 @@ def create_app(db_path: str,
         if not lts_failed:
             season_cache.clear()
             season_cache[key] = (time.monotonic(), data)
+        return jsonify(data)
+
+    forecast_cache: dict = {}              # data lokalna -> (czas, wynik)
+
+    @app.get("/api/forecast")
+    def api_forecast():
+        """Kafel „Jutro” (E4): HDD, kWh, zł i temperatura pokoi z prognozy pogody. Tylko odczyt; cache jak /api/season."""
+        settings = get_settings()
+        now = _aware_now(settings)
+        key = now.date().isoformat()
+        hit = forecast_cache.get(key)
+        if hit and time.monotonic() - hit[0] < SEASON_TTL_S:
+            return jsonify(hit[1])
+        conn = db_conn()
+        try:
+            data = forecast_view.build(conn, settings, now)
+        finally:
+            conn.close()
+        if data["status"] == "ok":         # brak prognozy / za mało danych próbujemy od nowa przy kolejnym wejściu
+            forecast_cache.clear()
+            forecast_cache[key] = (time.monotonic(), data)
         return jsonify(data)
 
     @app.get("/api/pump_errors")

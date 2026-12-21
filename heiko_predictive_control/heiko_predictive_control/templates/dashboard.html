@@ -105,6 +105,13 @@
   </div>
 </details>
 
+<details class="rowfold" id="forecast-tile" hidden>
+  <summary><span class="fold-name">Jutro</span><span class="fold-state"><span id="forecast-short"></span><span id="forecast-sub" class="fold-sub"></span></span>{{ chev() }}</summary>
+  <div class="fold-content">
+    <div id="forecast-body" class="day-body" aria-live="polite">ładowanie…</div>
+  </div>
+</details>
+
 <details class="rowfold" id="errors-tile">
   <summary><span class="fold-name" id="errors-title">Błędy pompy</span><span class="fold-state"><span id="errors-short"></span></span>{{ chev() }}</summary>
   <div class="fold-content">
@@ -136,6 +143,7 @@
 <script src="{{ base }}/static/dashboard.js?v={{ version }}"></script>
 <script src="{{ base }}/static/day.js?v={{ version }}"></script>
 <script src="{{ base }}/static/season.js?v={{ version }}"></script>
+<script src="{{ base }}/static/forecast.js?v={{ version }}"></script>
 <script src="{{ base }}/static/pump_errors.js?v={{ version }}"></script>
 <script src="{{ base }}/static/g13.js?v={{ version }}"></script>
 <script src="{{ base }}/static/cwu_peak.js?v={{ version }}"></script>
