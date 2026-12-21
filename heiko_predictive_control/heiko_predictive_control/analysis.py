@@ -898,12 +898,16 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
     rows = telemetry_cop_rows(conn)
     if rows:
         report["cop_curve"] = {"regression": cop_regression(rows), "grid": cop_grid(rows)}
+    from . import cop_trend            # import lokalny: cop_trend importuje analysis
     cond = cop_curve_cond(conn)
     if cond:
         report["cop_curve_cond"] = cond
     freq = cop_freq(conn)
     if freq:
         report["cop_freq"] = freq
+    trend = cop_trend.section(conn, settings, now)
+    if trend:
+        report["cop_trend"] = trend
     fit = floor_fit(conn, now)
     if fit:
         report["floor_fit"] = fit

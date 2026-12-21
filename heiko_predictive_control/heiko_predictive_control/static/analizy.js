@@ -125,6 +125,23 @@ function renderFreq(r) {
   return ins + tiles + (grid || none("siatka COP (komórki z n < 5 pominięte)."));
 }
 
+function renderTrend(r) {
+  if (!r || !(r.weeks || []).length) return none("degradacja COP tydzień do tygodnia (za mało próbek grzania).");
+  const rated = r.weeks.filter(w => w.index != null);
+  if (!rated.length) return `<p>${badge("za mało danych")}</p>` + note(`Żaden tydzień nie ma jeszcze 5 dób próbek w siatce COP.`);
+  const last = r.weeks[r.weeks.length - 1];
+  let ins;
+  if (last.drop_pct != null && last.drop_pct > r.threshold_pct)
+    ins = HPC.insight(`Ostatni tydzień (${last.week}): COP o ${nf(last.drop_pct, 1)} % niższy niż tydzień wcześniej (spadek powyżej progu ${nf(r.threshold_pct, 0)} %).`);
+  else if (last.drop_pct != null)
+    ins = HPC.insight(`Ostatni tydzień (${last.week}): zmiana COP ${nf(-last.drop_pct, 1)} %, spadek poniżej progu ${nf(r.threshold_pct, 0)} %.`);
+  else ins = note(`Ostatni tydzień (${last.week}) bez oceny: za mało dób albo brak poprzedniego tygodnia.`);
+  const rows = r.weeks.map(w => [esc(w.week), num(w.index), w.drop_pct == null ? NA : `${nf(w.drop_pct, 1)} %`, w.days,
+    w.defrost.episodes, num(w.defrost.kwh), num(w.defrost.cost_pln)]);
+  return ins + table(["Tydzień", "Indeks COP", "Spadek", "Doby", "Odszr. [epizody]", "Odszr. [kWh]", "Odszr. [zł]"], rows)
+    + note("Indeks 1,00 = typowy COP w tych samych warunkach (T zewn. × T wody). Odszranianie to szacunek (proxy): tryb grzania, sprężarka pracuje, wentylator stoi, T zewn. < 7 °C.");
+}
+
 function renderFloor(r) {
   if (!r) return none("trafność modelu podłogi (brak dopasowanego modelu albo za mało cykli).");
   const oos = r.out_of_sample || {}, recent = r.recent || {};
@@ -190,7 +207,7 @@ function renderGaps(gaps) {
   return l.length ? `<ul>${l.map(g => `<li>${esc(g)}</li>`).join("")}</ul>` : `<p class="sub">Brak uwag.</p>`;
 }
 
-window.HPC_ANALIZY = { renderCop, renderCond, renderFreq, renderCycling, renderRooms, renderFloor, renderBalance, renderPv, renderDhw, renderGaps };
+window.HPC_ANALIZY = { renderCop, renderCond, renderFreq, renderTrend, renderCycling, renderRooms, renderFloor, renderBalance, renderPv, renderDhw, renderGaps };
 
 const $ = id => document.getElementById(id);
 function render(payload) {
@@ -203,6 +220,7 @@ function render(payload) {
   HPC.put("an-cop", renderCop(rep.cop_curve));
   HPC.put("an-cond", renderCond(rep.cop_curve_cond));
   HPC.put("an-freq", renderFreq(rep.cop_freq));
+  HPC.put("an-trend", renderTrend(rep.cop_trend));
   HPC.put("an-cycling", renderCycling(rep.cycling));
   HPC.put("an-rooms", renderRooms(rep.rooms, rep.room_names));
   HPC.put("an-floor", renderFloor(rep.floor_fit));

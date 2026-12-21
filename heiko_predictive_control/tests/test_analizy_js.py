@@ -131,7 +131,7 @@ def _cond(tc=None, tuo=None):
             "tuo": {"regression": tuo or _reg(), "grid": {"3": {"27-32": {"n": 9, "mean": 3.1}}}}}
 
 
-@pytest.mark.parametrize("fn", ["renderCond", "renderFreq", "renderFloor", "renderBalance", "renderPv"])
+@pytest.mark.parametrize("fn", ["renderCond", "renderFreq", "renderTrend", "renderFloor", "renderBalance", "renderPv"])
 @pytest.mark.parametrize("arg", ["null", "undefined", "{}.nothing"])
 def test_new_sections_missing_key(fn, arg):
     assert "Brak danych" in js(f"A.{fn}({arg})")
@@ -249,3 +249,26 @@ def test_negative_zero_has_no_minus():
 def test_rooms_friendly_names():
     html = js("A.renderRooms(" + json.dumps(ROOMS) + ", " + json.dumps({"sensor.a_pokoj": "Salon <i>"}) + ")")
     assert "Salon &lt;i&gt;" in html and "a_pokoj" not in html and "b_pokoj" in html
+
+
+def _week(i, index, drop, days=7, eps=1, kwh=0.4, cost=0.3):
+    return {"week": f"2026-W{40 + i}", "from": "2026-11-02", "index": index, "days": days, "drop_pct": drop,
+            "defrost": {"episodes": eps, "kwh": kwh, "cost_pln": cost}}
+
+
+def test_trend_table_verdict_and_proxy_note():
+    rep = {"weeks": [_week(0, 1.02, None), _week(1, 0.80, 21.6)], "threshold_pct": 15, "proxy": True}
+    html = call("renderTrend", rep)
+    assert "2026-W41" in html and "0,80" in html and "21,6" in html and "0,30" in html
+    assert "szacunek" in html and 'class="insight"' in html and "spadek" in html
+
+
+def test_trend_no_drop_verdict_and_missing_index():
+    rep = {"weeks": [_week(0, None, None, days=3, cost=None), _week(1, 1.0, 1.2)], "threshold_pct": 15, "proxy": True}
+    html = call("renderTrend", rep)
+    assert "3" in html and "poniżej progu" in html and "—" in html
+
+
+def test_trend_only_unrated_weeks_says_too_few():
+    rep = {"weeks": [_week(0, None, None, days=2, cost=None)], "threshold_pct": 15, "proxy": True}
+    assert "za mało danych" in call("renderTrend", rep)

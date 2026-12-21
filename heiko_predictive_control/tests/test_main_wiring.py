@@ -2,7 +2,7 @@
 import sys
 import types
 
-from heiko_predictive_control import comfort, day_anomaly, main, pump_errors, weekly_report
+from heiko_predictive_control import comfort, cop_trend, day_anomaly, main, pump_errors, weekly_report
 
 
 class FakeScheduler:
@@ -166,3 +166,13 @@ def test_every_job_runs_without_programming_errors(monkeypatch, tmp_path, caplog
     bad = [r for r in caplog.records
            if r.exc_info and issubclass(r.exc_info[0], (NameError, TypeError, AttributeError, UnboundLocalError))]
     assert not bad, [r.getMessage() for r in bad]
+
+
+def test_cop_trend_job_is_daily_cron_and_calls_check(monkeypatch, tmp_path):
+    s = _start_main(monkeypatch, tmp_path)
+    _, trigger, kwargs = _job(s, "run_cop_trend")
+    assert trigger == "cron" and kwargs.get("hour") == 1 and kwargs.get("coalesce") is True
+    calls = []
+    monkeypatch.setattr(cop_trend, "check", lambda *a, **k: calls.append(a) or None)
+    _job(s, "run_cop_trend")[0]()
+    assert len(calls) == 1
