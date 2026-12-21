@@ -124,3 +124,30 @@ Nowy moduł **`savings.py`** (tylko odczyt; dopisać do `tests/test_no_pump_writ
   Do code-review: podnieść próg dób baseline (~21) i/lub kontrola zakresu HDD baseline vs doby z trybem; hedge w
   `test_test_day_excluded_from_both_groups`; testy weekly_report z fake `costs.build` bez floor/dhw maskują błąd try/except;
   `season.build` robi dodatkowe `costs.build` (cache 3600 s). Nieweryfikowane: render w przeglądarce, `test_web` z nowym polem.
+
+## E4 — Wykonawca (paczka jedna, „ryzyko” → `sonnet-worker`; prognoza + alert dryfu). Baza: `a465fa4`
+Repo: `/config/addons/heiko_predictive_control`, pakiet `heiko_predictive_control/heiko_predictive_control/`. Worktree `wt new … e4-forecast`.
+Nowy moduł **`forecast_view.py`** (tylko odczyt + `notify`; dopisać do `OBSERVING_MODULES` w `tests/test_no_pump_writes.py`).
+- `build(conn, settings, now, get_forecast=ha_client.get_forecast)` → `{status, tomorrow:{hdd, kwh, pln, mean_c, room_c}, week:{hdd, kwh, pln}, reason}`.
+  Prognoza: `get_forecast(settings["weather_entity"], "daily")` (przy braku/None: powód „brak prognozy”, bez wyjątku); temperatura
+  dobowa = (temperature+templow)/2 gdy jest templow, inaczej temperature. HDD = `season._hdd`. kWh/HDD i cena = `season._forecast`
+  (`rate` z `costs.build` sezonu, ta sama logika co kafel Sezon — wydziel wspólną funkcję zamiast kopiować, jeśli to proste; cena = `cop_trend.pump_price`).
+  Poza sezonem / za mało dób (`season.MIN_DAYS`) → `status "za mało danych"`. Tydzień = 7 kolejnych dób od jutra (brakujące → tylko dostępne, `days` w wyniku).
+- `room_c`: przewidywana temp. pokoi na jutro 06:00 z `floor_model.simulate` (`floor_learn.load_model`; start = ostatni `indoor_temp_c`
+  z `cycles`, `qf0`=0, godzinowa prognoza `get_forecast(..., "hourly")` dla T zewn., nastawa = ostatnia `plan_setpoint_c`/`water_setpoint_c` z telemetrii);
+  model niezaakceptowany (`rmse_c` None / źródło `domyślny`) → `room_c: None`.
+- `drift_check(conn, settings, now, notify=ha_client.notify)`: alert „dom stygnie szybciej niż model”, gdy skumulowany błąd modelu
+  (kolumna `model_err_c`, zmierzone − przewidziane; **sprawdź w `db.py`/`cycle.py` semantykę i tabelę**) z ostatnich 3 h < −`model_drift_k`
+  (domyślnie 1,5 °C). Bez alarmu: okno otwarte (`open_since` / `window_open`), urlop (`vacation.is_active`), brak ≥ 80% próbek z 3 h.
+  Wzorzec stanu i ponowień: `cop_trend.check` (klucz `settings` `model_drift_alert`, jedno powiadomienie na epizod, brak `notify_service` → log).
+  Wołane co godzinę z jobu w `main.py` przez `db_job` (wzór `run_cop_trend`).
+- Wpięcie: pole `forecast` w `GET /api/season`? **Nie** — osobny `GET /api/forecast` w `web.py` (cache jak sezon, bez zapisów),
+  kafel „Jutro” (`static/forecast.js` + szablon obok kafla Sezon; kafel mieści się w 390 px bez przewijania strony), linia w `weekly_report.py`
+  (błąd modułu → log + brak linii, jak `savings`).
+- Testy `tests/test_forecast_view.py` (tdd): brak prognozy (None), błąd usługi (wyjątek/None), poza sezonem, za mało dób,
+  poprawny HDD/kWh/zł na danych syntetycznych, `room_c` None przy modelu domyślnym; drift: alarm raz na epizod, brak przy otwartym oknie / urlopie / za mało próbek,
+  powrót poniżej progu kończy epizod, `notify` False → ponowienie. + `test_web` (endpoint), `test_weekly_report`, `test_no_pump_writes`, `test_main_wiring`.
+- DONE: testy zielone; **test wsteczny robię ja** na kopii bazy (`.../scratchpad/bt/copy.db`): rozkład 3-h skumulowanego błędu modelu i liczba
+  alarmów od 12.10 przy progu 1,5 °C (fałszywe → wracam do progu z userem).
+- NIE RÓB: zapisów do pompy/`ha_client.set_*`, zmian schematu bazy, zmian `pump_errors.py`/`cop_trend.py`/`savings.py` (poza ewent. wydzieleniem
+  wspólnej funkcji w `season.py` bez zmiany zachowania), bumpu wersji/CHANGELOG, commitów, pushy, `/dev/shm` (pytest z `--basetemp` w scratchpadzie; testy >60 s w tle).
