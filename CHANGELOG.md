@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.38.0] - 2026-12-21 — Błędy pompy, degradacja COP, oszczędności trybów, prognoza
+
+- Dodane (Added): kafel „Błędy pompy” na Pulpicie — aktywne kody błędów z opisami (tylko odczyt).
+- Dodane (Added): degradacja COP — tygodniowy indeks COP znormalizowany do warunków (temperatura zewnętrzna × temperatura wody), spadek tydzień do tygodnia, szacunek odszraniania (proxy) w sekcji „Analizy”; powiadomienie `notify_service` przy spadku powyżej `cop_drop_alert_pct` (domyślnie 15%), raz na epizod.
+- Dodane (Added): rozliczenie oszczędności trybów (odcinanie ogona, G13, urlop) jako przedział 95% z regresji kWh~stopniodni na dobach bez trybów; przedział obejmujący 0 = „brak dowodu”. Na kaflu Sezon i w raporcie tygodniowym.
+- Dodane (Added): kafel „Jutro” — prognoza zużycia i kosztu na jutro i tydzień (pogoda × kWh/stopniodzień sezonu) oraz przewidywana temperatura pokoi; linia w raporcie tygodniowym.
+- Dodane (Added): alert „dom stygnie szybciej niż model” (suma błędu modelu z 3 h poniżej −`model_drift_k`, domyślnie 1,5 °C; bez alarmu przy otwartych oknach i urlopie).
+- Zmienione (Changed): wszystko tylko do odczytu i powiadomień — zero nowych zapisów do pompy. Nowe ustawienia mają domyślne w kodzie; wydanie 0.37.0 je ignoruje (rollback bez zmian schematu bazy).
+
 ## [0.37.0] - 2026-12-19 — Odporność zadań, lżejsza baza, serwer waitress
 
 - Naprawione (Fixed): wyjątek w alarmie komfortu albo standby nie przerywa już cyklu pętli A — sensory w HA odświeżają się dalej, błąd trafia do logu.
