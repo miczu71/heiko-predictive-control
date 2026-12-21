@@ -10,7 +10,7 @@ import logging
 import math
 from datetime import date, datetime, timedelta
 
-from . import cop_trend, costs, day_anomaly, experiments, season, vacation
+from . import costs, day_anomaly, experiments, season, vacation
 from .day_summary import _tz
 
 logger = logging.getLogger(__name__)
@@ -129,7 +129,7 @@ def build(conn, settings: dict, now: datetime) -> dict | None:
     if fit is None:
         out["reason"] = "Za mało danych: doby bez trybu mają tę samą liczbę stopniodni."
         return out
-    price = cop_trend.pump_price(conn, settings, now)
+    price = costs.pump_price(conn, settings, now)
     for mode in MODES:
         rows = [r for d, r in with_mode if labels[d] == {mode}]
         if len(rows) >= MIN_MODE_DAYS:

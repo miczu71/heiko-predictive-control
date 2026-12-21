@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from . import analysis, costs
 from . import db as dbm
 from . import ha_client
+from .day_summary import _tz
 from .kpi import outdoor_class
 
 logger = logging.getLogger(__name__)
@@ -24,7 +25,6 @@ WATER_EDGES = (35, 45)            # pasma T wody jak domyślna siatka `cop_curve
 DEFROST_MAX_OUTDOOR_C = 7.0
 EPISODE_GAP_S = 1200              # przerwa większa niż 20 min (próbki co 15 min) kończy epizod
 SAMPLE_DT_S = 900                 # górny limit czasu przypisanego jednej próbce
-PRICE_DAYS = 90
 _KEYS = ("working_mode", "compressor_frequency", "fan_1_speed", "ambient_air_temperature", "electrical_power")
 
 
@@ -113,20 +113,6 @@ def weekly(conn, tz: ZoneInfo, now: datetime, price: float | None = None) -> lis
     return out
 
 
-def pump_price(conn, settings: dict, now: datetime) -> float | None:
-    """Średnia cena kWh pompy (podłoga + CWU) z ostatnich 90 dób — ta sama metoda co `season.py`; brak danych → None."""
-    try:
-        tz = ZoneInfo(settings.get("timezone") or analysis.DEFAULT_TZ)
-        today = now.astimezone(tz).date()
-        report = costs.build(conn, settings, today - timedelta(days=PRICE_DAYS), today - timedelta(days=1), now, "day")
-        pump = [report["totals"][n] for n in ("floor", "dhw")]
-        kwh = sum(t["kwh"] for t in pump)
-        return sum(t["pln"] for t in pump) / kwh if kwh > 0 else None
-    except Exception:
-        logger.warning("COP: cena kWh pompy niedostępna, odszranianie bez kosztu", exc_info=True)
-        return None
-
-
 def _threshold(settings: dict) -> float:
     try:
         return float(settings.get("cop_drop_alert_pct", DEFAULT_DROP_PCT))
@@ -137,8 +123,8 @@ def _threshold(settings: dict) -> float:
 
 def section(conn, settings: dict, now: datetime) -> dict | None:
     """Sekcja raportu „Analizy”; brak tygodni → None."""
-    tz = ZoneInfo(settings.get("timezone") or analysis.DEFAULT_TZ)
-    weeks = weekly(conn, tz, now, price=pump_price(conn, settings, now))
+    tz = _tz(settings)[1]
+    weeks = weekly(conn, tz, now, price=costs.pump_price(conn, settings, now))
     if not weeks:
         return None
     return {"weeks": weeks[-12:], "threshold_pct": _threshold(settings), "proxy": True}
@@ -146,7 +132,7 @@ def section(conn, settings: dict, now: datetime) -> dict | None:
 
 def check(conn, settings: dict, now: datetime, notify=ha_client.notify) -> dict | None:
     """Alert, gdy spadek ostatniego zakończonego tygodnia > próg; zwraca ten tydzień tylko przy nowym powiadomieniu."""
-    tz = ZoneInfo(settings.get("timezone") or analysis.DEFAULT_TZ)
+    tz = _tz(settings)[1]
     weeks = weekly(conn, tz, now)
     last = weeks[-1] if weeks else None
     if not last or last["drop_pct"] is None:

@@ -2,7 +2,7 @@
 i powiadomienie (`notify`); żadnych zapisów do pompy.
 
 `build`: dobowa prognoza pogody → stopniodni (HDD) jutra i najbliższych 7 dób × kWh/HDD sezonu (`season._rate`, ta
-sama logika co kafel „Sezon”) → kWh i zł (cena `cop_trend.pump_price`); `room_c` = temperatura pokoi jutro o 6:00 z
+sama logika co kafel „Sezon”) → kWh i zł (cena `costs.pump_price`); `room_c` = temperatura pokoi jutro o 6:00 z
 modelu podłogi (tylko gdy model jest nauczony). To SZACUNEK, nie rachunek.
 
 `drift_check`: `cycles.model_err_c` to błąd prognozy jednego kroku (zmierzone − przewidziane, `cycle.py`), liczony od
@@ -15,7 +15,7 @@ import logging
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from . import cop_trend, costs, day_anomaly, floor_learn, floor_model, ha_client, season, vacation
+from . import costs, day_anomaly, floor_learn, floor_model, ha_client, season, vacation
 from . import db as dbm
 from .day_summary import _tz
 from .savings import MIN_TEMP_SAMPLES
@@ -123,7 +123,7 @@ def build(conn, settings: dict, now: datetime, get_forecast=ha_client.get_foreca
     rate, _, reason = season._rate(report["buckets"], temps, today, data_from)
     if rate is None:
         return _result("za mało danych", reason)
-    price = cop_trend.pump_price(conn, settings, now)
+    price = costs.pump_price(conn, settings, now)
 
     def part(days: list[date]) -> dict:
         hdd = sum(season._hdd(fc[d]) for d in days)

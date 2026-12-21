@@ -201,3 +201,19 @@ def build(conn, settings: dict, start: date, end: date, now: datetime, group: st
             if has_prev else None,
             "delta": _delta(totals, prev_totals) if has_prev else None,
             "coverage": _coverage(conn, tz), "generated_at": now.isoformat()}
+
+
+PRICE_DAYS = 90
+
+
+def pump_price(conn, settings: dict, now: datetime) -> float | None:
+    """Średnia cena kWh pompy (podłoga + CWU) z ostatnich 90 dób — ta sama metoda co `season.py`; brak danych → None."""
+    try:
+        today = now.astimezone(_tz(settings)[1]).date()
+        report = build(conn, settings, today - timedelta(days=PRICE_DAYS), today - timedelta(days=1), now, "day")
+        pump = [report["totals"][n] for n in ("floor", "dhw")]
+        kwh = sum(t["kwh"] for t in pump)
+        return sum(t["pln"] for t in pump) / kwh if kwh > 0 else None
+    except Exception:
+        logger.warning("Cena kWh pompy niedostępna", exc_info=True)
+        return None

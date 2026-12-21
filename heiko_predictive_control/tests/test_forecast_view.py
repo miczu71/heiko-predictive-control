@@ -25,7 +25,7 @@ def conn():
 
 @pytest.fixture(autouse=True)
 def price(monkeypatch):
-    monkeypatch.setattr(forecast_view.cop_trend, "pump_price", lambda *a, **k: PRICE)
+    monkeypatch.setattr(forecast_view.costs, "pump_price", lambda *a, **k: PRICE)
 
 
 def fill(conn, days=DAYS, rate=1.5):
