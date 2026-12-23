@@ -1,0 +1,5 @@
+# Zależności testów. Pełny przebieg (z katalogu z tym plikiem):
+#   uv run --no-project --python 3.12 --with-requirements requirements-test.txt python -m pytest
+-r requirements.txt
+pytest
+pyyaml

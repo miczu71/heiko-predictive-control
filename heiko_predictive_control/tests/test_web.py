@@ -5,6 +5,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from heiko_predictive_control import cop_trend, forecast_view
+from heiko_predictive_control.main import _options_from_env
 from heiko_predictive_control import db as dbm
 from heiko_predictive_control import web
 from heiko_predictive_control.layout import EXAMPLE_PATH, parse
@@ -1319,3 +1321,21 @@ def test_dashboard_has_visible_errors_tile(client):
     html = client.get("/").get_data(as_text=True)
     assert 'id="errors-tile"' in html and not re.search(r'id="errors-tile"[^>]* hidden', html)
     assert 'id="errors-body"' in html and "static/pump_errors.js?v=" in html
+
+
+# ── Progi alertów COP i dryfu modelu w opcjach add-onu ───────────────────────────────────────────────
+@pytest.mark.parametrize("key, env, default", [("cop_drop_alert_pct", "COP_DROP_ALERT_PCT", cop_trend.DEFAULT_DROP_PCT),
+                                               ("model_drift_k", "MODEL_DRIFT_K", forecast_view.DEFAULT_DRIFT_K)])
+def test_alert_thresholds_seeded_as_numbers_and_null_restores_default(tmp_path, monkeypatch, key, env, default):
+    for raw in (None, "", "null", "x"):
+        if raw is None:
+            monkeypatch.delenv(env, raising=False)
+        else:
+            monkeypatch.setenv(env, raw)
+        assert _options_from_env()[key] == default
+    monkeypatch.setenv(env, "2.5")
+    assert _options_from_env()[key] == 2.5
+    monkeypatch.delenv(env)
+    saved = {}
+    resp = _recording_client(tmp_path, saved).post("/api/settings", json={key: None})
+    assert resp.status_code == 200 and saved == {key: default}

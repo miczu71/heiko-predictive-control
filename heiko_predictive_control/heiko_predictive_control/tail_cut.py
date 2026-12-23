@@ -25,7 +25,7 @@ from . import db as dbm
 from . import experiments, ha_client
 from .experiments import _iso
 from .cycle import _DEFAULT_MODE, _DEFAULT_WATER_TEMP, DEFAULT_WATER_TARGET_ENTITY
-from .g13_exec import _min_room, _num
+from .g13_exec import _min_room
 from .heating_runs import HEATING_CODE
 
 logger = logging.getLogger(__name__)
@@ -128,7 +128,7 @@ def run(conn, settings: dict, now: datetime, *, get_state=ha_client.get_state, g
 def _end_cut(settings: dict, st: dict, now: datetime, cut_at: datetime, reason: str) -> None:
     st["forced"] = False
     st.pop("alerted_at", None)
-    st["pause_until"] = _iso(cut_at + timedelta(minutes=_num(settings, "tail_min_pause_min", 30)))
+    st["pause_until"] = _iso(cut_at + timedelta(minutes=dbm.settings_float(settings, "tail_min_pause_min", 30)))
     st["last"] = {"ts": _iso(now), "reason": reason}
 
 
@@ -168,11 +168,11 @@ def _run(conn, settings, now, st, get_state, get_numeric, writer, notify, sleep)
     if st.get("forced"):
         cut_at = datetime.fromisoformat(st["cut_at"]) if st.get("cut_at") else None
         room = _min_room(conn, now)
-        if cut_at is None or now - cut_at >= timedelta(minutes=_num(settings, "tail_dhw_hold_min", 2)):
+        if cut_at is None or now - cut_at >= timedelta(minutes=dbm.settings_float(settings, "tail_dhw_hold_min", 2)):
             reason = "koniec odcięcia"
         elif experiments.writing_test(conn) is not None:
             reason = "trwa test"
-        elif room is None or room < _num(settings, "tail_min_room_c", 20.5):
+        elif room is None or room < dbm.settings_float(settings, "tail_min_room_c", 20.5):
             reason = "pokój poniżej progu"
         elif not active(settings):
             reason = "tryb wyłączony"
@@ -198,7 +198,7 @@ def _run(conn, settings, now, st, get_state, get_numeric, writer, notify, sleep)
                 ("temperatura pokoi", room))
     _note_missing(st, [name for name, value in readings if value is None])
     if (work not in (None, HEATING_CODE) or mode not in (None, AUTO_CODE)
-            or (room is not None and room < _num(settings, "tail_min_room_c", 20.5))):
+            or (room is not None and room < dbm.settings_float(settings, "tail_min_room_c", 20.5))):
         st["tail_since"] = None                        # znany powód zeruje, nawet gdy inny odczyt się nie udał
         return None
     if None in (work, tc, setpoint, mode, room):
@@ -206,17 +206,17 @@ def _run(conn, settings, now, st, get_state, get_numeric, writer, notify, sleep)
     since_iso = st.get("tail_since")
     if since_iso and stale(st, now):
         since_iso = st["tail_since"] = None            # stary znacznik po przerwie w tickach — liczymy od nowa
-    if not since_iso and tc <= setpoint + _num(settings, "tail_margin_k", 0):
+    if not since_iso and tc <= setpoint + dbm.settings_float(settings, "tail_margin_k", 0):
         return None                                    # próg jeszcze nieprzekroczony; po starcie odliczania spadek Tc go nie zeruje
     since = datetime.fromisoformat(since_iso) if since_iso else now
     st["tail_since"], st["tail_seen"] = _iso(since), _iso(now)
     minutes = (now - since).total_seconds() / 60
-    if minutes < _num(settings, "tail_delay_min", 120):
+    if minutes < dbm.settings_float(settings, "tail_delay_min", 120):
         return None
 
     st["forced"], st["cut_at"], st["tail_since"] = True, _iso(now), None
     dbm.set_setting(conn, STATE_KEY, st)               # przed zapisem do pompy: po restarcie wiemy, że trzymamy CWU
-    pause = timedelta(minutes=_num(settings, "tail_min_pause_min", 30))
+    pause = timedelta(minutes=dbm.settings_float(settings, "tail_min_pause_min", 30))
     switched = _set_mode(conn, settings, "dhw", mode, now, get_state, writer, notify, sleep)
     if switched is None:                               # `forced` zostaje: następny tick wraca do Auto („trwa test”)
         st["last"] = {"ts": _iso(now), "reason": "przerwane: ruszył test"}
@@ -225,7 +225,7 @@ def _run(conn, settings, now, st, get_state, get_numeric, writer, notify, sleep)
         st["cuts"] = [*(st.get("cuts") or [])[-(CUTS_KEPT - 1):], _iso(now)]
         st["last"] = {"ts": _iso(now), "reason": "odcięto ogon"}
         experiments._notify(settings, f"Odcięto ogon grzania (Tc {tc:g}, nastawa {setpoint:g}, od {minutes:.0f} min). "
-                                      f"Powrót do Auto za {_num(settings, 'tail_dhw_hold_min', 2):g} min.", notify, TITLE)
+                                      f"Powrót do Auto za {dbm.settings_float(settings, 'tail_dhw_hold_min', 2):g} min.", notify, TITLE)
         return {"reason": "odcięto ogon", "tc": tc, "setpoint": setpoint, "wrote": True}
     experiments._notify(settings, "Pompa nie potwierdziła przełączenia na CWU przy odcinaniu ogona grzania — wracam do Auto.",
                         notify, TITLE)

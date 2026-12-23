@@ -48,14 +48,9 @@ def _known(st: dict) -> tuple:
     return st.get("last_written"), st.get("intent"), st.get("prev"), st.get("maybe")
 
 
-def _num(settings: dict, key: str, default: float) -> float:
-    value = settings.get(key)
-    return default if value is None else float(value)
-
-
 def _config(settings: dict) -> vacation.Config:
-    return vacation.Config(drop=int(_num(settings, "vacation_curve_drop", 2)),
-                           min_room_c=_num(settings, "vacation_min_room_c", 16.0))
+    return vacation.Config(drop=int(dbm.settings_float(settings, "vacation_curve_drop", 2)),
+                           min_room_c=dbm.settings_float(settings, "vacation_min_room_c", 16.0))
 
 
 def dhw_entity(settings: dict) -> str:
@@ -64,7 +59,7 @@ def dhw_entity(settings: dict) -> str:
 
 
 def dhw_target(settings: dict) -> int:
-    return max(experiments.DHW_MIN, min(experiments.DHW_MAX, int(_num(settings, "vacation_dhw_setpoint", 25))))
+    return max(experiments.DHW_MIN, min(experiments.DHW_MAX, int(dbm.settings_float(settings, "vacation_dhw_setpoint", 25))))
 
 
 def active(settings: dict, today: date) -> bool:

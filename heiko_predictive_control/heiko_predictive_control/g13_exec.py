@@ -36,16 +36,10 @@ def _known(st: dict) -> tuple:
     return st.get("last_written"), st.get("intent"), st.get("prev"), st.get("maybe")
 
 
-def _num(settings: dict, key: str, default: float) -> float:
-    """Opcja liczbowa; pusta (`None` po wyczyszczeniu pola w Opcjach) = wartość domyślna."""
-    value = settings.get(key)
-    return default if value is None else float(value)
-
-
 def _config(settings: dict) -> g13_peak.Config:
-    return g13_peak.Config(min_room_c=_num(settings, "g13_peak_min_room_c", 20.5),
-                           preheat_shift=_num(settings, "g13_peak_preheat_shift", 1.0),
-                           peak_shift=_num(settings, "g13_peak_peak_shift", -3.0))
+    return g13_peak.Config(min_room_c=dbm.settings_float(settings, "g13_peak_min_room_c", 20.5),
+                           preheat_shift=dbm.settings_float(settings, "g13_peak_preheat_shift", 1.0),
+                           peak_shift=dbm.settings_float(settings, "g13_peak_peak_shift", -3.0))
 
 
 def active(settings: dict) -> bool:

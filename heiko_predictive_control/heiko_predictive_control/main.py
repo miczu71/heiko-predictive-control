@@ -33,7 +33,10 @@ _FLOAT_KEYS = {
     "heiko_economy_band_day_c", "heiko_economy_band_night_c",
     "attic_comfort_target_c", "attic_economy_target_c",
     "heiko_room_target_c", "heiko_room_min_c", "heiko_water_min_c", "heiko_water_max_c",
+    "cop_drop_alert_pct", "model_drift_k",
 }
+# Pozostałe liczby bez env dostają 0; progi alertów muszą wtedy zachować domyślne z modułów.
+_FLOAT_DEFAULTS = {"cop_drop_alert_pct": cop_trend.DEFAULT_DROP_PCT, "model_drift_k": forecast_view.DEFAULT_DRIFT_K}
 _INT_KEYS = {
     "heiko_day_start_hour", "heiko_day_end_hour", "heiko_write_throttle_min",
     "attic_work_start_hour", "attic_work_end_hour", "attic_preheat_lead_min",
@@ -102,10 +105,11 @@ def _options_from_env() -> dict:
     for key in _BOOL_KEYS:
         opts[key] = _env_bool(key.upper(), False)
     for key in _FLOAT_KEYS:
+        default = _FLOAT_DEFAULTS.get(key, 0.0)
         try:
-            opts[key] = float(_env(key.upper(), "0") or 0)
+            opts[key] = float(_env(key.upper()) or default)
         except ValueError:
-            opts[key] = 0.0
+            opts[key] = default
     for key in _INT_KEYS:
         try:
             opts[key] = int(_env(key.upper(), "0") or 0)

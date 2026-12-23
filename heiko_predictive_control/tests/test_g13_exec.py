@@ -637,3 +637,10 @@ def test_g13_waits_until_vacation_returns_curve(conn, settings):
     assert pump.calls == [] and state(conn) == before
     dbm.set_setting(conn, "vacation_state", {"base": None})
     assert go(conn, pump, at(17, 5), settings=settings) is not None
+
+
+def test_settings_float_missing_or_none_is_default():
+    assert dbm.settings_float({}, "k", 1.5) == 1.5
+    assert dbm.settings_float({"k": None}, "k", 1.5) == 1.5
+    assert dbm.settings_float({"k": "2"}, "k", 1.5) == 2.0
+    assert dbm.settings_float({"k": 0}, "k", 1.5) == 0.0

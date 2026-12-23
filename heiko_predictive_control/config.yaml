@@ -93,6 +93,9 @@ options:
   # Wspólne
   cycle_interval_min: 15
   notify_service: ""
+  # Alert spadku COP tydzień do tygodnia (%) i alert „dom stygnie szybciej niż model” (°C w 3 h)
+  cop_drop_alert_pct: 15.0
+  model_drift_k: 1.5
   # Doradca (D2) — propozycje bez zapisu do pompy. Puste comfort_min_entities = wszystkie strefy dzienne liczą się do minimum.
   comfort_min_entities: ""
   advisor_lens: "żaden"
@@ -159,6 +162,8 @@ schema:
   attic_active_profile: "list(komfort|ekonomia)"
   cycle_interval_min: int
   notify_service: str?
+  cop_drop_alert_pct: float
+  model_drift_k: float
   comfort_min_entities: str?
   advisor_lens: str?
   advisor_notify_service: str?

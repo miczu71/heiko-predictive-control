@@ -386,6 +386,12 @@ def get_all_settings(conn: sqlite3.Connection) -> dict[str, Any]:
     return out
 
 
+def settings_float(settings: dict, key: str, default: float) -> float:
+    """Opcja liczbowa; brak albo `None` (po wyczyszczeniu pola w Opcjach) = wartość domyślna."""
+    value = settings.get(key)
+    return default if value is None else float(value)
+
+
 def set_setting(conn: sqlite3.Connection, key: str, value: Any) -> None:
     conn.execute(
         "INSERT INTO settings (key, value) VALUES (?, ?) "

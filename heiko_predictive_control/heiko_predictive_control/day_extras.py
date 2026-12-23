@@ -7,7 +7,7 @@ import math
 from datetime import date, datetime, time, timezone
 
 from . import comfort
-from .g13_exec import _num
+from . import db as dbm
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +59,7 @@ def _room_name(entity: str, house, get_state) -> str:
 
 def _temps(settings: dict, house, now: datetime, get_state, get_history) -> tuple[dict, bool]:
     out = {"outdoor": [], "room": [], "room_name": None,
-           "min_room_c": _num(settings, "g13_peak_min_room_c", 20.5)}
+           "min_room_c": dbm.settings_float(settings, "g13_peak_min_room_c", 20.5)}
     outdoor = settings.get("outdoor_temp_entity") or ""
     rooms = comfort.min_room_entities(settings)
     entities = [e for e in (outdoor, *rooms) if e]

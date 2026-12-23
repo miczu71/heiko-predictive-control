@@ -15,8 +15,7 @@ import logging
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from . import costs, day_anomaly, floor_learn, floor_model, ha_client, season, vacation
-from . import db as dbm
+from . import costs, day_anomaly, episode, floor_learn, floor_model, ha_client, season, vacation
 from .day_summary import _tz
 from .savings import MIN_TEMP_SAMPLES
 
@@ -201,23 +200,9 @@ def drift_check(conn, settings: dict, now: datetime, notify=ha_client.notify) ->
         return None
     total = sum(errs)
     threshold = _threshold(settings)
-    active = bool((dbm.get_setting(conn, STATE_KEY) or {}).get("active"))
-    if total >= -threshold:
-        if active:
-            dbm.set_setting(conn, STATE_KEY, {"active": False})
-        return None
-    if active:
-        return None
     title = "Heiko: dom stygnie szybciej niż model"
     msg = (f"Przez ostatnie {DRIFT_WINDOW_H} h temperatura w domu spadła o {-total:.1f} °C więcej, niż przewiduje model "
            f"podłogówki (próg {threshold:g} °C). Sprawdź okna, wentylację i nastawy.")
-    service = settings.get("notify_service", "")
-    if not service:
-        logger.warning("Dryf modelu: brak notify_service, bez powiadomienia (ponowię po ustawieniu usługi): %s", msg)
-        return None
-    if not notify(service, title, msg):
-        logger.warning("Dryf modelu: powiadomienie nie wyszło, ponowię przy następnym przebiegu: %s", msg)
-        return None
-    dbm.set_setting(conn, STATE_KEY, {"active": True})
-    logger.warning("Dryf modelu%s: %s", "" if service else " (brak notify_service, bez powiadomienia)", msg)
-    return {"sum_c": round(total, 2), "samples": len(errs)}
+    sent = episode.alert(conn, STATE_KEY, not total >= -threshold, title, msg,
+                         settings.get("notify_service", ""), notify, "Dryf modelu", logger)
+    return {"sum_c": round(total, 2), "samples": len(errs)} if sent else None

@@ -9,9 +9,7 @@ import logging
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from . import analysis, costs
-from . import db as dbm
-from . import ha_client
+from . import analysis, costs, episode, ha_client
 from .day_summary import _tz
 from .kpi import outdoor_class
 
@@ -138,23 +136,9 @@ def check(conn, settings: dict, now: datetime, notify=ha_client.notify) -> dict 
     if not last or last["drop_pct"] is None:
         return None
     threshold = _threshold(settings)
-    active = bool((dbm.get_setting(conn, STATE_KEY) or {}).get("active"))
-    if last["drop_pct"] <= threshold:
-        if active:
-            dbm.set_setting(conn, STATE_KEY, {"active": False})
-        return None
-    if active:
-        return None
     title = f"Heiko: spadek COP o {last['drop_pct']:.0f} %"
     msg = (f"Tydzień {last['week']}: indeks COP {last['index']:.2f} (1,00 = typowo), "
            f"spadek {last['drop_pct']:.1f} % wobec poprzedniego tygodnia (próg {threshold:g} %).")
-    service = settings.get("notify_service", "")
-    if not service:
-        logger.warning("Spadek COP: brak notify_service, bez powiadomienia (ponowię po ustawieniu usługi): %s", msg)
-        return None
-    if not notify(service, title, msg):
-        logger.warning("Spadek COP: powiadomienie nie wyszło, ponowię przy następnym przebiegu: %s", msg)
-        return None
-    dbm.set_setting(conn, STATE_KEY, {"active": True})
-    logger.warning("Spadek COP%s: %s", "" if service else " (brak notify_service, bez powiadomienia)", msg)
-    return last
+    sent = episode.alert(conn, STATE_KEY, not last["drop_pct"] <= threshold, title, msg,
+                         settings.get("notify_service", ""), notify, "Spadek COP", logger)
+    return last if sent else None
