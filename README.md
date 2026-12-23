@@ -145,7 +145,7 @@ stan przełączników). Wzorzec add-onu spójny z innymi add-onami tego domu
 (`fuel_tracker`, `pv_roi_tracker`, `nokia_tracker`).
 
 ```
-pip install -r heiko_predictive_control/requirements.txt pytest pyyaml
+pip install -r heiko_predictive_control/requirements-test.txt
 cd heiko_predictive_control && pytest
 ```
 

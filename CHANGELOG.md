@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.39.0] - 2026-12-23 — Poprawki sterowania, liczb i komunikatów
+
+### Sterowanie pompą
+- Naprawione (Fixed): po wyłączeniu urlopu G13 nie rusza krzywej, dopóki urlop jej nie oddał.
+- Naprawione (Fixed): odcinanie ogona nie nadpisuje ręcznie zmienionego trybu przy powrocie do Auto; czekanie na potwierdzenie trybu nie blokuje już testów, a test uruchomiony w tym czasie wstrzymuje dalsze zapisy.
+- Zmienione (Changed): na urlopie nastawa CWU zmieniona z zewnątrz jest przywracana najwyżej raz na dobę, z powiadomieniem.
+- Zmienione (Changed): definicja testu z własnym `abort.sustained_cold` jest odrzucana (działa próg globalny).
+
+### Dane i testy
+- Naprawione (Fixed): zapis do pompy trafia do dziennika przed wysłaniem, więc awaria w trakcie nie wygląda jak ręczna zmiana.
+- Naprawione (Fixed): test ogona A/B nie rozstrzyga, gdy w żadnej dobie wariantu nie odcięto ogona; pokrycie doby w kWh/stopniodzień liczone z faktycznych odstępów danych; koszt „dziś” sumuje udział PV z wierszy.
+- Naprawione (Fixed): uszkodzona definicja testu nie przerywa ticku ani G13 — test kończy się z przywróceniem nastaw.
+- Dodane (Added): retencja historii źródeł energii baterii (30 dni).
+
+### Panel i powiadomienia
+- Naprawione (Fixed): powiadomienie o niepotwierdzonym zapisie nazywa właściwe źródło (urlop, G13, test); analiza CWU podaje nazwę bieżącej taryfy; zakładka Opcje pokazuje powód błędu zapisu, a wyczyszczone pole liczbowe wraca do wartości domyślnej.
+- Dodane (Added): przypomnienie co godzinę o nieudanym powrocie do Auto; informacja na kaflu ogona, którego odczytu brakuje; „od kiedy jest podział na źródła” także dla podłogi i AC.
+- Dodane (Added): opcje `cop_drop_alert_pct` i `model_drift_k` w konfiguracji add-onu i w zakładce Opcje.
+- Zmienione (Changed): `cycle_interval_min` przyjmuje 1–60.
+
 ## [0.38.0] - 2026-12-21 — Błędy pompy, degradacja COP, oszczędności trybów, prognoza
 
 - Dodane (Added): kafel „Błędy pompy” na Pulpicie — aktywne kody błędów z opisami (tylko odczyt).
