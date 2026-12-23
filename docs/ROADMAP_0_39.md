@@ -30,6 +30,28 @@ testy w `heiko_predictive_control/tests/`.
 15. Czekanie 2×70 s poza `experiments._lock`: ogon dostaje własną blokadę, wspólna tylko na zapis i bazę. Po
     ponownym wzięciu blokady: ruszył test → żadnych dalszych zapisów trybu (test na ten przypadek).
 
+**Wykonawca E1** (sonnet-worker, jedna paczka, „ryzyko”: zapisy do pompy). Ścieżki od `heiko_predictive_control/`.
+- Pliki: `heiko_predictive_control/{g13_exec,vacation_exec,tail_cut}.py`, `heiko_predictive_control/testkit/schema.py`
+  i testy tych modułów w `tests/`. Każdy punkt 1–4, 15: najpierw test czerwony, potem poprawka.
+- 1: `g13_exec._run` przy `vacation_state.base != None` nic nie robi (też przy wyłączonym G13). Klucz z bazy
+  (import `vacation_exec` z `g13_exec` byłby cykliczny).
+- 2: `_return_to_auto`: `raw` trybu znany i różny od kodów `dhw`/`auto` → bez zapisu; `forced`/`alerted` False,
+  `pause_until` jak po udanym powrocie, `last.reason` mówi o ręcznej zmianie. Dotyczy też `recover_on_start`.
+- 3: `vacation_exec`: `dhw_active`, odczyt CWU != `dhw_target()`, brak `restore_pending("dhw")`, brak testu
+  piszącego, brak wiersza CWU czekającego na potwierdzenie → jeden zapis na dobę przez `_dhw_write`
+  + powiadomienie; dzień zapisywany w stanie PRZED zapisem, klucz w `_DHW_KEYS`; błąd zapisu też zużywa dobę.
+- 4: `testkit/schema.py`: niepusty `abort.sustained_cold` → błąd walidacji (działa próg globalny); `{}` przechodzi.
+  W żywej bazie żadna definicja go nie ma (sprawdzone 23.12).
+- 15: `tail_cut`: własna blokada na całe `run`/`recover_on_start`; `experiments._lock` zwolniona na czas `sleep`
+  w `_set_mode` i wzięta z powrotem (także po wyjątku). Test, który RUSZYŁ w trakcie czekania → żadnych dalszych
+  zapisów trybu (ani drugiej próby, ani awaryjnego `auto`); wiersz dziennika nie zostaje z NULL. Test, który
+  trwał już przed zapisem (powód „trwa test”), nie blokuje powrotu do Auto.
+- Komenda: `python3 -m pytest tests/test_tail_cut.py tests/test_g13_exec.py tests/test_vacation_exec.py
+  tests/test_testkit_schema.py tests/test_testkit_defs.py tests/test_testkit_compat.py tests/test_experiments.py
+  tests/test_no_pump_writes.py tests/test_main_wiring.py -q --basetemp=<scratchpad>/e1` (z katalogu `heiko_predictive_control`).
+- DONE: komenda zielona; raport: dla każdego punktu test i czy był czerwony przed poprawką, liczba testów z pytest.
+- NIE RÓB: punktów 5–14 i 16–19, wersji/CHANGELOG, commitów, pushy, nowych miejsc zapisu do pompy.
+
 **E2. Dane i testy** (`experiments.py`, `testkit/`, `costs.py`, `telemetry.py`)
 5. Wiersz `pump_writes` powstaje przed wywołaniem HA (bez potwierdzenia), po błędzie `ok=0`; po awarii rozstrzyga
    go zwykłe potwierdzanie. Sprawdzić, że obejmuje też tryb pompy (ogon potwierdza sam).
