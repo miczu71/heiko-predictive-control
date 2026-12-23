@@ -132,6 +132,28 @@ testy w `heiko_predictive_control/tests/`.
     i `model_drift_k` w `config.yaml` wg wzorca sąsiednich. Cache `cop_trend.section` i N+1: najpierw pomiar czasu
     widoku; zmiana tylko gdy > 200 ms, inaczej „nie warto” w ROADMAP.
 
+**Pomiar E4 (23.12, przed zmianą).** `cop_trend.section` 1,7 s, ale liczy się tylko w tle (widok czyta gotowy raport
+z bazy, `/api/report` ≈ narzut HTTP) → cache nie warto. `savings.build` 1,2–1,7 s i `forecast_view.build` 1,3–1,8 s:
+to nie N+1 (100–170 zapytań SQL, ≈ 0,1 s), czas idzie na agregację w Pythonie w `costs.build`, a wynik trzyma cache
+warstwy web → N+1 nie warto. Bez zmian w kodzie.
+
+**Wykonawca E4** (sonnet-worker, jedna paczka). Ścieżki od `heiko_predictive_control/`.
+- 18: nowy `requirements-test.txt` (`-r requirements.txt`, `pytest`, `pyyaml`); `requirements.txt` i `Dockerfile` bez zmian.
+  Pełny przebieg: `uv run --no-project --python 3.12 --with-requirements requirements-test.txt python -m pytest`
+  — komendę dopisać komentarzem w tym pliku.
+- 19a: `db.settings_float(settings, key, default)` (`None`/brak → domyślna) zamiast `_num` w `g13_exec.py`
+  i `vacation_exec.py`; `day_extras.py` importuje z `db`.
+- 19b: nowy `heiko_predictive_control/episode.py` — wspólna końcówka `cop_trend.check` i `forecast_view.drift_check`
+  (koniec epizodu, jedno powiadomienie, brak `notify_service` albo nieudane powiadomienie → ponowienie). Treści
+  powiadomień i logów, klucze stanu i zwracane wartości bez zmian. `comfort.py` bez zmian.
+- 19c: opcje `cop_drop_alert_pct` i `model_drift_k` wg wzorca sąsiednich: `config.yaml` (options + schema `float`,
+  z komentarzem), `run.sh`, `main._options_from_env`; domyślne = `DEFAULT_DROP_PCT` / `DEFAULT_DRIFT_K`.
+  Testy: seed daje liczby, `null` z Opcji wraca do domyślnej.
+- Komenda (z `heiko_predictive_control/`): pełny przebieg z 18 dla plików pasujących do
+  `rooms|g13|vacation|cop_trend|forecast|day_extras|web|main_wiring|no_pump|db`, z `--basetemp=<scratchpad>/e4`.
+- DONE: komenda zielona razem z `test_rooms.py`; raport: pliki per punkt, liczba testów z pytest.
+- NIE RÓB: wersji/CHANGELOG, commitów, pushy, zmian w zapisach do pompy, cache ani przeróbek `costs.build`.
+
 **E5. Wydanie** (bez dodatkowych pytań): pełne testy → `simplify` → `code-review` → `release` 0.39.0
 (`heiko_predictive_control/config.yaml`, CHANGELOG, opublikowane wydanie, aktualizacja w Supervisorze z backupem
 add-onu; nie w 23:30–00:30).
