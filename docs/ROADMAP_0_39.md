@@ -162,3 +162,7 @@ Powrót do 0.38.0 z backupu add-onu (obejmuje bazę); w repo `git revert` commit
   - Do raportu końcowego: po awarii zapisu, którego pompa nie przyjęła, test nie ponawia kroku, tylko po
     10 min przerywa z przywróceniem; `BaseException` bez restartu nadal może dać „ręczną zmianę”;
     `_abort_corrupt` przy braku odczytu przywraca bez sprawdzenia ręcznej zmiany.
+- E3 (2026-12-23): zrobione — punkty 9–14 (commit 2ba59d4). 1243 testy modułów zielone, po poprawce nazw w
+  komunikacie przywrócenia `test_experiments.py` 198 zielonych, verifier APPROVE. Testy E3 pisane razem z poprawką
+  (bez czerwonego przebiegu). Panel w przeglądarce do sprawdzenia w E5. Następny: E4.
+  - Do raportu końcowego: po zapisie pustego pola w Opcjach domyślna wartość pojawia się dopiero po przeładowaniu.
