@@ -97,6 +97,35 @@ testy w `heiko_predictive_control/tests/`.
 13. Brak encji potrzebnej do odcinania: ostrzeżenie w logu i stan na kaflu (raz, nie co minutę).
 14. „Od kiedy jest podział na źródła” także dla podłogi i AC.
 
+**Wykonawca E3** (sonnet-worker, jedna paczka). Ścieżki od `heiko_predictive_control/`.
+- Pliki: `heiko_predictive_control/{experiments,advisor,tail_cut,tail_cut_view,costs,web,main,db}.py`,
+  `analyzers/{__init__,dhw}.py`, `static/{app,options,koszty,tail_cut}.js` i testy w `tests/`. Każdy punkt z testem.
+- 9: `_confirm_writes` — tytuł i treść według źródła wiersza. `test_id` niepuste → tytuł `_title(<wiersz testu>)`
+  (także slot 52 i CWU, dziś „Doradca”/„tryb urlopowy”), treść „przywrócenia …” jak dziś. `test_id` puste,
+  przesunięcie: id == `vacation_state.last_write_id` → urlop (`vacation_exec` TITLE, „tryb urlopowy”);
+  == `g13_peak_state.last_write_id` → G13 (`g13_exec.TITLE`); inne → „Heiko: zapis do pompy”, bez nazwy trybu.
+  CWU bez testu → urlop; slot 52 bez testu → Doradca. Stałe bez importu cyklicznego.
+- 10: `dhw_peak_share` oddaje też `tariff` (nazwa z `feed` z próbki w szczycie, najnowszej); `analyzers/dhw.py`
+  pisze „szczyt <nazwa>”, a bez nazwy „szczyt taryfy”. Żadnego „G12w” na sztywno w tekście.
+- 11: `HPC.postJSON` przy błędzie dołącza `errors` z odpowiedzi; `options.js` pokazuje powód i nie kasuje komunikatu
+  błędu po 3 s. Puste pole liczbowe wysyła `null`; serwer: `null` = powrót do domyślnej — wartość z opcji add-onu
+  (`_options_from_env`, ta sama co seed), a gdy klucza tam nie ma, usunięcie wiersza z `settings`. Dotyczy tylko
+  kluczy liczbowych (`SETTING_RANGES` i liczbowe opcje add-onu); `null` dla innych kluczy → błąd 400.
+- 12: `tail_cut`: zamiast `alerted` (bool) chwila ostatniego powiadomienia; nieudany powrót do Auto powiadamia
+  ponownie co 60 min, dopóki trwa. Po udanym powrocie/końcu cięcia znacznik znika. Sposób i liczba zapisów
+  trybu bez zmian.
+- 13: `tail_cut._run`: brakujący odczyt (tryb pracy, Tc, nastawa wody, tryb pompy, temperatura pokoi) trafia do
+  stanu `missing` także wtedy, gdy inny powód zeruje licznik; `logger.warning` tylko przy zmianie listy, po
+  powrocie odczytów lista znika (tak samo przy wyłączonym trybie i w czasie testu). `tail_cut_view` oddaje
+  `missing`, kafel (`tail_cut.js`) w stanie „czuwa” pisze, którego odczytu brak. Logika cięcia bez zmian.
+- 14: `costs._coverage`: `sources_from` także dla `floor` (`v` ≥ 2) i `ac` (`v` ≥ 4); `koszty.js` pokazuje je jak CWU.
+- Komenda (z `heiko_predictive_control/`): `python3 -m pytest $(ls tests/test_*.py | grep -E
+  'experiments|testkit|advisor|tail|ogon|costs|weekly|web|g13|vacation|_js|no_pump|main_wiring|dhw_slot')
+  -q --basetemp=<scratchpad>/e3`.
+- DONE: komenda zielona; raport: dla każdego punktu 9–14 pliki i test, liczba testów z pytest.
+- NIE RÓB: punktów 18–19, wersji/CHANGELOG, commitów, pushy, nowych miejsc zapisu do pompy, zmian kiedy i co
+  add-on zapisuje do pompy.
+
 **E4. Porządki**
 18. `pyyaml` w zależnościach testów, tak by `test_rooms.py` działał w pełnym przebiegu.
 19. `settings_float` zamiast dwóch `_num`; wspólny alert epizodu (bez zmiany treści); opcje `cop_drop_alert_pct`
