@@ -203,3 +203,8 @@ Powrót do 0.38.0 z backupu add-onu (obejmuje bazę); w repo `git revert` commit
     zostać nadpisana; ręczna zmiana trybu kończy cięcie bez powiadomienia; `_abort_corrupt` bez odczytu przywraca
     bazę; G13 stoi bez komunikatu, dopóki `vacation_state.base` nieoddane; sierota zapisu trybu bez ostrzeżenia w logu;
     po wyczyszczeniu pola w Opcjach wartość widać po przeładowaniu; `costs.build` liczone dwa razy.
+- E5b (2026-12-23): zrobione — 0.39.0 wydane i zainstalowane z backupem add-onu. Na żywo: opcje `cop_drop_alert_pct`/`model_drift_k`
+  (15 / 1,5) przeszły walidację i są w Opcjach; Koszty i Pulpit (390 px, kafel ogona) bez błędów konsoli; log bez ERROR,
+  jedyne WARNING (timeout HA API, 16:48) sprzed aktualizacji; od aktualizacji zero zapisów do pompy. Test P0 A/B (id 17)
+  przetrwał restart, pierwszy krok 24.12 00:00. Urlop i cięcie ogona na żywo nieaktywne — potwierdzają je testy.
+  **Roadmapa zamknięta.**
