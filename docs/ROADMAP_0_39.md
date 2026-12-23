@@ -62,6 +62,33 @@ testy w `heiko_predictive_control/tests/`.
 17. Uszkodzony `def_json` nie przerywa ticku ani G13: log, jedno powiadomienie, test zakończony z przywróceniem
     nastaw z dziennika.
 
+**Wykonawca E2** (sonnet-worker, jedna paczka, „ryzyko”: dziennik zapisów do pompy). Ścieżki od `heiko_predictive_control/`.
+- Pliki: `heiko_predictive_control/{experiments,costs,day_summary,telemetry}.py`, `testkit/{engine,measures}.py`,
+  w `tail_cut.py` tylko to, co wymusi punkt 5, i testy w `tests/`. Każdy punkt 5–8, 16, 17: najpierw test czerwony.
+- 5: `_write` i `_write_mode`: wiersz (`ok=1`, `confirmed_at` NULL) zapisany i zacommitowany PRZED wywołaniem HA;
+  odmowa → `ok=0`; wyjątek writera → `ok=0` i wyjątek dalej; „supersede” jak dziś. Testy awarii w trakcie zapisu
+  (writer rzuca `BaseException`): pompa przyjęła i nie przyjęła — test A/B kończy się powrotem do wartości
+  wyjściowej, nie „ręczną zmianą”. `_confirm_writes` dla `MODE_WRITE_ID`: bez odczytu HA i bez powiadomienia,
+  po `CONFIRM_MIN` → `NO_CONFIRMATION` (ogon potwierdza sam; zostają tylko sieroty po awarii).
+- 6: wariant z `tail_cut_enabled` i niepustym `tail_cuts.per_day` samych zer → `verdict.winner` None,
+  `confidence` None, powód „w żadnej dobie wariantu … nie odcięto ogona”. Ostrzeżenie o dobach bez cięcia już jest.
+- 7: `_outdoor_coverage`: krok = mediana odstępów wszystkich cykli heiko w oknie (ograniczona do 1–60 min),
+  nie `cycle_interval_min`; mniej niż 2 cykle → 0.
+- 8: `day_summary.public` oddaje też `pv_kwh` i `pv_known_kwh`; `costs._from_public` sumuje z nich
+  (bez mnożenia `pv_share × kwh`).
+- 16: `telemetry.apply_retention` kasuje też `battery_mix` starsze niż 30 dni (stała; `ts` to naiwny czas
+  lokalny; test pilnuje, że ≥ `dhw_cycles.BACKFILL_DAYS` + 1).
+- 17: `engine.frozen_def` przy uszkodzonym `tests.def_json` (zły JSON albo nie obiekt) nie rzuca: definicja jak dla
+  starego wiersza + `corrupt: True`. Trwający test z taką definicją (`tick`, `recover_on_start`, `abort`): cel
+  wyprowadzony z encji w `pump_writes` tego testu, zastępcza definicja zapisana do `def_json`, potem zwykłe
+  przerwanie z przywróceniem (`_abort`; odczyt niebędący wartością testu → `_abort_manual`, bez zapisu),
+  jedno powiadomienie. Test bez zapisów → samo zakończenie. G13, ogon i panel działają dalej.
+- Komenda (z `heiko_predictive_control/`): `python3 -m pytest $(ls tests/test_*.py | grep -E
+  'experiments|testkit|testdefs|costs|day_summary|telemetry|tail|ogon|g13|vacation_exec|web|no_pump|main_wiring')
+  -q --basetemp=<scratchpad>/e2`.
+- DONE: komenda zielona; raport: dla każdego punktu test i czy był czerwony przed poprawką, liczba testów z pytest.
+- NIE RÓB: punktów 9–14 i 18–19, wersji/CHANGELOG, commitów, pushy, nowych miejsc zapisu do pompy.
+
 **E3. Panel i powiadomienia**
 9. Tytuł i treść powiadomień o niepotwierdzonym zapisie według źródła (urlop / G13 / test).
 10. `analyzers/dhw.py`: nazwa taryfy z danych, nie „G12w”.
