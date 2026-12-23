@@ -91,3 +91,12 @@ Powrót do 0.38.0 z backupu add-onu (obejmuje bazę); w repo `git revert` commit
 
 ## Status
 - E0 (2026-12-23): zrobione — plan zapisany w repo. Następny: E1.
+- E1 (2026-12-23): zrobione — punkty 1, 2, 3, 4, 15; wszystkie odtworzone testem; 512 testów modułów zielonych,
+  verifier APPROVE. Na żywo dopiero po wydaniu (E5). Następny: E2.
+  - W E2 przy punkcie 5: `_confirm_writes` ma pomijać `MODE_WRITE_ID` (po zwolnieniu blokady `tick` widzi wiersz
+    trybu z NULL i pyta HA o nieistniejącą encję).
+  - Przed E5: sprawdzić pełny zestaw testów — verifier: z `--ignore=tests/test_rooms.py` nie skończył się w 600 s
+    (nieustalone, czy wolny, czy wisi, i czy tak samo przed E1).
+  - Poza zakresem, do raportu końcowego: ręczna zmiana trybu w czasie czekania nadal może zostać nadpisana
+    (druga próba w `_set_mode`, awaryjne `auto` po niepotwierdzonym CWU); po wyłączeniu urlopu test `coexist`
+    wstrzymuje G13 do końca testu; niepotwierdzony startowy zapis CWU zużywa dobowe przywrócenie.
