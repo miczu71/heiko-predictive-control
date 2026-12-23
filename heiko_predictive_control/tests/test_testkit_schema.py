@@ -419,3 +419,8 @@ def test_tail_cut_override_on_with_empty_writes_is_allowed():
     d["arms"]["A"]["overrides"]["tail_cut_enabled"] = True
     d["arms"]["A"]["writes"] = []
     assert validate(d) == []
+
+
+def test_custom_sustained_cold_threshold_rejected():
+    has_error(copy_def(abort={"sustained_cold": {"min_c": 18}}), "abort.sustained_cold")
+    assert validate(copy_def(abort={"sustained_cold": {}})) == []

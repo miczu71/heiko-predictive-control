@@ -384,3 +384,113 @@ def test_no_collision_with_g13(conn):
     out = g13_exec.run(conn, g13_settings, at(46), get_numeric=lambda e: -3.0, writer=lambda *a: True, notify=pump.notify)
     assert out is None                                   # G13 dalej czeka na własne potwierdzenie
     assert [r[4] for r in rows(conn)] == [None, at(45).isoformat(timespec="seconds")]
+
+
+# ── ręczna zmiana trybu w trakcie odcięcia ─────────────────────────────────────────────────────────
+
+def test_manual_mode_change_while_forced_is_not_overwritten(conn):
+    pump = Pump()
+    cut(conn, pump)
+    pump.mode = 1                                        # ktoś wybrał inny tryb
+    out = go(conn, pump, at(47))
+    assert pump.calls == ["dhw"] and pump.mode == 1 and out["wrote"] is False
+    st = state(conn)
+    assert st["forced"] is False and st["alerted"] is False
+    assert st["pause_until"] == (at(45) + timedelta(minutes=30)).isoformat()
+    assert "ręczn" in st["last"]["reason"]
+    assert go(conn, pump, at(48)) is None and pump.calls == ["dhw"]
+
+
+def test_manual_mode_change_before_restart_is_not_overwritten(conn):
+    pump = Pump(mode=1)
+    dbm.set_setting(conn, tail_cut.STATE_KEY, {"forced": True, "cut_at": at(0).isoformat()})
+    tail_cut.recover_on_start(conn, ON, at(5), get_state=pump.get_state, writer=pump.writer, notify=pump.notify,
+                              sleep=pump.sleep)
+    assert pump.calls == [] and state(conn)["forced"] is False
+
+
+# ── czekanie na ramkę bez wspólnej blokady ─────────────────────────────────────────────────────────
+
+def _start_test(conn):
+    conn.execute("INSERT INTO tests (kind, status, started, schedule, baseline) VALUES ('zapis', ?, ?, '[]', 0)",
+                 (ex.RUNNING, at(45).isoformat()))
+    conn.commit()
+
+
+def test_shared_lock_released_while_waiting_own_lock_held(conn):
+    pump = Pump()
+    seen = []
+
+    def sleep(seconds):
+        free = ex._lock.acquire(blocking=False)
+        if free:
+            ex._lock.release()
+        seen.append((free, tail_cut._lock.locked()))
+
+    pump.sleep = sleep
+    cut(conn, pump)
+    go(conn, pump, at(47))
+    assert seen == [(True, True), (True, True)]
+    assert not ex._lock.locked() and not tail_cut._lock.locked()
+
+
+def test_shared_lock_retaken_and_released_after_sleep_error(conn):
+    pump = Pump()
+
+    def sleep(seconds):
+        raise RuntimeError("przerwane czekanie")
+
+    pump.sleep = sleep
+    with pytest.raises(RuntimeError):
+        cut(conn, pump)
+    assert not ex._lock.locked() and not tail_cut._lock.locked()
+
+
+def test_test_started_while_waiting_for_dhw_stops_further_writes(conn):
+    pump = Pump(confirm=False)
+    pump.sleep = lambda s: _start_test(conn)
+    cut(conn, pump)
+    assert pump.calls == ["dhw"]                         # ani drugiej próby, ani awaryjnego auto
+    assert [r[4] for r in rows(conn)] == [ex.NO_CONFIRMATION]
+    assert state(conn)["forced"] is True                 # następny tick wraca do Auto („trwa test”)
+    pump.sleep = lambda s: None
+    pump.confirm = True
+    go(conn, pump, at(46))
+    assert pump.calls == ["dhw", "auto"] and state(conn)["forced"] is False
+
+
+def test_test_started_while_waiting_for_fallback_auto_stops_retry(conn):
+    pump = Pump(confirm=False)
+    pump.mode = 4
+    sleeps = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 3:                             # 2 × dhw bez potwierdzenia, trzecie czekanie to awaryjne auto
+            _start_test(conn)
+            pump.mode = 3
+
+    pump.sleep = sleep
+    cut(conn, pump)
+    assert pump.calls == ["dhw", "dhw", "auto"]
+    assert all(r[4] is not None for r in rows(conn))
+
+
+def test_test_started_while_waiting_for_auto_stops_retry_without_alert(conn):
+    pump = Pump()
+    cut(conn, pump)
+    notes = len(pump.notes)
+    pump.confirm = False
+    pump.sleep = lambda s: _start_test(conn)
+    go(conn, pump, at(47))
+    assert pump.calls == ["dhw", "auto"] and len(pump.notes) == notes
+    assert state(conn)["forced"] is True and rows(conn)[-1][4] == ex.NO_CONFIRMATION
+
+
+def test_test_running_before_write_does_not_block_return_retries(conn):
+    pump = Pump()
+    cut(conn, pump)
+    _start_test(conn)
+    pump.confirm = False
+    go(conn, pump, at(46))
+    assert pump.calls == ["dhw", "auto", "auto"]

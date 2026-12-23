@@ -630,3 +630,83 @@ def test_pending_dhw_restore_holds_dhw_but_not_the_curve(conn):
     dbm.set_setting(conn, vac.STATE_KEY, {"dhw_active": True})
     go(conn, pump, at(13), settings=OFF, confirm=False)
     assert pump.dhw_calls == [] and state(conn)["dhw_active"] is True
+
+
+# ── przywracanie nastawy CWU w trakcie urlopu (najwyżej raz na dobę) ───────────────────────────────
+
+def _entered(conn, pump):
+    go(conn, pump, at(12))
+    go(conn, pump, at(12, 5))                          # zapis startowy potwierdzony
+    assert pump.dhw_calls == [25]
+
+
+def test_dhw_changed_during_vacation_restored_once_a_day(conn):
+    pump = Pump(dhw=48.0)
+    _entered(conn, pump)
+    pump.dhw = 45.0
+    go(conn, pump, at(13))
+    assert pump.dhw_calls == [25, 25] and pump.dhw == 25
+    assert len(pump.notes) == 1 and "CWU" in pump.notes[0] and "45" in pump.notes[0]
+    assert state(conn)["dhw_fix_day"] == "2026-11-09"
+    go(conn, pump, at(13, 5))
+    pump.dhw = 50.0
+    go(conn, pump, at(18))
+    assert pump.dhw_calls == [25, 25] and len(pump.notes) == 1
+    go(conn, pump, at(8, day=10))
+    assert pump.dhw_calls == [25, 25, 25]
+
+
+def test_dhw_restore_rejected_consumes_day(conn):
+    pump = Pump(dhw=48.0)
+    _entered(conn, pump)
+    pump.dhw, pump.dhw_accept = 45.0, False
+    go(conn, pump, at(13))
+    go(conn, pump, at(13, 5))
+    assert pump.dhw_calls == [25, 25] and len(pump.notes) == 1 and "odrzuci" in pump.notes[0]
+    assert state(conn)["dhw_active"] is True and not state(conn).get("suspended_day")
+
+
+def test_dhw_restore_day_saved_before_write(conn):
+    pump = Pump(dhw=48.0)
+    _entered(conn, pump)
+    pump.dhw = 45.0
+    seen = []
+
+    def writer(domain, service, data):
+        seen.append(state(conn).get("dhw_fix_day"))
+        return pump.writer(domain, service, data)
+
+    room(conn, at(13), 21.5)
+    vac.run(conn, ON, at(13), get_numeric=pump.get_numeric, get_state=pump.get_state, writer=writer, notify=pump.notify,
+            away_call=pump.away_call)
+    assert seen == ["2026-11-09"]
+
+
+def test_dhw_restore_waits_for_pending_confirmation(conn):
+    pump = Pump(dhw=48.0, confirm=False)
+    go(conn, pump, at(12))
+    go(conn, pump, at(12, 5), confirm=False)
+    assert pump.dhw_calls == [25]
+
+
+@pytest.mark.parametrize("block", ["test", "restore_pending"])
+def test_dhw_restore_blocked_by_test(conn, block):
+    pump = Pump(dhw=45.0)
+    dbm.set_setting(conn, vac.STATE_KEY, {"dhw_active": True, "announced": "2026-11-09"})
+    if block == "test":
+        conn.execute("INSERT INTO tests (kind, status, started, schedule, baseline) VALUES ('zapis', 'w_toku', ?, '[]', 0)",
+                     (at(11).isoformat(),))
+        conn.commit()
+    else:
+        _pending_restore(conn, "d", DHW_DEF)
+    go(conn, pump, at(12), confirm=False)
+    assert pump.dhw_calls == [] and "dhw_fix_day" not in state(conn)
+
+
+def test_dhw_restore_day_cleared_after_vacation(conn):
+    pump = Pump(dhw=48.0)
+    _entered(conn, pump)
+    pump.dhw = 45.0
+    go(conn, pump, at(13))
+    go(conn, pump, at(14), settings=OFF)
+    assert pump.dhw == 48 and "dhw_fix_day" not in state(conn)

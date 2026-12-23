@@ -9,10 +9,15 @@ Moduł sam nie wywołuje usług HA: tryb zapisuje wyłącznie `experiments._writ
 zapisu to odczyt `raw_value` sensora `mode_setting` (nie `experiments._confirm_writes`), więc wiersz `pump_writes` zawsze
 dostaje `confirmed_at` albo `NO_CONFIRMATION`. Stan (odliczanie, `forced`, pauza, historia cięć) leży w `settings` i przeżywa
 restart add-onu; stan `forced` zapisujemy PRZED zapisem do pompy. Test uruchomiony przez usera, niski komfort pokoju albo
-wyłączenie opcji natychmiast przywracają Auto."""
+wyłączenie opcji natychmiast przywracają Auto.
+
+Blokady: własna `_lock` obejmuje cały przebieg; wspólną `experiments._lock` zwalniamy na czas czekania na ramkę, więc inne
+tryby i testy nie stoją. Test z zapisami, który ruszył w trakcie czekania, kończy zapisy trybu w tym przebiegu. Tryb inny
+niż CWU/Auto w trakcie odcięcia to ręczna zmiana — kończymy cięcie bez zapisu."""
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from datetime import datetime, timedelta
 
@@ -33,6 +38,7 @@ CONFIRM_WAIT_S = 70               # ramka pompy odświeża się co ~60 s
 ATTEMPTS = 2
 CUTS_KEPT = 60
 MAX_GAP_MIN = 15                  # dłuższa przerwa między tickami (restart, błędy odczytu) restartuje odliczanie
+_lock = threading.Lock()          # przebiegi ogona nie mogą się przeplatać; zawsze brana PRZED `experiments._lock`
 
 
 def active(settings: dict) -> bool:
@@ -67,10 +73,26 @@ def _save(conn, st: dict, before: dict) -> None:
         dbm.set_setting(conn, STATE_KEY, st)
 
 
+def _writing_test_id(conn) -> int | None:
+    test = experiments.writing_test(conn)
+    return None if test is None else test["id"]
+
+
+def _wait_for_frame(sleep) -> None:
+    """Czekanie na ramkę bez wspólnej blokady (wołający ją trzyma); wraca z blokadą także po wyjątku."""
+    experiments._lock.release()
+    try:
+        sleep(CONFIRM_WAIT_S)
+    finally:
+        experiments._lock.acquire()
+
+
 def _set_mode(conn, settings: dict, mode: str, old_code: int | None, now: datetime, get_state, writer, notify,
-              sleep) -> bool:
-    """Do 2 prób: zapis → odczekanie na ramkę → odczyt `raw_value`. Wiersz dziennika nigdy nie zostaje z NULL."""
+              sleep) -> bool | None:
+    """Do 2 prób: zapis → odczekanie na ramkę → odczyt `raw_value`. Wiersz dziennika nigdy nie zostaje z NULL.
+    None = brak potwierdzenia, a w trakcie czekania ruszył test z zapisami (dalszych zapisów nie ma)."""
     code = experiments.MODE_CODES[mode]
+    test_before = _writing_test_id(conn)
     for _ in range(ATTEMPTS):
         try:
             ok, row_id = experiments._write_mode(conn, old_code, mode, now, writer)
@@ -79,19 +101,21 @@ def _set_mode(conn, settings: dict, mode: str, old_code: int | None, now: dateti
             return False
         confirmed = False
         if ok:
-            sleep(CONFIRM_WAIT_S)
+            _wait_for_frame(sleep)
             confirmed = _raw(get_state, _mode_entity(settings)) == code
         conn.execute("UPDATE pump_writes SET confirmed_at = ? WHERE id = ?",
                      (_iso(now) if confirmed else experiments.NO_CONFIRMATION, row_id))
         conn.commit()
         if confirmed:
             return True
+        if _writing_test_id(conn) not in (None, test_before):
+            return None
     return False
 
 
 def run(conn, settings: dict, now: datetime, *, get_state=ha_client.get_state, get_numeric=ha_client.get_numeric_state,
         writer=None, notify=None, sleep=time.sleep) -> dict | None:
-    with experiments._lock:                            # tick testów, G13 i ogon nie mogą się przeplatać
+    with _lock, experiments._lock:                     # tick testów, G13 i ogon nie mogą się przeplatać
         before = dbm.get_setting(conn, STATE_KEY) or {}
         st = dict(before)
         try:
@@ -100,15 +124,25 @@ def run(conn, settings: dict, now: datetime, *, get_state=ha_client.get_state, g
             _save(conn, st, before)
 
 
+def _end_cut(settings: dict, st: dict, now: datetime, cut_at: datetime, reason: str) -> None:
+    st["forced"], st["alerted"] = False, False
+    st["pause_until"] = _iso(cut_at + timedelta(minutes=_num(settings, "tail_min_pause_min", 30)))
+    st["last"] = {"ts": _iso(now), "reason": reason}
+
+
 def _return_to_auto(conn, settings, st, now, get_state, writer, notify, sleep, reason: str) -> dict:
     cut_at = datetime.fromisoformat(st["cut_at"]) if st.get("cut_at") else now
     old = _raw(get_state, _mode_entity(settings))
+    if old not in (None, experiments.MODE_CODES["dhw"], AUTO_CODE):
+        reason = f"ręczna zmiana trybu (kod {old}) — bez powrotu do Auto"
+        _end_cut(settings, st, now, cut_at, reason)
+        return {"reason": reason, "wrote": False}
     ok = _set_mode(conn, settings, "auto", old, now, get_state, writer, notify, sleep)
     if ok:
-        st["forced"], st["alerted"] = False, False
-        st["pause_until"] = _iso(cut_at + timedelta(minutes=_num(settings, "tail_min_pause_min", 30)))
-        st["last"] = {"ts": _iso(now), "reason": reason}
+        _end_cut(settings, st, now, cut_at, reason)
         return {"reason": reason, "wrote": True}
+    if ok is None:
+        return {"reason": "przerwane: ruszył test", "wrote": False}
     if not st.get("alerted"):
         st["alerted"] = True
         experiments._notify(settings, "Nie udało się wrócić do trybu Auto po odcięciu ogona grzania — sprawdź pompę ręcznie, "
@@ -164,7 +198,11 @@ def _run(conn, settings, now, st, get_state, get_numeric, writer, notify, sleep)
     st["forced"], st["cut_at"], st["tail_since"] = True, _iso(now), None
     dbm.set_setting(conn, STATE_KEY, st)               # przed zapisem do pompy: po restarcie wiemy, że trzymamy CWU
     pause = timedelta(minutes=_num(settings, "tail_min_pause_min", 30))
-    if _set_mode(conn, settings, "dhw", mode, now, get_state, writer, notify, sleep):
+    switched = _set_mode(conn, settings, "dhw", mode, now, get_state, writer, notify, sleep)
+    if switched is None:                               # `forced` zostaje: następny tick wraca do Auto („trwa test”)
+        st["last"] = {"ts": _iso(now), "reason": "przerwane: ruszył test"}
+        return {"reason": "przerwane: ruszył test", "wrote": False}
+    if switched:
         st["cuts"] = [*(st.get("cuts") or [])[-(CUTS_KEPT - 1):], _iso(now)]
         st["last"] = {"ts": _iso(now), "reason": "odcięto ogon"}
         experiments._notify(settings, f"Odcięto ogon grzania (Tc {tc:g}, nastawa {setpoint:g}, od {minutes:.0f} min). "
@@ -183,7 +221,7 @@ def _run(conn, settings, now, st, get_state, get_numeric, writer, notify, sleep)
 def recover_on_start(conn, settings: dict, now: datetime, *, get_state=ha_client.get_state, writer=None, notify=None,
                      sleep=time.sleep) -> dict | None:
     """Po restarcie add-onu: jeśli trzymaliśmy CWU (`forced`), wracamy do Auto; bez `forced` nic nie zapisujemy."""
-    with experiments._lock:
+    with _lock, experiments._lock:
         before = dbm.get_setting(conn, STATE_KEY) or {}
         st = dict(before)
         if not st.get("forced"):

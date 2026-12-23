@@ -624,3 +624,16 @@ def test_pending_curve_restore_keeps_state_of_disabled_g13(conn):
     dbm.set_setting(conn, g13.STATE_KEY, saved)
     assert go(conn, pump, at(17), settings=OFF, confirm=False) is None
     assert pump.calls == [] and state(conn) == saved
+
+
+@pytest.mark.parametrize("settings", [ON, OFF], ids=["g13 włączone", "g13 wyłączone"])
+def test_g13_waits_until_vacation_returns_curve(conn, settings):
+    """Urlop wyłączony, ale jeszcze nie oddał krzywej (`base` w jego stanie) — G13 jej nie rusza."""
+    pump = Pump(shift=-2.0)
+    dbm.set_setting(conn, "vacation_state", {"base": 0.0, "last_written": -2.0})
+    dbm.set_setting(conn, g13.STATE_KEY, {"base": -1.0, "last_written": -2.0, "day": FRI.isoformat()})
+    before = state(conn)
+    assert go(conn, pump, at(17), settings=settings) is None
+    assert pump.calls == [] and state(conn) == before
+    dbm.set_setting(conn, "vacation_state", {"base": None})
+    assert go(conn, pump, at(17, 5), settings=settings) is not None

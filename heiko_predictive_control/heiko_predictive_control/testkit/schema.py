@@ -385,6 +385,10 @@ def validate(defn) -> list[str]:
             errors.append("abort: oczekiwano obiektu")
         else:
             _unknown_fields(abort, ABORT_FIELDS, "abort", errors)
-            if "sustained_cold" in abort and not isinstance(abort["sustained_cold"], dict):
-                errors.append("abort.sustained_cold: oczekiwano obiektu")
+            if "sustained_cold" in abort:
+                if not isinstance(abort["sustained_cold"], dict):
+                    errors.append("abort.sustained_cold: oczekiwano obiektu")
+                elif abort["sustained_cold"]:
+                    errors.append("abort.sustained_cold: własny próg nie jest obsługiwany (działa próg globalny) — "
+                                  "zostaw {} albo usuń")
     return errors

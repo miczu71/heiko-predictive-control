@@ -23,7 +23,7 @@ TITLE = "Heiko: tryb urlopowy"
 _EPS = 0.05
 _SHIFT_LIKE = f"%{experiments.ALLOWED_ENTITY_SUFFIX}"
 DHW_AFTER = 48                                     # nastawa CWU przywracana po urlopie (decyzja roadmapy)
-_DHW_KEYS = ("dhw_active", "dhw_before", "dhw_intent", "dhw_fail_day", "dhw_warn")
+_DHW_KEYS = ("dhw_active", "dhw_before", "dhw_intent", "dhw_fail_day", "dhw_warn", "dhw_fix_day")
 
 
 def _notify_to(service: str, message: str, notify) -> None:
@@ -202,6 +202,27 @@ def _dhw_enter(conn, settings: dict, st: dict, now: datetime, get_numeric, get_s
     dbm.set_setting(conn, STATE_KEY, st)                         # dalsze wczesne `return None` w `_run` nie wołają `_save`
 
 
+def _dhw_hold(conn, settings: dict, st: dict, now: datetime, get_numeric, writer, notify) -> None:
+    """W trakcie trybu: nastawę CWU zmienioną z zewnątrz przywracamy najwyżej raz na dobę (błąd zapisu też zużywa dobę)."""
+    today = now.date().isoformat()
+    if st.get("dhw_fix_day") == today or experiments.restore_pending(conn, "dhw"):
+        return
+    dhw, target = dhw_entity(settings), dhw_target(settings)
+    current = get_numeric(dhw)
+    if current is None or _close(current, target):
+        return
+    if conn.execute("SELECT 1 FROM pump_writes WHERE ok = 1 AND confirmed_at IS NULL AND entity_id = ? LIMIT 1",
+                    (dhw,)).fetchone() is not None:
+        return                                         # poprzedni zapis CWU czeka na potwierdzenie
+    st["dhw_fix_day"] = today
+    dbm.set_setting(conn, STATE_KEY, st)               # dzień PRZED zapisem (odporność na restart)
+    if _dhw_write(conn, settings, st, dhw, current, target, now, writer):
+        message = f"Tryb urlopowy: nastawa CWU to {current:g} zamiast {target:g} — przywracam (najwyżej raz na dobę)."
+    else:
+        message = f"Tryb urlopowy: HA odrzuciło przywrócenie nastawy CWU {target:g} — pozostaje {current:g}."
+    experiments._notify(settings, message, notify, TITLE)
+
+
 def _dhw_exit(conn, settings: dict, st: dict, now: datetime, get_numeric, writer, notify) -> None:
     """Koniec trybu: jednorazowo `DHW_AFTER`, niezależnie od krzywej i od ręcznych zmian nastawy."""
     if experiments.writing_test(conn) is not None or experiments.restore_pending(conn, "dhw"):
@@ -272,6 +293,9 @@ def _run(conn, settings, now, get_numeric, get_state, writer, notify, away_call)
 
     if not st.get("dhw_active") and not experiments.restore_pending(conn, "dhw"):    # CWU jest od krzywej niezależne (też przy `suspended_day`)
         _dhw_enter(conn, settings, st, now, get_numeric, get_state, writer, notify)
+        before = dict(st)
+    elif st.get("dhw_active"):
+        _dhw_hold(conn, settings, st, now, get_numeric, writer, notify)
         before = dict(st)
     if not st.get("announced"):
         _notify_to("notify.family", _announce_text(settings), notify)
