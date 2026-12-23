@@ -88,12 +88,22 @@ _UNKNOWN_KIND = {"title": "test", "arms": {"A": {"writes": [{"param": "curve_shi
 
 def frozen_def(test) -> dict:
     """Definicja zamrożona w chwili startu (`tests.def_json`); stare wiersze: wbudowana wg `kind`, nieznany `kind` =
-    test przesunięcia krzywej (jak legacy)."""
+    test przesunięcia krzywej (jak legacy). Uszkodzony `def_json` (zły JSON albo nie obiekt): jak stary wiersz
+    + `corrupt: True` — trwający test przerywa `experiments._abort_corrupt`."""
     raw = _field(test, "def_json")
+    corrupt = {}
     if raw:
-        return json.loads(raw)
+        try:
+            defn = json.loads(raw)
+        except ValueError:
+            defn = None
+        if isinstance(defn, dict):
+            return defn
+        logger.warning("Test %s: zamrożona definicja jest uszkodzona", test["kind"])
+        corrupt = {"corrupt": True}
     kind = test["kind"]
-    return copy.deepcopy(BUILTIN[kind]) if kind in BUILTIN else {**_UNKNOWN_KIND, "key": kind}
+    legacy = copy.deepcopy(BUILTIN[kind]) if kind in BUILTIN else {**_UNKNOWN_KIND, "key": kind}
+    return {**legacy, **corrupt}
 
 
 def has_writes(defn: dict) -> bool:
@@ -300,6 +310,9 @@ def _result(conn, settings: dict, test, now: datetime) -> dict:
         for name, values in data["measures"].items():
             if name in MEASURE_VERSIONS:
                 values["measure_version"] = MEASURE_VERSIONS[name]
+    if arm := _arm_without_cut(defn, out["arms"]):         # A działało jak B — nie ma czego porównywać
+        out["verdict"] = {**(out.get("verdict") or {}), "winner": None, "gain": None, "confidence": None,
+                          "reason": f"w żadnej dobie wariantu {arm} nie odcięto ogona"}
     warnings = [*_idle_tail_warnings(defn, out["arms"]), *_skipped_hdd_warnings(out["arms"])]
     return {**out, "warnings": warnings} if warnings else out
 
@@ -314,6 +327,16 @@ def _skipped_hdd_warnings(arms: dict) -> list[str]:
             warnings.append(f"Wariant {arm}: pominięto {kwh['skipped']} dób w kWh/HDD ({days}; "
                             "za ciepło albo za mało danych o temperaturze)")
     return warnings
+
+
+def _arm_without_cut(defn: dict, arms: dict) -> str | None:
+    """Wariant z włączonym odcinaniem ogona, w którym w żadnej dobie nie było cięcia (None = brak takiego)."""
+    for arm, data in sorted(arms.items()):
+        overrides = ((defn.get("arms") or {}).get(arm) or {}).get("overrides") or {}
+        per_day = (data["measures"].get("tail_cuts") or {}).get("per_day") or []
+        if overrides.get("tail_cut_enabled") and per_day and all(p["value"] == 0 for p in per_day):
+            return arm
+    return None
 
 
 def _idle_tail_warnings(defn: dict, arms: dict) -> list[str]:

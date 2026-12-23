@@ -17,6 +17,7 @@ from . import ha_client
 logger = logging.getLogger(__name__)
 
 KEEP_RAW_DAYS = 730
+BATTERY_MIX_KEEP_DAYS = 30          # z zapasem ponad okno backfillu cykli (`dhw_cycles.BACKFILL_DAYS`)
 DB_WARN_BYTES = 200 * 1024 * 1024
 _LAST_SEEN_KEY = "catalog_last_seen"
 _CHANGES_SCHEMA_KEY = "param_changes_schema"
@@ -297,13 +298,16 @@ def migrate_fake_changes(conn, states: list[dict], get_history=ha_client.get_his
 
 
 def apply_retention(conn, now: datetime, keep_days: int = KEEP_RAW_DAYS) -> int:
-    """Surowe próbki starsze niż `keep_days` → agregaty godzinowe (granica na pełnej godzinie)."""
+    """Surowe próbki starsze niż `keep_days` → agregaty godzinowe (granica na pełnej godzinie). Kasuje też skład
+    baterii (`battery_mix`, `ts` = naiwny czas lokalny) starszy niż `BATTERY_MIX_KEEP_DAYS`."""
     cutoff = int((now - timedelta(days=keep_days)).timestamp()) // 3600 * 3600
     conn.execute(
         "INSERT OR REPLACE INTO telemetry_hourly (hour_ts, key_id, mean, min, max, n) "
         "SELECT ts / 3600 * 3600, key_id, AVG(value), MIN(value), MAX(value), COUNT(value) "
         "FROM telemetry WHERE ts < ? AND value IS NOT NULL GROUP BY ts / 3600, key_id", (cutoff,))
     removed = conn.execute("DELETE FROM telemetry WHERE ts < ?", (cutoff,)).rowcount
+    mix_cutoff = now.replace(tzinfo=None) - timedelta(days=BATTERY_MIX_KEEP_DAYS)
+    conn.execute("DELETE FROM battery_mix WHERE ts < ?", (mix_cutoff.isoformat(timespec="seconds"),))
     conn.commit()
     return removed
 

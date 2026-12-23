@@ -381,14 +381,6 @@ def test_kwh_hdd_needs_90_percent_outdoor_coverage(conn, n, counted):
     assert ms.kwh_hdd(ctx(conn, day_kwh=lambda *a: 10.0), [day(FRI)])["n"] == counted
 
 
-def test_kwh_hdd_coverage_follows_cycle_interval_option(conn):
-    full_day(conn, FRI, 4.0, n=48, step_min=30)
-    kwh = lambda *a: 10.0
-    assert ms.kwh_hdd(ctx(conn, day_kwh=kwh), [day(FRI)])["n"] == 0
-    half_hour = {**SETTINGS, "cycle_interval_min": 30}
-    assert ms.kwh_hdd(ctx(conn, day_kwh=kwh, settings=half_hour), [day(FRI)])["n"] == 1
-
-
 def test_kwh_hdd_extra_cycles_do_not_fill_the_gap(conn):
     full_day(conn, FRI, 4.0, n=48)                           # pół doby
     for i in range(48):                                      # np. seria restartów: dodatkowe cykle w tych samych slotach
@@ -545,3 +537,17 @@ def test_kwh_hdd_no_skipped_days_when_all_counted(conn):
     full_day(conn, FRI, 4.0)
     out = ms.kwh_hdd(ctx(conn, day_kwh=lambda *a: 10.0), [day(FRI)])
     assert (out["n"], out["skipped"], out["skipped_days"]) == (1, 0, [])
+
+
+# ── 0.39 E2/7: pokrycie temp. zewn. z odstępów danych doby ──────────────────────────────────────────────────
+
+@pytest.mark.parametrize("n,step_min,option,counted", [
+    (96, 15, 30, 1),        # opcja zmieniona po fakcie na rzadszą: dane co 15 min nadal pełne
+    (48, 30, 15, 1),        # i odwrotnie
+    (8, 180, 15, 0),        # rzadkie dane: krok nie większy niż 60 min
+    (1, 15, 15, 0),         # mniej niż 2 cykle
+])
+def test_kwh_hdd_coverage_uses_cycle_spacing_of_the_day(conn, n, step_min, option, counted):
+    full_day(conn, FRI, 4.0, n=n, step_min=step_min)
+    settings = {**SETTINGS, "cycle_interval_min": option}
+    assert ms.kwh_hdd(ctx(conn, day_kwh=lambda *a: 10.0, settings=settings), [day(FRI)])["n"] == counted

@@ -55,6 +55,7 @@ GAPS_KEY = "test_gaps"                      # `settings`: {test_id, gaps: [[od, 
 # (`Curve_Parallel`, odpytanie co 60 s) zastępuje ją dopiero później — wcześniejsza zgodność nic nie potwierdza.
 FRAME_DELAY_MIN = 2
 NO_CONFIRMATION = "brak potwierdzenia"
+CORRUPT_DEF = "uszkodzona definicja testu"
 SUPERSEDED = "zastąpiony"                  # niepotwierdzony zapis, po którym przyszedł następny (np. powrót po przerwaniu)
 RUNNING, DONE, ABORTED = "w_toku", "zakończony", "przerwany"
 
@@ -314,7 +315,8 @@ def writing_test(conn):
     test = running_test(conn)
     if test is None or test["def_json"] is None:
         return test
-    return test if engine.has_writes(engine.frozen_def(test)) else None
+    defn = engine.frozen_def(test)
+    return test if defn.get("corrupt") or engine.has_writes(defn) else None   # uszkodzona: jak test z zapisem
 
 
 def restore_pending(conn, target: str) -> bool:
@@ -345,7 +347,7 @@ def g13_yield_test(conn):
     if test is None or test["def_json"] is None:
         return test
     defn = engine.frozen_def(test)
-    if engine.writes_target(defn)[0] in ("p0", *SINGLE_TARGETS) and "g13_peak" in (defn.get("coexist") or []):
+    if not defn.get("corrupt") and engine.writes_target(defn)[0] in ("p0", *SINGLE_TARGETS) and "g13_peak" in (defn.get("coexist") or []):
         return None
     return test
 
@@ -525,6 +527,25 @@ _WRITE_RULES = {
 }
 
 
+def _logged(conn, now: datetime, test_id: int | None, entity: str, old, new, call) -> tuple[bool, int]:
+    """Wiersz `pump_writes` zapisany i zacommitowany PRZED wywołaniem HA (`call`): awaria w trakcie zapisu zostawia ślad,
+    który rozstrzyga potwierdzanie. Odmowa albo wyjątek → `ok = 0`. Zwraca (przyjęty, id wiersza)."""
+    row_id = conn.execute("INSERT INTO pump_writes (ts, test_id, entity_id, old, new, ok) VALUES (?, ?, ?, ?, ?, 1)",
+                          (_iso(now), test_id, entity, old, new)).lastrowid
+    conn.commit()
+    ok = False
+    try:
+        ok = bool(call())
+    except Exception:
+        conn.execute("UPDATE pump_writes SET ok = 0 WHERE id = ?", (row_id,))
+        conn.commit()
+        raise
+    if not ok:
+        conn.execute("UPDATE pump_writes SET ok = 0 WHERE id = ?", (row_id,))
+        conn.commit()
+    return ok, row_id
+
+
 def _write(conn, settings: dict, test_id: int | None, old: float, new: float, now: datetime, writer,
            entity: str | None = None, supersede: bool = True, max_step: float | None = None) -> bool:
     """Jedyne miejsce, które wywołuje usługę HA. `entity` domyślnie = przesunięcie krzywej z Opcji. `max_step` (tryb
@@ -536,13 +557,12 @@ def _write(conn, settings: dict, test_id: int | None, old: float, new: float, no
     if not (entity.startswith("number.") and rule and rule(old, new)):
         logger.warning("Odrzucony zapis %s: %s → %s (poza granicami)", entity, old, new)
         raise ValueError(f"zapis {entity} {old} → {new} poza granicami")
-    ok = (writer or ha_client.call_service)(*ALLOWED_SERVICE, {"entity_id": entity, "value": new})
+    ok, row_id = _logged(conn, now, test_id, entity, old, new, lambda: (writer or ha_client.call_service)(
+        *ALLOWED_SERVICE, {"entity_id": entity, "value": new}))
     if supersede:                                      # tylko ta sama encja: zapis G13 nie unieważnia zapisu P0 testu (opt-in coexist)
-        conn.execute("UPDATE pump_writes SET confirmed_at = ? WHERE confirmed_at IS NULL AND entity_id = ?",
-                     (SUPERSEDED, entity))
-    conn.execute("INSERT INTO pump_writes (ts, test_id, entity_id, old, new, ok) VALUES (?, ?, ?, ?, ?, ?)",
-                 (_iso(now), test_id, entity, old, new, int(ok)))
-    conn.commit()
+        conn.execute("UPDATE pump_writes SET confirmed_at = ? WHERE confirmed_at IS NULL AND entity_id = ? AND id != ?",
+                     (SUPERSEDED, entity, row_id))
+        conn.commit()
     logger.info("Zapis do pompy %s: %s → %s (%s)", entity, old, new, "przyjęty" if ok else "ODRZUCONY")
     return ok
 
@@ -553,12 +573,10 @@ def _write_mode(conn, old_code: int | None, mode: str, now: datetime, writer=Non
     if mode not in MODE_CODES:
         logger.warning("Odrzucony zapis trybu pompy: %r (dozwolone: %s)", mode, ", ".join(MODE_CODES))
         raise ValueError(f"tryb pompy {mode!r} poza allowlistą")
-    ok = (writer or ha_client.call_service)(*MODE_SERVICE, {"mode": mode})
-    cur = conn.execute("INSERT INTO pump_writes (ts, test_id, entity_id, old, new, ok) VALUES (?, NULL, ?, ?, ?, ?)",
-                       (_iso(now), MODE_WRITE_ID, old_code, MODE_CODES[mode], int(ok)))
-    conn.commit()
+    ok, row_id = _logged(conn, now, None, MODE_WRITE_ID, old_code, MODE_CODES[mode],
+                         lambda: (writer or ha_client.call_service)(*MODE_SERVICE, {"mode": mode}))
     logger.info("Zapis trybu pompy %s: %s → %s (%s)", MODE_WRITE_ID, old_code, mode, "przyjęty" if ok else "ODRZUCONY")
-    return bool(ok), cur.lastrowid
+    return ok, row_id
 
 
 def write_setting(conn, entity: str, old: float, new: float, now: datetime, writer=None) -> bool:
@@ -658,9 +676,10 @@ def _count_uncounted(conn, test):
 
 
 def _is_uncounted(test, resume, current, expected, last, schedule) -> bool:
-    """Po restarcie pompa pokazuje wartość przyjętego zapisu, którego krok nie został zaliczony (crash przed licznikiem)."""
-    return (resume is not None and current != expected and test["step"] < len(schedule)
-            and current == _after_writes(expected, last))
+    """Po restarcie pompa pokazuje wartość przyjętego zapisu, którego krok nie został zaliczony (crash przed licznikiem).
+    P0: każda encja osobno — przy awarii w trakcie drugiego zapisu pary pompa mogła przyjąć tylko pierwszy."""
+    return (resume is not None and current is not None and current != expected and test["step"] < len(schedule)
+            and _each_is(current, expected, _after_writes(expected, last)))
 
 
 def _is_return_step(test, schedule, current) -> bool:
@@ -694,12 +713,47 @@ def _abort(conn, settings: dict, test, reason: str, now: datetime, writer, notif
     return {"ok": True, "status": ABORTED, "reason": reason}
 
 
+def _corrupt_running(conn):
+    """Trwający test z uszkodzoną definicją (`engine.frozen_def` → `corrupt`) albo None."""
+    from .testkit import engine
+    test = running_test(conn)
+    return test if test is not None and engine.frozen_def(test).get("corrupt") else None
+
+
+def _abort_corrupt(conn, settings: dict, test, reason: str, now: datetime, get_numeric, writer, notify) -> dict:
+    """Przerwanie testu z uszkodzoną definicją: cel z dziennika zapisów, zastępcza definicja do `def_json` (dalej
+    działają zwykłe ścieżki, także `_retry_restore`), potem przywrócenie — chyba że ktoś zmienił nastawę. `corrupt`
+    zostaje w zastępczej definicji, więc przerwanie urwane wyjątkiem powtórzy się w następnym ticku."""
+    from .testkit import engine
+    entities = [r["entity_id"] for r in conn.execute("SELECT entity_id FROM pump_writes WHERE test_id = ?", (test["id"],))]
+    target = next((t for t, suffixes in TARGET_SUFFIXES.items() if any(e.endswith(suffixes) for e in entities)), None)
+    if target is None:
+        _finish(conn, test, ABORTED, now, reason)
+        _notify(settings, f"Test przerwany: {reason}. Test niczego nie zapisał do pompy.", notify, _title(test))
+        return {"ok": True, "status": ABORTED, "reason": reason}
+    params = ("p0_run", "p0_stop") if target == "p0" else (TARGET_PARAM[target],)
+    defn = {"key": test["kind"], "title": engine.frozen_def(test).get("title") or test["kind"], "corrupt": True,
+            "arms": {"A": {"writes": [{"param": p, "value": "base"} for p in params]}}}
+    conn.execute("UPDATE tests SET def_json = ? WHERE id = ?", (json.dumps(defn), test["id"]))
+    conn.commit()
+    test = running_test(conn)
+    expected, last = _expected(test), _last_writes(conn, test)
+    current = _current(target, settings, get_numeric)
+    if (current is None or _is_own(current, expected, last)
+            or _each_is(current, expected, _after_writes(expected, last))):     # także zapis bez zaliczonego kroku
+        return _abort(conn, settings, test, reason, now, writer, notify,
+                      force=current is not None and current != _baseline(test))
+    return {"ok": True, **_abort_manual(conn, settings, test, TARGET_WHAT[target], current, expected, now, notify)}
+
+
 def abort(conn, settings: dict, now: datetime, reason: str = "przerwany przez użytkownika",
-          writer=None, notify=None) -> dict:
+          writer=None, notify=None, get_numeric=ha_client.get_numeric_state) -> dict:
     with _lock:
         test = running_test(conn)
         if test is None:
             return {"ok": False, "error": "żaden test nie jest w toku"}
+        if _corrupt_running(conn) is not None:
+            return _abort_corrupt(conn, settings, test, reason, now, get_numeric, writer, notify)
         return _abort(conn, settings, test, reason, now, writer, notify)
 
 
@@ -762,6 +816,8 @@ def recover_on_start(conn, settings: dict, now: datetime, writer=None, notify=No
     dziennik cykli CWU."""
     from .testkit import engine
     with _lock:
+        if broken := _corrupt_running(conn):
+            return _abort_corrupt(conn, settings, broken, CORRUPT_DEF, now, get_numeric, writer, notify)
         test = writing_test(conn)
         if test is None:
             return None
@@ -830,6 +886,10 @@ def _confirm_writes(conn, settings: dict, get_numeric, now: datetime, notify) ->
     restoring = pending["test_id"] if pending else None    # o tym przywróceniu mówi tylko `_retry_restore`
     for w in conn.execute("SELECT w.*, t.status AS test_status FROM pump_writes w LEFT JOIN tests t ON t.id = w.test_id "
                           "WHERE w.ok = 1 AND w.confirmed_at IS NULL").fetchall():
+        if w["entity_id"] == MODE_WRITE_ID:                # tryb potwierdza sam `tail_cut`; tu tylko sieroty po awarii
+            if w["ts"] < deadline:
+                conn.execute("UPDATE pump_writes SET confirmed_at = ? WHERE id = ?", (NO_CONFIRMATION, w["id"]))
+            continue
         value = current.setdefault(w["entity_id"], get_numeric(w["entity_id"]))
         if value is not None and value == w["new"] and w["ts"] <= after_frame:
             conn.execute("UPDATE pump_writes SET confirmed_at = ? WHERE id = ?", (_iso(now), w["id"]))
@@ -1021,6 +1081,8 @@ def tick(conn, settings: dict, now: datetime, get_numeric=ha_client.get_numeric_
         test = running_test(conn)
         if test is None:
             return None
+        if _corrupt_running(conn) is not None:             # przed jakimkolwiek użyciem treści definicji
+            return _abort_corrupt(conn, settings, test, CORRUPT_DEF, now, get_numeric, writer, notify)
         defn, title = engine.frozen_def(test), _title(test)
         if not engine.has_writes(defn):
             return _tick_overlay(conn, settings, test, defn, now, notify)

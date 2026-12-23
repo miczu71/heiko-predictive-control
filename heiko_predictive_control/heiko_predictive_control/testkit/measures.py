@@ -9,7 +9,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
-from statistics import mean
+from statistics import mean, median
 from typing import Callable
 from zoneinfo import ZoneInfo
 
@@ -90,12 +90,17 @@ def _hdd(conn, start: datetime, end: datetime) -> float | None:
 
 
 def _outdoor_coverage(ctx: Ctx, start: datetime, end: datetime) -> float:
-    """Jaka część okresów cyklu pętli A w oknie ma próbkę temp. zewn. (cykl co `cycle_interval_min`, jak w `main`).
-    Liczone są okresy, nie wiersze: dodatkowe cykle (np. po restarcie) nie zakrywają luki."""
-    step = timedelta(minutes=int(ctx.settings.get("cycle_interval_min") or 15))
-    rows = ctx.conn.execute("SELECT ts FROM cycles WHERE loop = 'heiko' AND outdoor_temp_c IS NOT NULL "
-                            "AND ts >= ? AND ts < ?", (start.isoformat(), end.isoformat()))
-    return len({(datetime.fromisoformat(r[0]) - start) // step for r in rows}) / ((end - start) / step)
+    """Jaka część okresów cyklu pętli A w oknie ma próbkę temp. zewn. Długość okresu to mediana odstępów wszystkich
+    cykli heiko w oknie (1–60 min), a nie bieżące `cycle_interval_min`, które mogło się zmienić od tamtej doby; mniej
+    niż 2 cykle → 0. Liczone są okresy, nie wiersze: dodatkowe cykle (np. po restarcie) nie zakrywają luki."""
+    rows = ctx.conn.execute("SELECT ts, outdoor_temp_c FROM cycles WHERE loop = 'heiko' AND ts >= ? AND ts < ? "
+                            "ORDER BY ts", (start.isoformat(), end.isoformat())).fetchall()
+    if len(rows) < 2:
+        return 0.0
+    times = [datetime.fromisoformat(r[0]) for r in rows]
+    spacing = median(b - a for a, b in zip(times, times[1:]))
+    step = min(max(spacing, timedelta(minutes=1)), timedelta(minutes=60))
+    return len({(t - start) // step for t, r in zip(times, rows) if r[1] is not None}) / ((end - start) / step)
 
 
 def outdoor_c(ctx: Ctx, days: list[ArmDay]) -> float | None:

@@ -60,17 +60,15 @@ def _publish(parts: dict[str, dict]) -> dict:
 
 
 def _from_public(part: dict) -> dict:
-    """Wynik `public` (doba „dziś” z `build_today`) z powrotem do postaci `aggregate`, by wszedł do sum.
-    Podział PV przybliżony: `pv_share` liczone od całej energii (bez `_known_kwh` w wyniku publicznym)."""
-    share = part.get("pv_share")
+    """Wynik `public` (doba „dziś” z `build_today`) z powrotem do postaci `aggregate`, by wszedł do sum."""
     kwh = part.get("kwh") or 0.0
     zones = {n: {"kwh": z.get("kwh") or 0.0, "pln": z.get("pln") or 0.0, "pv_kwh": z.get("pv_kwh") or 0.0}
              for n, z in (part.get("zones") or {}).items()}
     sources = {n: {"kwh": x.get("kwh") or 0.0, "pln": x.get("pln") or 0.0, "battery_kwh": x.get("battery_kwh") or 0.0}
                for n, x in (part.get("sources") or {}).items()}
     return {"kwh": kwh, "pln": part.get("pln") or 0.0, "zones": zones, "sources": sources, "runs": part.get("runs") or 0,
-            "approx": bool(part.get("approx")), "_pv_kwh": share * kwh if share is not None else 0.0,
-            "_known_kwh": kwh if share is not None else 0.0}
+            "approx": bool(part.get("approx")), "_pv_kwh": part.get("pv_kwh") or 0.0,
+            "_known_kwh": part.get("pv_known_kwh") or 0.0}
 
 
 def _load_records(conn, tz_name: str, tz, start: date, end: date) -> dict[str, dict[date, list[dict]]]:

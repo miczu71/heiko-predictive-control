@@ -242,7 +242,8 @@ def test_empty_range_gives_zero_buckets(conn):
 def _today_result(floor_kwh=1.0):
     def part(kwh, pln, share):
         return {"kwh": kwh, "pln": pln, "zones": {"cheap": {"kwh": kwh, "pln": pln, "pv_kwh": kwh * (share or 0)}},
-                "runs": 1 if kwh else 0, "approx": False, "pv_share": share, "configured": True}
+                "runs": 1 if kwh else 0, "approx": False, "pv_share": share, "configured": True,
+                "pv_kwh": kwh * (share or 0), "pv_known_kwh": kwh if share is not None else 0.0}
     return {"day": "2026-11-02", "floor": part(floor_kwh, 0.5, 1.0), "dhw": part(0, 0, None), "ac": part(0, 0, None),
             "total": {}, "in_progress": True, "generated_at": NOW.isoformat()}
 
@@ -357,3 +358,16 @@ def test_pump_price_none_when_build_raises(conn, monkeypatch):
         raise RuntimeError("x")
     monkeypatch.setattr(costs, "build", boom)
     assert costs.pump_price(conn, SETTINGS, NOW) is None
+
+
+# ── 0.39 E2/8: udział PV doby „dziś” bez przybliżenia ───────────────────────────────────────────────────────
+
+def test_today_pv_share_with_partially_split_records_is_exact(conn):
+    from heiko_predictive_control import day_summary
+    insert(conn, "heating_runs", loc(11, 1, 8), 2.0, pv=0.0)
+    records = [{"energy_kwh": 1.0, "cost_pln": 0.5, "zones": {"cheap": zone(1.0, 0.5, 1.0)}, "split_complete": True},
+               {"energy_kwh": 3.0, "cost_pln": 1.5, "zones": None, "split_complete": False}]
+    part = day_summary.public(day_summary.aggregate(records, "energy_kwh"))
+    assert (part["pv_kwh"], part["pv_known_kwh"], part["pv_share"]) == (1.0, 1.0, 1.0)
+    res = build(conn, date(2026, 11, 1), date(2026, 11, 2), today_fn=lambda: {"floor": part})
+    assert res["totals"]["floor"]["pv_share"] == 0.333          # 1 kWh PV na 3 kWh o znanym podziale

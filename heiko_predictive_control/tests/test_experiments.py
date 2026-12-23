@@ -1796,3 +1796,95 @@ def test_long_gap_with_unconfirmed_earlier_write_is_not_a_manual_change(conn):
     out = _restart(conn, pump, _at(6, 50))
     assert out["status"] == ex.ABORTED and out["reason"].startswith("restart add-onu")
     assert pump.shift == 0.0
+
+
+# ── 0.39 E2/5: wiersz dziennika przed wywołaniem HA ─────────────────────────────────────────────────────────
+
+class Crash(BaseException):
+    """Awaria procesu w trakcie zapisu — celowo spoza `Exception`."""
+
+
+def _rows(conn):
+    return [dict(r) for r in conn.execute("SELECT * FROM pump_writes ORDER BY id")]
+
+
+def test_write_row_is_committed_before_ha_is_called(conn):
+    seen = []
+
+    def writer(*a):
+        seen.append((conn.in_transaction, [(r["ok"], r["confirmed_at"]) for r in _rows(conn)]))
+        return True
+
+    ex._write(conn, SETTINGS, None, 0.0, 1.0, T0, writer)
+    ex._write_mode(conn, 4, "dhw", T0, writer)
+    assert seen == [(False, [(1, None)]), (False, [(1, None), (1, None)])]
+
+
+@pytest.mark.parametrize("write", [lambda c, w: ex._write(c, SETTINGS, None, 0.0, 1.0, T0, w),
+                                   lambda c, w: ex._write_mode(c, 4, "dhw", T0, w)[0]])
+def test_refused_or_raising_write_is_logged_as_not_ok(conn, write):
+    assert write(conn, lambda *a: False) is False
+
+    def boom(*a):
+        raise RuntimeError("HA padło")
+
+    with pytest.raises(RuntimeError):
+        write(conn, boom)
+    assert [r["ok"] for r in _rows(conn)] == [0, 0]
+
+
+def test_write_supersedes_only_older_rows_of_the_same_entity(conn):
+    ex._write(conn, SETTINGS, None, 0.0, 1.0, T0, lambda *a: True)
+    ex._write(conn, SETTINGS, None, 1.0, 0.0, T0, lambda *a: True)
+    assert [r["confirmed_at"] for r in _rows(conn)] == [ex.SUPERSEDED, None]
+
+
+def test_unconfirmed_mode_row_expires_without_ha_read_or_notification(conn):
+    ex._write_mode(conn, 4, "dhw", T0, lambda *a: True)
+    reads, pump = [], Pump()
+
+    def get_numeric(entity):
+        reads.append(entity)
+        return None
+
+    ex.tick(conn, SETTINGS, T0 + timedelta(minutes=5), get_numeric, pump.writer, pump.notify)
+    assert _rows(conn)[0]["confirmed_at"] is None
+    ex.tick(conn, SETTINGS, T0 + timedelta(minutes=11), get_numeric, pump.writer, pump.notify)
+    assert _rows(conn)[0]["confirmed_at"] == ex.NO_CONFIRMATION
+    assert reads == [] and pump.notes == []
+
+
+@pytest.mark.parametrize("crash_on", [1, 2], ids=["pierwszy_zapis", "drugi_zapis"])
+@pytest.mark.parametrize("accepted", [True, False], ids=["pompa_przyjela", "pompa_nie_przyjela"])
+@pytest.mark.parametrize("gap", [5, 45], ids=["krotka_przerwa", "dluga_przerwa"])
+def test_crash_during_p0_ab_write_ends_with_baseline_not_manual_change(conn, accepted, gap, crash_on):
+    pump = P0Pump()
+    _d4b(conn)
+    assert _p0_start(conn, pump)["ok"]
+    schedule = json.loads(_test(conn)["schedule"])
+    for i, step in enumerate(schedule):                              # do pierwszego kroku, który coś zmienia
+        at = datetime.fromisoformat(step["at"]) + timedelta(minutes=1)
+        if (step["value"], step["stop"]) != (pump.vals[RUN], pump.vals[STOP]):
+            break
+        _p0_tick(conn, pump, at)
+
+    calls = []
+
+    def crash(domain, service, data):                               # awaria na pierwszym albo drugim zapisie pary
+        calls.append(data)
+        if len(calls) < crash_on or accepted:
+            pump.writer(domain, service, data)
+        if len(calls) == crash_on:
+            raise Crash()
+        return True
+
+    with pytest.raises(Crash):
+        ex.tick(conn, P0_SETTINGS, at, pump.get_numeric, crash, pump.notify)
+    boot = at + timedelta(minutes=gap)
+    ex.note_boot(conn, boot)
+    ex.recover_on_start(conn, P0_SETTINGS, boot, pump.writer, pump.notify, pump.get_numeric)
+    for minute in range(0, 40, 5):
+        _p0_tick(conn, pump, boot + timedelta(minutes=minute))
+    test = _test(conn)
+    assert test["status"] == ex.ABORTED and "ręczna" not in test["abort_reason"], test["abort_reason"]
+    assert (pump.vals[RUN], pump.vals[STOP]) == (1.0, 6.0)

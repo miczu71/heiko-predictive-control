@@ -79,12 +79,14 @@ def combine(parts: list[dict]) -> dict:
 
 
 def public(d: dict) -> dict:
-    """Wynik do JSON: zaokrąglenia (kWh 3, zł 2, pv_share 3), `pv_share`, bez kluczy pomocniczych `_*`."""
+    """Wynik do JSON: zaokrąglenia (kWh 3, zł 2, pv_share 3), bez kluczy pomocniczych `_*`; `pv_share` razem z licznikiem
+    i mianownikiem (`pv_kwh`, `pv_known_kwh`), żeby dało się je dalej sumować."""
     known = d.get("_known_kwh", 0.0)
     out = {k: v for k, v in d.items() if not k.startswith("_")}
     out["kwh"] = round(d["kwh"], 3)
     out["pln"] = round(d["pln"], 2)
     out["pv_share"] = round(d["_pv_kwh"] / known, 3) if known > 0 else None
+    out["pv_kwh"], out["pv_known_kwh"] = round(d.get("_pv_kwh", 0.0), 3), round(known, 3)
     out["zones"] = {n: {"kwh": round(z["kwh"], 3), "pln": round(z["pln"], 2), "pv_kwh": round(z["pv_kwh"], 3)}
                     for n, z in d["zones"].items()}
     out["sources"] = {n: {"kwh": round(x["kwh"], 3), "pln": round(x["pln"], 2),

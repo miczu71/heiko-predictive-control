@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from heiko_predictive_control import db as dbm
-from heiko_predictive_control import telemetry
+from heiko_predictive_control import dhw_cycles, telemetry
 
 
 @pytest.fixture
@@ -336,3 +336,17 @@ def test_working_mode_change_without_matching_write_keeps_source(conn):
     conn3 = dbm.get_conn(":memory:")
     dbm.migrate(conn3)
     assert _mode_change(conn3, utc_change, "Auto", local, write_new=3, base="DHW") == "nieznane"      # zła wartość
+
+
+# ── 0.39 E2/16: retencja `battery_mix` ──────────────────────────────────────────────────────────────────────
+
+def test_retention_drops_battery_mix_older_than_30_days(conn):
+    now = datetime(2026, 11, 30, 3, 0)
+    for days in (45, 31, 29, 0):
+        dbm.insert_battery_mix(conn, (now - timedelta(days=days)).isoformat(timespec="seconds"), {})
+    telemetry.apply_retention(conn, now)
+    assert [r["ts"][:10] for r in conn.execute("SELECT ts FROM battery_mix ORDER BY ts")] == ["2026-11-01", "2026-11-30"]
+
+
+def test_battery_mix_retention_covers_dhw_backfill():
+    assert telemetry.BATTERY_MIX_KEEP_DAYS >= dhw_cycles.BACKFILL_DAYS + 1

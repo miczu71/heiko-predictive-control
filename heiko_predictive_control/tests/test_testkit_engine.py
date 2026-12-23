@@ -1111,3 +1111,148 @@ def test_skipped_hdd_days_warning_per_arm_without_verdict_change():
         "Wariant A: pominięto 2 dób w kWh/HDD (09.10, 10.10; za ciepło albo za mało danych o temperaturze)",
         "Wariant B: pominięto 1 dób w kWh/HDD (14.10; za ciepło albo za mało danych o temperaturze)"]
     assert engine._skipped_hdd_warnings({"A": {"measures": {}}}) == []
+
+
+# ── 0.39 E2/6: test ogona bez żadnego cięcia ────────────────────────────────────────────────────────────────
+
+def _tail_result_with_temps(conn, cut_days):
+    """Jak `_tail_result`, ale z temperaturami i energią, żeby werdykt kWh/HDD w ogóle był do policzenia."""
+    assert _start(conn, Pump(), "ogon_ab")["ok"]
+    arms = json.loads(_test(conn)["arms_json"])
+    for iso, arm in arms.items():
+        for i in range(96):
+            conn.execute("INSERT INTO cycles (ts, loop, active_profile, write_enabled, outdoor_temp_c) "
+                         "VALUES (?, 'heiko', 'ekonomia', 0, 4)",
+                         ((datetime.fromisoformat(iso) + timedelta(minutes=15 * i)).isoformat(),))
+        conn.execute("INSERT INTO daily_summary (day, topic, data) VALUES (?, 'energy', ?)",
+                     (iso, json.dumps({"kwh": 10.0 if arm == "A" else 20.0})))
+    for day in sorted(d for d, arm in arms.items() if arm == "A")[:cut_days]:
+        _tail_cut_at(conn, day)
+    row = _test(conn)
+    end = engine.end_at(engine.frozen_def(row), arms) + timedelta(days=1)
+    return engine.result(conn, SETTINGS, row, end)
+
+
+def test_tail_result_without_any_cut_has_no_verdict(conn, monkeypatch):
+    monkeypatch.setattr(ex, "_day_kwh", lambda c, s, d, n: {r["day"]: json.loads(r["data"])["kwh"] for r in c.execute(
+        "SELECT day, data FROM daily_summary")}.get(d.isoformat()))
+    result = _tail_result_with_temps(conn, cut_days=0)
+    verdict = result["verdict"]
+    assert (verdict["winner"], verdict["confidence"]) == (None, None)
+    assert verdict["reason"] == "w żadnej dobie wariantu A nie odcięto ogona"
+    assert any("7 z 7 dób bez odcięcia ogona" in w for w in result["warnings"])
+    story = engine.explain(engine.frozen_def(_test(conn)), result, {})
+    assert story["headline"].startswith("Bez zalecenia: w żadnej dobie wariantu A nie odcięto ogona.")
+
+
+def test_tail_result_with_some_cuts_keeps_verdict(conn, monkeypatch):
+    monkeypatch.setattr(ex, "_day_kwh", lambda c, s, d, n: {r["day"]: json.loads(r["data"])["kwh"] for r in c.execute(
+        "SELECT day, data FROM daily_summary")}.get(d.isoformat()))
+    assert _tail_result_with_temps(conn, cut_days=1)["verdict"]["winner"] == "A"
+
+
+# ── 0.39 E2/17: uszkodzona definicja trwającego testu ───────────────────────────────────────────────────────
+
+BROKEN = ["{nie json", "[1, 2]"]
+
+
+def _corrupt(conn, raw):
+    conn.execute("UPDATE tests SET def_json = ? WHERE id = ?", (raw, _test(conn)["id"]))
+    conn.commit()
+
+
+def _started_and_written(conn, key="zapis"):
+    pump = Pump()
+    assert _start(conn, pump, key)["ok"]
+    assert _tick(conn, pump, T0)["wrote"] == 1.0
+    return pump
+
+
+@pytest.mark.parametrize("raw", BROKEN)
+def test_frozen_def_of_broken_json_falls_back_to_legacy(conn, raw):
+    _started_and_written(conn)
+    _corrupt(conn, raw)
+    assert engine.frozen_def(_test(conn)) == {**BUILTIN["zapis"], "corrupt": True}
+
+
+def _check_restored(conn, pump):
+    test = _test(conn)
+    assert test["status"] == ex.ABORTED
+    defn = json.loads(test["def_json"])
+    assert engine.writes_target(defn) == ("curve", None)
+    assert pump.shift == 0.0 and len(pump.calls) == 2 and len(pump.notes) == 1
+    for minute in (12, 20, 90):
+        _tick(conn, pump, T0 + timedelta(minutes=minute))
+    assert len(pump.notes) == 1 and len(pump.calls) == 2
+    assert dbm.get_setting(conn, ex.PENDING_RESTORE_KEY) is None
+
+
+@pytest.mark.parametrize("raw", BROKEN)
+def test_tick_aborts_and_restores_test_with_broken_definition(conn, raw):
+    pump = _started_and_written(conn)
+    _corrupt(conn, raw)
+    _tick(conn, pump, T0 + timedelta(minutes=5))
+    _check_restored(conn, pump)
+
+
+def test_abort_button_restores_test_with_broken_definition(conn):
+    pump = _started_and_written(conn)
+    _corrupt(conn, BROKEN[0])
+    assert ex.abort(conn, SETTINGS, T0 + timedelta(minutes=5), writer=pump.writer, notify=pump.notify,
+                    get_numeric=pump.get_numeric)["ok"]
+    _check_restored(conn, pump)
+
+
+def test_recover_on_start_restores_test_with_broken_definition(conn):
+    pump = _started_and_written(conn)
+    _corrupt(conn, BROKEN[0])
+    boot = T0 + timedelta(minutes=8)
+    ex.note_boot(conn, boot)
+    assert ex.recover_on_start(conn, SETTINGS, boot, pump.writer, pump.notify, pump.get_numeric)["status"] == ex.ABORTED
+    _check_restored(conn, pump)
+
+
+def test_broken_definition_does_not_overwrite_manual_change(conn):
+    pump = _started_and_written(conn)
+    _corrupt(conn, BROKEN[0])
+    pump.shift = -2.0
+    _tick(conn, pump, T0 + timedelta(minutes=5))
+    assert _test(conn)["status"] == ex.ABORTED and "ręczna" in _test(conn)["abort_reason"]
+    assert pump.shift == -2.0 and len(pump.calls) == 1 and len(pump.notes) == 1
+
+
+def test_broken_definition_without_writes_just_ends(conn):
+    pump = Pump()
+    assert _start(conn, pump)["ok"]
+    _corrupt(conn, BROKEN[0])
+    _tick(conn, pump, T0)
+    assert _test(conn)["status"] == ex.ABORTED and pump.calls == [] and len(pump.notes) == 1
+    _tick(conn, pump, T0 + timedelta(minutes=5))
+    assert len(pump.notes) == 1
+
+
+def test_broken_p0_definition_restores_both_parameters(conn):
+    pump = Pump(curve="on")
+    _d4b(conn)
+    assert _start(conn, pump, "p0_ab")["ok"]
+    for step in json.loads(_test(conn)["schedule"]):
+        at = datetime.fromisoformat(step["at"]) + timedelta(minutes=1)
+        _tick(conn, pump, at)
+        if pump.calls:
+            break
+    _corrupt(conn, BROKEN[1])
+    _tick(conn, pump, at + timedelta(minutes=5))
+    defn = json.loads(_test(conn)["def_json"])
+    assert {w["param"] for w in defn["arms"]["A"]["writes"]} == {"p0_run", "p0_stop"}
+    assert _test(conn)["status"] == ex.ABORTED and (pump.vals[RUN], pump.vals[STOP]) == (1.0, 6.0)
+
+
+@pytest.mark.parametrize("raw", BROKEN)
+def test_broken_definition_does_not_break_g13_tail_or_panel(conn, raw):
+    pump = _started_and_written(conn)
+    _corrupt(conn, raw)
+    assert ex.writing_test(conn)["id"] == _test(conn)["id"]
+    assert ex.g13_yield_test(conn)["id"] == _test(conn)["id"]
+    assert engine.active_overlay(conn, T0) is None
+    data = ex.overview(conn, SETTINGS, T0, pump.get_state, pump.get_numeric, workday)
+    assert data["active"]["target"] is not None and data["history"]
