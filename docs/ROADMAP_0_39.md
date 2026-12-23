@@ -188,3 +188,8 @@ Powrót do 0.38.0 z backupu add-onu (obejmuje bazę); w repo `git revert` commit
   komunikacie przywrócenia `test_experiments.py` 198 zielonych, verifier APPROVE. Testy E3 pisane razem z poprawką
   (bez czerwonego przebiegu). Panel w przeglądarce do sprawdzenia w E5. Następny: E4.
   - Do raportu końcowego: po zapisie pustego pola w Opcjach domyślna wartość pojawia się dopiero po przeładowaniu.
+- E4 (2026-12-23): zrobione — punkty 18, 19 (commit 40015f6). 525 testów modułów zielone (razem z `test_rooms.py`),
+  verifier APPROVE. Cache `cop_trend.section` i N+1: nie warto (pomiar wyżej). Następny: E5 (wydanie).
+  - Do E5: pełny przebieg komendą z `requirements-test.txt` (w tle, może trwać > 10 min); po aktualizacji sprawdzić,
+    że add-on wstał z nowymi opcjami `cop_drop_alert_pct`/`model_drift_k`.
+  - Do raportu końcowego: `costs.build` liczy się dwa razy w `savings`/`forecast_view` (ok. 0,8 s każde, pod cache web).
