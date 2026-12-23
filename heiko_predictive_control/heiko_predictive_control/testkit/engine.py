@@ -330,9 +330,11 @@ def _skipped_hdd_warnings(arms: dict) -> list[str]:
 
 
 def _arm_without_cut(defn: dict, arms: dict) -> str | None:
-    """Wariant z włączonym odcinaniem ogona, w którym w żadnej dobie nie było cięcia (None = brak takiego)."""
-    return next((arm for arm, per_day in _tail_arms(defn, arms)
-                 if per_day and all(p["value"] == 0 for p in per_day)), None)
+    """Wariant z włączonym odcinaniem ogona bez ani jednego cięcia, gdy porównanie traci przez to sens: drugi wariant
+    ma odcinanie wyłączone albo też nie ciął (None = werdykt zostaje)."""
+    enabled = list(_tail_arms(defn, arms))
+    idle = [arm for arm, per_day in enabled if per_day and all(p["value"] == 0 for p in per_day)]
+    return idle[0] if idle and (len(enabled) < len(arms) or len(idle) == len(enabled)) else None
 
 
 def _tail_arms(defn: dict, arms: dict):

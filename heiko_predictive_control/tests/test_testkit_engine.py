@@ -1145,6 +1145,15 @@ def test_tail_result_without_any_cut_has_no_verdict(conn, monkeypatch):
     assert story["headline"].startswith("Bez zalecenia: w żadnej dobie wariantu A nie odcięto ogona.")
 
 
+@pytest.mark.parametrize("a_cuts,b_cuts,dropped", [(2, 0, None), (0, 0, "A")])
+def test_tail_without_cut_when_both_arms_cut(a_cuts, b_cuts, dropped):
+    """Dwa warianty z włączonym odcinaniem (np. różne opóźnienie): jeden bez cięć to nadal porównanie."""
+    defn = {"arms": {a: {"overrides": {"tail_cut_enabled": True}} for a in "AB"}}
+    arms = {a: {"measures": {"tail_cuts": {"per_day": [{"day": "2026-12-01", "value": n}]}}}
+            for a, n in (("A", a_cuts), ("B", b_cuts))}
+    assert engine._arm_without_cut(defn, arms) == dropped
+
+
 def test_tail_result_with_some_cuts_keeps_verdict(conn, monkeypatch):
     monkeypatch.setattr(ex, "_day_kwh", lambda c, s, d, n: {r["day"]: json.loads(r["data"])["kwh"] for r in c.execute(
         "SELECT day, data FROM daily_summary")}.get(d.isoformat()))

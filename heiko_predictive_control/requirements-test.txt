@@ -1,5 +1,6 @@
 # Zależności testów. Pełny przebieg (z katalogu z tym plikiem):
-#   uv run --no-project --python 3.12 --with-requirements requirements-test.txt python -m pytest
+#   uv run --no-project --python 3.12 --with-requirements requirements-test.txt python -m pytest --basetemp=/dev/shm/heiko-test
+# (basetemp w RAM: na dysku fsync każdej bazy SQLite rozciąga przebieg z ~20 s na kilkanaście minut)
 -r requirements.txt
 pytest
 pyyaml

@@ -193,3 +193,13 @@ Powrót do 0.38.0 z backupu add-onu (obejmuje bazę); w repo `git revert` commit
   - Do E5: pełny przebieg komendą z `requirements-test.txt` (w tle, może trwać > 10 min); po aktualizacji sprawdzić,
     że add-on wstał z nowymi opcjami `cop_drop_alert_pct`/`model_drift_k`.
   - Do raportu końcowego: `costs.build` liczy się dwa razy w `savings`/`forecast_view` (ok. 0,8 s każde, pod cache web).
+- E5a (2026-12-23): zrobione — pełny zestaw 2037 zielonych (20 s na `/dev/shm`; wcześniejsze „zawieszenie” to fsync),
+  `simplify` (commit 3e09c60) i `code-review` + 3 recenzentów: nic blokującego, bezpieczeństwo bez znalezisk.
+  Poprawione: opcje `cop_drop_alert_pct`/`model_drift_k` edytowalne w panelu (po pierwszym starcie opcje add-onu
+  nie nadpisują bazy), werdykt testu ogona z dwoma wariantami włączonymi, `cycle_interval_min: int(1,60)`.
+  Następny: E5b — `release` 0.39.0, weryfikacja na żywo (panel: Opcje z nowymi polami, koszty, kafel ogona),
+  zamknięcie ROADMAP i notatka pamięci. Nie w 23:30–00:30.
+  - Do raportu końcowego (nieblokujące, bez zmian w 0.39.0): ręczna zmiana trybu w czasie 70 s czekania ogona może
+    zostać nadpisana; ręczna zmiana trybu kończy cięcie bez powiadomienia; `_abort_corrupt` bez odczytu przywraca
+    bazę; G13 stoi bez komunikatu, dopóki `vacation_state.base` nieoddane; sierota zapisu trybu bez ostrzeżenia w logu;
+    po wyczyszczeniu pola w Opcjach wartość widać po przeładowaniu; `costs.build` liczone dwa razy.
