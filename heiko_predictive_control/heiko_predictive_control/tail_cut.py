@@ -38,6 +38,7 @@ CONFIRM_WAIT_S = 70               # ramka pompy odświeża się co ~60 s
 ATTEMPTS = 2
 CUTS_KEPT = 60
 MAX_GAP_MIN = 15                  # dłuższa przerwa między tickami (restart, błędy odczytu) restartuje odliczanie
+REALERT_MIN = 60                  # nieudany powrót do Auto przypominamy co tyle, dopóki trwa
 _lock = threading.Lock()          # przebiegi ogona nie mogą się przeplatać; zawsze brana PRZED `experiments._lock`
 
 
@@ -125,7 +126,8 @@ def run(conn, settings: dict, now: datetime, *, get_state=ha_client.get_state, g
 
 
 def _end_cut(settings: dict, st: dict, now: datetime, cut_at: datetime, reason: str) -> None:
-    st["forced"], st["alerted"] = False, False
+    st["forced"] = False
+    st.pop("alerted_at", None)
     st["pause_until"] = _iso(cut_at + timedelta(minutes=_num(settings, "tail_min_pause_min", 30)))
     st["last"] = {"ts": _iso(now), "reason": reason}
 
@@ -143,11 +145,23 @@ def _return_to_auto(conn, settings, st, now, get_state, writer, notify, sleep, r
         return {"reason": reason, "wrote": True}
     if ok is None:
         return {"reason": "przerwane: ruszył test", "wrote": False}
-    if not st.get("alerted"):
-        st["alerted"] = True
+    alerted_at = st.get("alerted_at")
+    if not alerted_at or now - datetime.fromisoformat(alerted_at) >= timedelta(minutes=REALERT_MIN):
+        st["alerted_at"] = _iso(now)
         experiments._notify(settings, "Nie udało się wrócić do trybu Auto po odcięciu ogona grzania — sprawdź pompę ręcznie, "
                                       "ponawiam co minutę.", notify, TITLE)
     return {"reason": "powrót do Auto niepotwierdzony, ponawiam", "wrote": False}
+
+
+def _note_missing(st: dict, missing: list[str]) -> None:
+    """Braki odczytów potrzebnych do odcinania (dla kafla); ostrzeżenie w logu tylko przy zmianie listy."""
+    if missing == st.get("missing", []):
+        return
+    if missing:
+        st["missing"] = missing
+        logger.warning("Ogon grzania: brak odczytu (%s) — nie odcinam", ", ".join(missing))
+    else:
+        del st["missing"]
 
 
 def _run(conn, settings, now, st, get_state, get_numeric, writer, notify, sleep) -> dict | None:
@@ -168,9 +182,11 @@ def _run(conn, settings, now, st, get_state, get_numeric, writer, notify, sleep)
 
     if not active(settings) or experiments.writing_test(conn) is not None:
         st["tail_since"] = None
+        _note_missing(st, [])
         return None
     if st.get("pause_until") and now < datetime.fromisoformat(st["pause_until"]):
         st["tail_since"] = None
+        _note_missing(st, [])
         return None
 
     work = _raw(get_state, settings.get("heiko_working_mode_entity") or _DEFAULT_MODE)
@@ -178,6 +194,9 @@ def _run(conn, settings, now, st, get_state, get_numeric, writer, notify, sleep)
     setpoint = get_numeric(settings.get("heiko_water_setpoint_entity") or DEFAULT_WATER_TARGET_ENTITY)
     mode = _raw(get_state, _mode_entity(settings))
     room = _min_room(conn, now)
+    readings = (("tryb pracy", work), ("Tc", tc), ("nastawa wody", setpoint), ("tryb pompy", mode),
+                ("temperatura pokoi", room))
+    _note_missing(st, [name for name, value in readings if value is None])
     if (work not in (None, HEATING_CODE) or mode not in (None, AUTO_CODE)
             or (room is not None and room < _num(settings, "tail_min_room_c", 20.5))):
         st["tail_since"] = None                        # znany powód zeruje, nawet gdy inny odczyt się nie udał
@@ -210,9 +229,10 @@ def _run(conn, settings, now, st, get_state, get_numeric, writer, notify, sleep)
         return {"reason": "odcięto ogon", "tc": tc, "setpoint": setpoint, "wrote": True}
     experiments._notify(settings, "Pompa nie potwierdziła przełączenia na CWU przy odcinaniu ogona grzania — wracam do Auto.",
                         notify, TITLE)
-    st["alerted"] = True
+    st["alerted_at"] = _iso(now)
     if _set_mode(conn, settings, "auto", mode, now, get_state, writer, notify, sleep):
-        st["forced"], st["alerted"] = False, False
+        st["forced"] = False
+        st.pop("alerted_at")
         st["pause_until"] = _iso(now + pause)
     st["last"] = {"ts": _iso(now), "reason": "brak potwierdzenia CWU"}
     return {"reason": "brak potwierdzenia CWU", "wrote": False}

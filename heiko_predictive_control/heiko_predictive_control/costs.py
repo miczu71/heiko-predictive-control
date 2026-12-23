@@ -19,6 +19,8 @@ AUTO_WEEK_MAX = 182                    # ≤ 182 dni -> tygodnie, dalej miesiąc
 FETCH_MARGIN = timedelta(hours=12)
 ZONES_MIN_VERSION = 7                  # `v` cyklu CWU od wersji ze strefami taryfy (`dhw_cycles.DATA_VERSION` = 7)
 SOURCES_MIN_VERSION = 8                # `v` cyklu CWU od wersji z pochodzeniem energii (`sources`)
+FLOOR_SOURCES_MIN_VERSION = 2          # to samo dla `heating_runs`
+AC_SOURCES_MIN_VERSION = 4             # i dla `attic_runs`
 OUTDOOR_KEY = "ambient_air_temperature"
 COMPONENTS = (("floor", heating_runs, "energy_kwh"),
               ("dhw", dhw_cycles, "kwh_total"),
@@ -112,16 +114,17 @@ def _coverage(conn, tz) -> dict:
         row = conn.execute(f"SELECT MIN(start) AS s FROM {table}").fetchone()
         return local_date(row["s"], tz).isoformat() if row and row["s"] else None
 
-    def first_since(version: int) -> str | None:
-        row = conn.execute("SELECT start FROM dhw_cycles WHERE json_extract(data, '$.v') >= ? ORDER BY start LIMIT 1",
+    def first_since(table: str, version: int) -> str | None:
+        row = conn.execute(f"SELECT start FROM {table} WHERE json_extract(data, '$.v') >= ? ORDER BY start LIMIT 1",
                            (version,)).fetchone()
         return local_date(row["start"], tz).isoformat() if row else None
 
-    zones_from = first_since(ZONES_MIN_VERSION)
-    sources_from = first_since(SOURCES_MIN_VERSION)
-    return {"floor": {"oldest": oldest("heating_runs")},
+    zones_from = first_since("dhw_cycles", ZONES_MIN_VERSION)
+    sources_from = first_since("dhw_cycles", SOURCES_MIN_VERSION)
+    return {"floor": {"oldest": oldest("heating_runs"),
+                      "sources_from": first_since("heating_runs", FLOOR_SOURCES_MIN_VERSION)},
             "dhw": {"oldest": oldest("dhw_cycles"), "zones_from": zones_from, "sources_from": sources_from},
-            "ac": {"oldest": oldest("attic_runs")}}
+            "ac": {"oldest": oldest("attic_runs"), "sources_from": first_since("attic_runs", AC_SOURCES_MIN_VERSION)}}
 
 
 def _totals(conn, tz_name: str, tz, start: date, end: date) -> dict:

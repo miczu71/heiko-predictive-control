@@ -11,7 +11,7 @@ class StubFeed:
         if self.missing:
             return None
         peak = dt.weekday() < 5 and (6 <= dt.hour < 13 or 15 <= dt.hour < 22)
-        return SimpleNamespace(is_peak=peak, zone="peak" if peak else "offpeak",
+        return SimpleNamespace(is_peak=peak, zone="peak" if peak else "offpeak", tariff="G13",
                                gross=self.peak_price if peak else self.off)
 
     def is_peak(self, dt):

@@ -81,9 +81,10 @@ function renderZones(d) {
 
 function renderNote(d) {
   const c = d.coverage || {}, parts = [];
-  if (c.floor && c.floor.oldest) parts.push(`podłogówka od ${plDate(c.floor.oldest)}`);
-  if (c.dhw && c.dhw.oldest) parts.push(`CWU od ${plDate(c.dhw.oldest)}${c.dhw.sources_from ? `, pochodzenie energii CWU od ${plDate(c.dhw.sources_from)}` : ", bez pochodzenia energii"}`);
-  if (c.ac && c.ac.oldest) parts.push(`klimatyzacja od ${plDate(c.ac.oldest)}`);
+  const since = (x, label) => x.sources_from ? `, pochodzenie energii ${label}od ${plDate(x.sources_from)}` : ", bez pochodzenia energii";
+  if (c.floor && c.floor.oldest) parts.push(`podłogówka od ${plDate(c.floor.oldest)}${since(c.floor, "podłogówki ")}`);
+  if (c.dhw && c.dhw.oldest) parts.push(`CWU od ${plDate(c.dhw.oldest)}${since(c.dhw, "CWU ")}`);
+  if (c.ac && c.ac.oldest) parts.push(`klimatyzacja od ${plDate(c.ac.oldest)}${since(c.ac, "klimatyzacji ")}`);
   const empty = d.totals.total.kwh <= 0 ? " W wybranym zakresie nie ma zapisanych rekordów." : "";
   $("k-note").textContent = (parts.length ? `Zakres danych: ${parts.join("; ")}. ` : "Brak zapisanych rekordów. ") + `Koszyki: ${({ day: "doby", week: "tygodnie", month: "miesiące" })[d.group] || d.group}.${empty}`;
 }

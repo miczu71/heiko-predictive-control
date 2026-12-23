@@ -12,7 +12,11 @@ const HPC = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    if (!resp.ok) {
+      const err = new Error(`HTTP ${resp.status}`);
+      try { err.errors = (await resp.json()).errors; } catch (e) { /* odpowiedź bez JSON-a */ }
+      throw err;
+    }
     return resp.json();
   },
 };

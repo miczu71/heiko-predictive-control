@@ -171,6 +171,9 @@ def test_dhw_no_hysteresis_proposal(kw):
 def test_dhw_peak_hint_is_text_only_about_managed_setpoint():
     (d,) = dhw.analyze(snap(dhw_peak={"share": 0.55, "samples": 40}))
     assert d.kind == "alert" and d.to_value is None and d.param_key == "dhw_setpoint"
+    assert "szczyt taryfy " in d.reason and "G12w" not in d.reason
+    (named,) = dhw.analyze(snap(dhw_peak={"share": 0.55, "samples": 40, "tariff": "G13"}))
+    assert "szczyt G13 " in named.reason and "G12w" not in named.reason
     assert dhw.analyze(snap(dhw_peak={"share": 0.55, "samples": 10})) == []
     assert dhw.analyze(snap(dhw_peak={"share": 0.2, "samples": 100})) == []
 

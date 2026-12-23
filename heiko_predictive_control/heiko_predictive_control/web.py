@@ -67,7 +67,7 @@ def _running_test_view(conn) -> Optional[dict]:
     return view
 
 
-# Zakresy opcji liczbowych (włącznie). Klucze `tail_*` dopuszczają `None` (pusta opcja = domyślna wartość).
+# Zakresy opcji liczbowych (włącznie). `None` (puste pole) = powrót do domyślnej wartości.
 SETTING_RANGES = {
     "g13_peak_preheat_shift": (-3, 3), "g13_peak_peak_shift": (-3, 3),
     "tail_margin_k": (0, 5), "tail_delay_min": (10, 240), "tail_min_pause_min": (5, 240),
@@ -75,16 +75,25 @@ SETTING_RANGES = {
     "vacation_curve_drop": (0, 3), "vacation_min_room_c": (10, 25), "vacation_dhw_setpoint": (25, 60),
 }
 INTEGER_SETTINGS = ("vacation_curve_drop", "vacation_dhw_setpoint")
+# Pola liczbowe Opcji spoza `SETTING_RANGES` i opcji add-onu — też mogą wracać do domyślnej (`null`).
+EXTRA_NUMERIC_SETTINGS = ("g13_peak_min_room_c",)
 
 
-def _validate_settings(payload: dict) -> list[str]:
-    """Błędy opcji spoza zakresu albo nieliczbowych; pusta lista = wszystko poprawne."""
-    errors = []
+def _addon_options() -> dict:
+    """Opcje add-onu z env — te same, którymi startowo zasilana jest tabela `settings`."""
+    from .main import _options_from_env               # leniwie: main importuje web
+    return _options_from_env()
+
+
+def _validate_settings(payload: dict, numeric: set[str]) -> list[str]:
+    """Błędy opcji spoza zakresu albo nieliczbowych; pusta lista = wszystko poprawne. `null` wolno tylko dla kluczy
+    liczbowych (`numeric`) — oznacza powrót do domyślnej."""
+    errors = [f"{key}: brak wartości" for key, value in payload.items() if value is None and key not in numeric]
     for key, (low, high) in SETTING_RANGES.items():
         if key not in payload:
             continue
         value = payload[key]
-        if value is None and key.startswith("tail_"):
+        if value is None:
             continue
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             errors.append(f"{key}: oczekiwano liczby od {low:g} do {high:g}")
@@ -95,7 +104,7 @@ def _validate_settings(payload: dict) -> list[str]:
     dates = {}
     for key in ("vacation_from", "vacation_to"):
         value = payload.get(key)
-        if key not in payload or value in ("", None):
+        if key not in payload or value in ("", None):     # null dla daty zgłoszony wyżej
             continue
         try:
             if not isinstance(value, str):
@@ -124,6 +133,7 @@ def create_app(db_path: str,
                compute_report: Callable = analysis.compute_report,
                replay_winter: Callable = advisor.replay_winter,
                is_workday: Callable[[date], bool] = default_is_workday,
+               option_defaults: Callable[[], dict] = _addon_options,
                ) -> Flask:
     app = Flask(__name__)
     app.jinja_env.filters["temp"] = live.fmt_temp
@@ -897,11 +907,21 @@ def create_app(db_path: str,
     @app.post("/api/settings")
     def api_set_settings():
         payload = request.get_json(silent=True) or {}
-        errors = _validate_settings(payload)
+        defaults = option_defaults()
+        numeric = {*SETTING_RANGES, *EXTRA_NUMERIC_SETTINGS,
+                   *(k for k, v in defaults.items() if type(v) in (int, float))}
+        errors = _validate_settings(payload, numeric)
         if errors:
             return jsonify({"ok": False, "errors": errors}), 400
         for key, value in payload.items():
-            set_setting(key, value)
+            if value is None and key not in defaults:
+                conn = db_conn()
+                try:
+                    dbm.delete_setting(conn, key)
+                finally:
+                    conn.close()
+            else:
+                set_setting(key, defaults[key] if value is None else value)
         return jsonify({"ok": True, "settings": get_settings()})
 
     return app

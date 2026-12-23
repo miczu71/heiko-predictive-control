@@ -109,12 +109,14 @@ def dhw_peak_share(conn, now: datetime, days: int = DHW_PEAK_DAYS,
 
     Z `grid_key` (moc licznika sieci, W: + oddawanie, − pobór) próbka w szczycie liczy się tylko przy
     poborze ≥ GRID_IMPORT_W — CWU grzane z nadwyżki PV (automatyzacja 48→58 °C, południe = szczyt 6–13)
-    albo z baterii to efekt zamierzony (`pv_covered`). Próbki bez odczytu sieci są pomijane."""
+    albo z baterii to efekt zamierzony (`pv_covered`). Próbki bez odczytu sieci są pomijane.
+    `tariff`: nazwa taryfy z najnowszej próbki w szczycie (None, gdy brak)."""
     feed = feed or tariff_feed.for_settings(conn, {})
     since = int((now - timedelta(days=days)).timestamp())
     modes = _series(conn, "working_mode", since)
     grid = _series(conn, grid_key, since) if grid_key else None
     total = peak = covered = 0
+    tariff, tariff_ts = None, None
     for ts, mode in modes.items():
         if int(round(mode)) not in summaries.DHW_CODES:
             continue
@@ -127,11 +129,13 @@ def dhw_peak_share(conn, now: datetime, days: int = DHW_PEAK_DAYS,
         total += 1
         if not hour_peak:
             continue
+        if tariff_ts is None or ts > tariff_ts:
+            tariff, tariff_ts = feed.at(local).tariff, ts
         if grid is not None and grid[ts] > -GRID_IMPORT_W:
             covered += 1
         else:
             peak += 1
-    return {"share": peak / total, "samples": total, "pv_covered": covered} if total else None
+    return {"share": peak / total, "samples": total, "pv_covered": covered, "tariff": tariff} if total else None
 
 
 def p0_inputs(conn, now: datetime) -> tuple[dict | None, float | None, bool, bool]:

@@ -62,4 +62,5 @@ def build(conn, settings: dict, now: datetime) -> dict:
         "last_cut": cuts[-1] if cuts else None,
         "pause_until": st.get("pause_until"),
         "last": st.get("last"),
+        "missing": list(st.get("missing") or []),
     }

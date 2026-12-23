@@ -877,6 +877,36 @@ def _only_awaits_dhw_log(conn, test) -> bool:
     return all(w["confirmed_at"] not in (None, NO_CONFIRMATION) for w in _last_writes(conn, test))
 
 
+def _unconfirmed_text(conn, w) -> tuple[str, str]:
+    """(tytuł, treść) powiadomienia o niepotwierdzonym zapisie według źródła wiersza `pump_writes`: test, urlop, G13,
+    Doradca albo nieznane."""
+    from . import g13_exec, vacation_exec              # późny import: oba importują ten moduł
+    entity, new = w["entity_id"], w["new"]
+    shift = entity.endswith(ALLOWED_ENTITY_SUFFIX)
+    if w["test_id"] is not None:
+        test = conn.execute("SELECT * FROM tests WHERE id = ?", (w["test_id"],)).fetchone()
+        name = next((TARGET_WHAT[t] for t, suffixes in TARGET_SUFFIXES.items() if t != "p0" and entity.endswith(suffixes)),
+                    entity)                                # P0: dwie encje, zostaje nazwa encji
+        what = name if shift else f"{name} ="
+        return _title(test), f"Pompa nie potwierdziła przywrócenia {what} {new:g} — sprawdź ręcznie."
+    if shift:
+        for module, mode in ((vacation_exec, "tryb urlopowy"), (g13_exec, "tryb Szczyt G13")):
+            state = dbm.get_setting(conn, module.STATE_KEY)
+            if isinstance(state, dict) and state.get("last_write_id") == w["id"]:
+                return module.TITLE, f"Pompa nie potwierdziła zapisu przesunięcia {new:g} ({mode}) — sprawdź ręcznie."
+        return "Heiko: zapis do pompy", f"Pompa nie potwierdziła zapisu przesunięcia {new:g} — sprawdź ręcznie."
+    if entity.endswith(SLOT52_SUFFIX):
+        return ("Heiko Doradca: zapis slotu 52",
+                f"Pompa nie potwierdziła zapisu opóźnienia grzałki (slot 52) = {new:g} — sprawdź ręcznie.")
+    if entity.endswith(SLOT12_SUFFIX):
+        return ("Heiko: test czasu sprężarki na min. obrotach",
+                f"Pompa nie potwierdziła zapisu maks. czasu sprężarki na min. obrotach (slot 12) = {new:g} min — "
+                "sprawdź ręcznie (panel: Ustawienia → 9 Tryby pracy).")
+    if entity.endswith(DHW_SUFFIX):
+        return vacation_exec.TITLE, f"Pompa nie potwierdziła zapisu nastawy CWU = {new:g} — sprawdź ręcznie."
+    return "Heiko: zapis do pompy", f"Pompa nie potwierdziła zapisu {entity} = {new:g} — sprawdź ręcznie."
+
+
 def _confirm_writes(conn, settings: dict, get_numeric, now: datetime, notify) -> None:
     """Odczyt kontrolny niepotwierdzonych zapisów (jedyny zegar potwierdzenia — także dla powrotów po przerwaniu)."""
     deadline = _iso(now - timedelta(minutes=CONFIRM_MIN))
@@ -897,26 +927,8 @@ def _confirm_writes(conn, settings: dict, get_numeric, now: datetime, notify) ->
             conn.execute("UPDATE pump_writes SET confirmed_at = ? WHERE id = ?", (NO_CONFIRMATION, w["id"]))
             if w["test_status"] != RUNNING and (restoring is None or w["test_id"] != restoring):
                 # test w toku przerwie `tick` (z własnym powiadomieniem)
-                if w["entity_id"].endswith(SLOT52_SUFFIX):
-                    _notify(settings, f"Pompa nie potwierdziła zapisu opóźnienia grzałki (slot 52) = {w['new']:g} — sprawdź ręcznie.",
-                            notify, "Heiko Doradca: zapis slotu 52")
-                    continue
-                if w["test_id"] is None and w["entity_id"].endswith(ALLOWED_ENTITY_SUFFIX):
-                    _notify(settings, f"Pompa nie potwierdziła zapisu przesunięcia {w['new']:g} (tryb Szczyt G13) — sprawdź ręcznie.",
-                            notify, _title(None))
-                    continue
-                if w["entity_id"].endswith(SLOT12_SUFFIX):
-                    _notify(settings, f"Pompa nie potwierdziła zapisu maks. czasu sprężarki na min. obrotach (slot 12) = "
-                                      f"{w['new']:g} min — sprawdź ręcznie (panel: Ustawienia → 9 Tryby pracy).",
-                            notify, "Heiko: test czasu sprężarki na min. obrotach")
-                    continue
-                if w["entity_id"].endswith(DHW_SUFFIX):
-                    _notify(settings, f"Pompa nie potwierdziła zapisu nastawy CWU = {w['new']:g} — sprawdź ręcznie.",
-                            notify, "Heiko: tryb urlopowy")
-                    continue
-                what = "przesunięcia" if w["entity_id"].endswith(ALLOWED_ENTITY_SUFFIX) else f"{w['entity_id']} ="
-                _notify(settings, f"Pompa nie potwierdziła przywrócenia {what} {w['new']:g} — sprawdź ręcznie.", notify,
-                        _title(None) if what == "przesunięcia" else "Heiko: test pompy obiegowej P0")
+                title, message = _unconfirmed_text(conn, w)
+                _notify(settings, message, notify, title)
     conn.commit()
 
 

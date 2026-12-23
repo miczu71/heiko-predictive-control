@@ -395,6 +395,11 @@ def set_setting(conn: sqlite3.Connection, key: str, value: Any) -> None:
     conn.commit()
 
 
+def delete_setting(conn: sqlite3.Connection, key: str) -> None:
+    conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+    conn.commit()
+
+
 def insert_cycle(conn: sqlite3.Connection, row: dict[str, Any]) -> None:
     cols = ("ts", "loop", "active_profile", "tariff_peak", "price_pln_kwh",
             "outdoor_temp_c", "indoor_temp_c", "setpoint_komfort",

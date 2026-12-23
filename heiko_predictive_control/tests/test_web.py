@@ -1093,13 +1093,18 @@ def test_options_page_has_tail_cut_fields(client):
         assert f'name="{name}"' in html
 
 
-def _recording_client(tmp_path, saved):
+OPTION_DEFAULTS = {"heiko_room_target_c": 20.6, "heiko_day_start_hour": 6, "heiko_enabled": False,
+                   "advisor_lens": "żaden"}
+
+
+def _recording_client(tmp_path, saved, option_defaults=None):
     db_path = str(tmp_path / "t.db")
     conn = dbm.get_conn(db_path)
     dbm.migrate(conn)
     conn.close()
+    extra = {} if option_defaults is None else {"option_defaults": lambda: dict(option_defaults)}
     app = create_app(db_path, lambda: dict(SETTINGS), lambda k, v: saved.__setitem__(k, v),
-                     get_state=get_state, get_numeric=get_numeric, house=HOUSE)
+                     get_state=get_state, get_numeric=get_numeric, house=HOUSE, **extra)
     return app.test_client()
 
 
@@ -1116,7 +1121,7 @@ def test_post_settings_tail_values_in_range_saved(tmp_path):
                "tail_min_room_c": None, "tail_dhw_hold_min": 2}
     resp = _recording_client(tmp_path, saved).post("/api/settings", json=payload)
     assert resp.status_code == 200
-    assert saved == payload
+    assert saved == {k: v for k, v in payload.items() if v is not None}       # None = usunięcie wiersza
 
 
 def test_post_settings_tail_margin_zero_accepted(tmp_path):
@@ -1139,6 +1144,35 @@ def test_post_settings_pv_roi_url_must_be_http_url(tmp_path):
     assert saved == {}
     ok = {"pv_roi_url": "http://29a4454d-pv-roi-tracker:8099"}
     assert client.post("/api/settings", json=ok).status_code == 200 and saved == ok
+
+
+def test_post_settings_null_restores_addon_default_or_deletes_row(tmp_path):
+    saved = {}
+    client = _recording_client(tmp_path, saved, OPTION_DEFAULTS)
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.set_setting(conn, "tail_delay_min", 60)
+    resp = client.post("/api/settings", json={"heiko_room_target_c": None, "heiko_day_start_hour": None,
+                                              "tail_delay_min": None, "vacation_curve_drop": None,
+                                              "g13_peak_min_room_c": None})
+    assert resp.status_code == 200
+    assert saved == {"heiko_room_target_c": 20.6, "heiko_day_start_hour": 6}
+    assert "tail_delay_min" not in dbm.get_all_settings(conn)
+    conn.close()
+
+
+@pytest.mark.parametrize("key", ["heiko_enabled", "advisor_lens", "vacation_from", "pv_roi_url", "cokolwiek"])
+def test_post_settings_null_for_non_numeric_key_is_400(tmp_path, key):
+    saved = {}
+    resp = _recording_client(tmp_path, saved, OPTION_DEFAULTS).post("/api/settings", json={key: None, "tail_margin_k": 1})
+    assert resp.status_code == 400 and key in resp.get_json()["errors"][0] and saved == {}
+
+
+def test_every_number_field_of_options_page_accepts_null_with_addon_options(tmp_path):
+    client = _recording_client(tmp_path, {})                               # domyślne opcje add-onu z env
+    names = re.findall(r'<input type="number"[^>]*?name="([^"]+)"', client.get("/options").get_data(as_text=True))
+    assert len(names) > 20
+    resp = client.post("/api/settings", json={name: None for name in names})
+    assert resp.status_code == 200, resp.get_json()
 
 
 # ── Tryb urlopowy (S7) ───────────────────────────────────────────────────────────────────────────────
@@ -1174,7 +1208,7 @@ def test_post_settings_vacation_invalid_is_400(tmp_path, payload):
     {"vacation_curve_drop": 0, "vacation_dhw_setpoint": 25, "vacation_min_room_c": 10},
     {"vacation_curve_drop": 3, "vacation_dhw_setpoint": 60, "vacation_min_room_c": 25},
     {"vacation_from": "2026-11-10", "vacation_to": "2026-11-10"},
-    {"vacation_from": "", "vacation_to": None}, {"vacation_from": "2026-11-10", "vacation_to": ""},
+    {"vacation_from": "", "vacation_to": ""}, {"vacation_from": "2026-11-10", "vacation_to": ""},
 ])
 def test_post_settings_vacation_valid_saved(tmp_path, payload):
     saved = {}

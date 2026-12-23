@@ -17,6 +17,7 @@ function stateLine(d) {
   if (d.status === "test") return "Trwa test zapisujący do pompy — ogon nie jest odcinany do jego końca.";
   if (d.status === "holding") return `Trzymam CWU${d.last_cut ? " od " + esc(hm(d.last_cut)) : ""}, powrót do Auto po ${esc(d.hold_min)} min.`;
   if (d.status === "pause") return d.pause_until ? `Przerwa do ${esc(hm(d.pause_until))}.` : "Przerwa po odcięciu.";
+  if (d.missing && d.missing.length) return `Brak odczytu: ${esc(d.missing.join(", "))} — ogon nie jest odcinany.`;
   if (d.cut_in_s != null) return countdown(d);
   return d.tail_minutes != null ? "Odliczanie wstrzymane: brak świeżego odczytu z pompy lub czujników." : "Czekam na ogon.";
 }

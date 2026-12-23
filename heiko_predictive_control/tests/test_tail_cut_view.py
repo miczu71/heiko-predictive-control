@@ -123,3 +123,10 @@ def test_brak_czasu_do_odciecia_gdy_ticki_bez_odczytu(conn):
     put(conn, tail_since=iso(timedelta(minutes=-60)), tail_seen=iso(timedelta(minutes=-4)))
     v = tail_cut_view.build(conn, ON, T0)
     assert v["tail_minutes"] == 60 and v["cut_eta"] is None and v["cut_in_s"] is None
+
+
+def test_brakujace_odczyty_w_widoku(conn):
+    assert tail_cut_view.build(conn, ON, T0)["missing"] == []
+    dbm.set_setting(conn, tail_cut.STATE_KEY, {"missing": ["Tc"]})
+    d = tail_cut_view.build(conn, ON, T0)
+    assert d["status"] == "watching" and d["missing"] == ["Tc"]

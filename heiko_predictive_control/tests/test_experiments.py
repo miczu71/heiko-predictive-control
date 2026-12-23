@@ -729,10 +729,47 @@ def test_write_accepts_minus3_and_plus3(conn):
 def test_g13_unconfirmed_write_notifies_about_g13_mode(conn):
     pump = Pump()
     ex._write(conn, SETTINGS, None, 0.0, -3.0, T0, pump.writer, max_step=ex.G13_MAX_STEP)
+    dbm.set_setting(conn, "g13_peak_state", {"last_write_id": 1})
     ex._confirm_writes(conn, SETTINGS, lambda e: 0.0, T0 + timedelta(minutes=ex.CONFIRM_MIN + 1), pump.notify)
     assert conn.execute("SELECT confirmed_at FROM pump_writes").fetchone()[0] == ex.NO_CONFIRMATION
     assert len(pump.notes) == 1 and "tryb Szczyt G13" in pump.notes[0]
     assert "-3" in pump.notes[0]
+
+
+def _unconfirmed(conn, entity, old, new, test_id=None):
+    """Niepotwierdzony zapis po upływie czasu: zwraca (tytuł, treść) jedynego powiadomienia i id wiersza."""
+    row_id = conn.execute("INSERT INTO pump_writes (ts, test_id, entity_id, old, new, ok) VALUES (?, ?, ?, ?, ?, 1)",
+                          (T0.isoformat(timespec="seconds"), test_id, entity, old, new)).lastrowid
+    notes = []
+    ex._confirm_writes(conn, SETTINGS, lambda e: old, T0 + timedelta(minutes=ex.CONFIRM_MIN + 1),
+                       lambda s, title, message: notes.append((title, message)) or True)
+    assert len(notes) == 1
+    return notes[0]
+
+
+@pytest.mark.parametrize("key,title,mode", [
+    ("vacation_state", "Heiko: tryb urlopowy", "tryb urlopowy"),
+    ("g13_peak_state", "Heiko: Szczyt G13", "tryb Szczyt G13"),
+    (None, "Heiko: zapis do pompy", None),
+])
+def test_unconfirmed_shift_without_test_names_its_source(conn, key, title, mode):
+    for k in ("vacation_state", "g13_peak_state"):
+        dbm.set_setting(conn, k, {"last_write_id": 1 if k == key else 99})
+    got_title, message = _unconfirmed(conn, SHIFT, 0.0, -2.0)
+    assert got_title == title and "przesunięcia -2" in message
+    assert (mode in message) if mode else ("tryb" not in message and "tryb" not in got_title)
+
+
+@pytest.mark.parametrize("kind,entity", [("slot52_ab", "number.heiko_heat_pump_backup_source_start_delay"),
+                                         ("cwu_ab", "number.heiko_heat_pump_dhw_setpoint"),
+                                         ("zapis", SHIFT)])
+def test_unconfirmed_test_restore_is_titled_by_the_test(conn, kind, entity):
+    conn.execute("INSERT INTO tests (kind, status, started, schedule, baseline) VALUES (?, ?, ?, '[]', 0)",
+                 (kind, ex.ABORTED, T0.isoformat()))
+    test = conn.execute("SELECT * FROM tests").fetchone()
+    title, message = _unconfirmed(conn, entity, 1, 30, test_id=test["id"])
+    assert title == ex._title(test) and "Doradca" not in title and "urlop" not in title
+    assert message.startswith("Pompa nie potwierdziła przywrócenia ") and "number." not in message
 
 
 def test_write_mode_accepts_only_dhw_and_auto(conn):

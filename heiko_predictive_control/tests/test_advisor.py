@@ -170,7 +170,7 @@ def test_dhw_peak_share_counts_dhw_samples_in_g12w_peak(conn):
     for hour, mode in ((7, 1), (8, 1), (13, 1), (14, 1), (9, 2)):    # 1 = CWU; 2 = grzanie (pomijane)
         telemetry_rows_at(conn, day.replace(hour=hour), mode)
     out = advisor.dhw_peak_share(conn, datetime(2026, 1, 15, 12, 0), feed=StubFeed())
-    assert out == {"share": 0.5, "samples": 4, "pv_covered": 0}
+    assert out == {"share": 0.5, "samples": 4, "pv_covered": 0, "tariff": "G13"}
 
 
 def test_dhw_peak_share_skips_samples_without_tariff_row(conn):
@@ -179,6 +179,19 @@ def test_dhw_peak_share_skips_samples_without_tariff_row(conn):
         telemetry_rows_at(conn, day.replace(hour=hour), 1)
     # brak danych taryfy: żadna próbka nie wchodzi do mianownika (nie zaniżamy udziału zerem)
     assert advisor.dhw_peak_share(conn, datetime(2026, 1, 15, 12, 0), feed=StubFeed(missing=True)) is None
+
+
+def test_dhw_peak_share_takes_tariff_name_from_newest_peak_sample(conn):
+    class Feed(StubFeed):
+        def at(self, dt):
+            row = super().at(dt)
+            row.tariff = "G13" if dt.day == 14 else "G12w"
+            return row
+
+    telemetry_rows_at(conn, datetime(2026, 1, 14, 8, 0), 1)
+    telemetry_rows_at(conn, datetime(2026, 1, 13, 8, 0), 1)
+    telemetry_rows_at(conn, datetime(2026, 1, 15, 14, 0), 1)     # poza szczytem: nazwa się nie liczy
+    assert advisor.dhw_peak_share(conn, datetime(2026, 1, 16, 12, 0), feed=Feed())["tariff"] == "G13"
 
 
 GRID = "sensor.power_meter_active_power"
@@ -192,7 +205,7 @@ def test_dhw_peak_share_skips_peak_samples_covered_by_pv(conn):
     telemetry_rows_at(conn, day.replace(hour=14), 1, GRID, -1800)   # poza szczytem
     telemetry_rows_at(conn, day.replace(hour=8), 1)                  # brak odczytu sieci → pominięta
     out = advisor.dhw_peak_share(conn, datetime(2026, 1, 15, 12, 0), grid_key=GRID, feed=StubFeed())
-    assert out == {"share": 0.25, "samples": 4, "pv_covered": 2}
+    assert out == {"share": 0.25, "samples": 4, "pv_covered": 2, "tariff": "G13"}
 
 
 def test_dhw_peak_share_without_grid_readings_is_none(conn):

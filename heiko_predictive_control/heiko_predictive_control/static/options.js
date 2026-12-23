@@ -1,5 +1,6 @@
 const form = document.getElementById("options-form");
 const status = document.getElementById("save-status");
+let clearStatus;
 
 form.addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -20,15 +21,16 @@ form.addEventListener("submit", async (ev) => {
   // Pola liczbowe jako number, nie string.
   for (const input of form.querySelectorAll('input[type=number]')) {
     if (!(input.name in payload)) continue;
-    if (payload[input.name] === "") delete payload[input.name];   // puste pole = bez zmiany (null psułby walidację)
+    if (payload[input.name] === "") payload[input.name] = null;   // puste pole = powrót do domyślnej
     else payload[input.name] = parseFloat(payload[input.name]);
   }
+  clearTimeout(clearStatus);   // czyszczenie po poprzednim sukcesie nie może zjeść komunikatu błędu
   status.textContent = "Zapisywanie…";
   try {
     await HPC.postJSON("/api/settings", payload);
     status.textContent = "Zapisano.";
+    clearStatus = setTimeout(() => { status.textContent = ""; }, 3000);
   } catch (e) {
-    status.textContent = "Błąd zapisu.";
+    status.textContent = e.errors ? `Błąd zapisu: ${e.errors.join("; ")}` : "Błąd zapisu.";
   }
-  setTimeout(() => { status.textContent = ""; }, 3000);
 });

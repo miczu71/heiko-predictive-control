@@ -231,9 +231,9 @@ def test_empty_range_gives_zero_buckets(conn):
             assert b[comp]["unsplit_kwh"] == 0
         assert b["outdoor_c"] is None and b["in_progress"] is False
     assert res["totals"]["total"]["kwh"] == 0 and res["previous"] is None
-    assert res["coverage"] == {"floor": {"oldest": None},
+    assert res["coverage"] == {"floor": {"oldest": None, "sources_from": None},
                                "dhw": {"oldest": None, "zones_from": None, "sources_from": None},
-                               "ac": {"oldest": None}}
+                               "ac": {"oldest": None, "sources_from": None}}
     assert res["from"] == "2026-10-20" and res["to"] == "2026-10-22" and res["generated_at"] == NOW.isoformat()
 
 
@@ -316,12 +316,13 @@ def test_coverage_oldest_and_zones_from(conn):
     insert(conn, "dhw_cycles", loc(10, 3, 9), 1.0, v=7, pv_share=0.0)
     insert(conn, "dhw_cycles", loc(10, 4, 9), 1.0, v=7, pv_share=0.0)
     insert(conn, "dhw_cycles", loc(10, 6, 9), 1.0, v=8, pv_share=0.0)
-    insert(conn, "attic_runs", loc(10, 15, 9), 1.0)
+    insert(conn, "attic_runs", loc(10, 15, 9), 1.0, v=3)
+    insert(conn, "attic_runs", loc(10, 16, 9), 1.0, v=4)
     res = build(conn, date(2026, 10, 20), date(2026, 10, 21))      # zakres nie obejmuje najstarszych rekordów
-    assert res["coverage"] == {"floor": {"oldest": "2026-09-01"},
+    assert res["coverage"] == {"floor": {"oldest": "2026-09-01", "sources_from": "2026-09-01"},
                                "dhw": {"oldest": "2026-09-05", "zones_from": "2026-10-03",
                                        "sources_from": "2026-10-06"},
-                               "ac": {"oldest": "2026-10-15"}}
+                               "ac": {"oldest": "2026-10-15", "sources_from": "2026-10-16"}}
 
 
 # ── loadery: granice półotwarte [start, end) ──

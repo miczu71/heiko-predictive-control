@@ -249,7 +249,7 @@ def test_forced_waits_then_returns_after_hold(conn):
     go(conn, pump, at(47))                               # hold 2 min
     assert pump.calls == ["dhw", "auto"] and pump.mode == 4
     st = state(conn)
-    assert st["forced"] is False and st["alerted"] is False
+    assert st["forced"] is False and "alerted_at" not in st
     assert st["pause_until"] == (at(45) + timedelta(minutes=30)).isoformat()
     assert rows(conn)[-1][4] == at(47).isoformat(timespec="seconds")
 
@@ -283,14 +283,65 @@ def test_unconfirmed_auto_keeps_forced_one_alert_and_retries(conn):
     cut(conn, pump)
     pump.confirm = False                                 # pompa przestaje słuchać (mode zostaje 3)
     go(conn, pump, at(47))
-    assert state(conn)["forced"] is True and state(conn)["alerted"] is True
+    assert state(conn)["forced"] is True and state(conn)["alerted_at"] == at(47).isoformat(timespec="seconds")
     alerts = len(pump.notes)
     go(conn, pump, at(48))
     assert pump.calls.count("auto") == 4                 # ponowienie (2 próby w każdym przebiegu)
-    assert len(pump.notes) == alerts                     # jedno powiadomienie na epizod
+    assert len(pump.notes) == alerts                     # przed upływem godziny bez przypomnienia
     pump.confirm = True
     go(conn, pump, at(49))
-    assert pump.mode == 4 and state(conn)["forced"] is False and state(conn)["alerted"] is False
+    assert pump.mode == 4 and state(conn)["forced"] is False and "alerted_at" not in state(conn)
+
+
+def test_failed_return_to_auto_is_reminded_every_hour(conn):
+    pump = Pump()
+    cut(conn, pump)
+    pump.confirm = False
+    go(conn, pump, at(47))
+    assert len(pump.notes) == 2                          # odcięcie + nieudany powrót
+    go(conn, pump, at(106))
+    assert len(pump.notes) == 2
+    go(conn, pump, at(107))
+    assert len(pump.notes) == 3 and "Auto" in pump.notes[-1][1]
+    go(conn, pump, at(108))
+    assert len(pump.notes) == 3
+    go(conn, pump, at(167))
+    assert len(pump.notes) == 4
+    pump.confirm = True
+    go(conn, pump, at(168))
+    assert state(conn)["forced"] is False and "alerted_at" not in state(conn) and len(pump.notes) == 4
+
+
+def test_missing_reading_is_stored_and_logged_only_on_change(conn, caplog):
+    pump = Pump(tc=None)
+    with caplog.at_level("WARNING", logger=tail_cut.__name__):
+        go(conn, pump, at(0))
+        go(conn, pump, at(1))
+        assert state(conn)["missing"] == ["Tc"] and len(caplog.records) == 1
+        pump.setpoint = None
+        go(conn, pump, at(2))
+        assert state(conn)["missing"] == ["Tc", "nastawa wody"] and len(caplog.records) == 2
+        pump.tc, pump.setpoint = 30.0, 38.0
+        go(conn, pump, at(3))
+    assert "missing" not in state(conn) and len(caplog.records) == 2 and pump.calls == []
+
+
+def test_missing_reading_stored_when_other_reason_clears_countdown(conn):
+    pump = Pump(tc=None, work=0)
+    go(conn, pump, at(0))
+    assert state(conn)["missing"] == ["Tc"] and state(conn)["tail_since"] is None
+
+
+def test_missing_readings_cleared_when_disabled_or_test_running(conn):
+    pump = Pump(mode=None)
+    go(conn, pump, at(0))
+    assert state(conn)["missing"] == ["tryb pompy"]
+    go(conn, pump, at(1), OFF)
+    assert "missing" not in state(conn)
+    go(conn, pump, at(2))
+    _start_test(conn)
+    go(conn, pump, at(3))
+    assert "missing" not in state(conn)
 
 
 def _ticks(conn, pump, first, last, room_c=21.5):
@@ -395,7 +446,7 @@ def test_manual_mode_change_while_forced_is_not_overwritten(conn):
     out = go(conn, pump, at(47))
     assert pump.calls == ["dhw"] and pump.mode == 1 and out["wrote"] is False
     st = state(conn)
-    assert st["forced"] is False and st["alerted"] is False
+    assert st["forced"] is False and "alerted_at" not in st
     assert st["pause_until"] == (at(45) + timedelta(minutes=30)).isoformat()
     assert "ręczn" in st["last"]["reason"]
     assert go(conn, pump, at(48)) is None and pump.calls == ["dhw"]

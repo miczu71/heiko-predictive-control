@@ -10,7 +10,7 @@ from . import CONF_LOW, KIND_ALERT, KIND_CHANGE, LENS_ECONOMY, Draft, Snapshot
 KEY_HYSTERESIS = "dhw_restart_dt"
 MIN_DAYS = 5                     # tyle dób streszczeń, żeby ufać średniej liczby cykli
 MANY_CYCLES_PER_DAY = 4.0
-PEAK_HINT_SHARE = 0.4            # od tylu procent czasu CWU w szczycie G12w pokazujemy wskazówkę
+PEAK_HINT_SHARE = 0.4            # od tylu procent czasu CWU w szczycie taryfy pokazujemy wskazówkę
 PEAK_HINT_MIN_SAMPLES = 20       # próbek trybu pracy (15 min) w oknie
 TTL_H = 72                       # decyzja 4: histerezy/CWU/P0 72 h
 
@@ -39,7 +39,7 @@ def analyze(snap: Snapshot) -> list[Draft]:
         drafts.append(Draft(
             analyzer="dhw", dedupe_key="dhw:peak_hint", lens=LENS_ECONOMY, kind=KIND_ALERT,
             param_key="dhw_setpoint", ttl_h=TTL_H, confidence=CONF_LOW,
-            reason=(f"{peak['share'] * 100:.0f}% czasu podgrzewania CWU przypada na szczyt G12w przy poborze z sieci "
+            reason=(f"{peak['share'] * 100:.0f}% czasu podgrzewania CWU przypada na szczyt {peak.get('tariff') or 'taryfy'} przy poborze z sieci "
                     "(czas pokryty przez PV lub baterię nie jest liczony). Nastawą CWU zarządzają automatyzacje HA, więc "
                     "doradca niczego nie zmienia — jeśli chcesz, przesuń podgrzew CWU poza szczyt w automatyzacji "
                     "(progi 48/58°C)."),
