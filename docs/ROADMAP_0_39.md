@@ -127,3 +127,9 @@ Powrót do 0.38.0 z backupu add-onu (obejmuje bazę); w repo `git revert` commit
   - Poza zakresem, do raportu końcowego: ręczna zmiana trybu w czasie czekania nadal może zostać nadpisana
     (druga próba w `_set_mode`, awaryjne `auto` po niepotwierdzonym CWU); po wyłączeniu urlopu test `coexist`
     wstrzymuje G13 do końca testu; niepotwierdzony startowy zapis CWU zużywa dobowe przywrócenie.
+- E2 (2026-12-23): zrobione — punkty 5, 6, 7, 8, 16, 17; odtworzone testem; ok. 920 testów modułów zielonych
+  (+129 `test_web.py`). Verifier dał REJECT (awaria na drugim zapisie pary P0 → fałszywa „ręczna zmiana”),
+  poprawione w `_is_uncounted` z testem. Następny: E3.
+  - Do raportu końcowego: po awarii zapisu, którego pompa nie przyjęła, test nie ponawia kroku, tylko po
+    10 min przerywa z przywróceniem; `BaseException` bez restartu nadal może dać „ręczną zmianę”;
+    `_abort_corrupt` przy braku odczytu przywraca bez sprawdzenia ręcznej zmiany.
