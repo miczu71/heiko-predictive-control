@@ -17,7 +17,7 @@ from .g13_exec import _coldest_room
 
 logger = logging.getLogger(__name__)
 
-STATE_KEY = "vacation_state"
+STATE_KEY = vacation.STATE_KEY
 AWAY_ENTITY = "input_boolean.away_mode"
 TITLE = "Heiko: tryb urlopowy"
 _EPS = 0.05

@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 
+STATE_KEY = "vacation_state"                 # stan trybu w `settings`; `base` != None = tryb jeszcze trzyma krzywą
 SHIFT_LIMIT = 3.0                           # allowlista zapisu (experiments._write)
 BREAKER_HOLD = timedelta(minutes=15)
 RESUME_MARGIN = 1.0                         # °C histerezy przy wznowieniu po bezpieczniku

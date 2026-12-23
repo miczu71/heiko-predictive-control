@@ -18,7 +18,6 @@ from .cycle import curve_shift_entity
 logger = logging.getLogger(__name__)
 
 STATE_KEY = "g13_peak_state"
-VACATION_STATE_KEY = "vacation_state"             # `vacation_exec.STATE_KEY` (import byłby cykliczny)
 TITLE = "Heiko: Szczyt G13"
 ROOM_MAX_AGE = timedelta(minutes=20)
 _EPS = 0.05
@@ -115,7 +114,7 @@ def _run(conn, settings, now, get_numeric, writer, notify) -> dict | None:
 
     if vacation.is_active(settings, now.date()) and settings.get("heiko_enabled"):
         return None                                    # urlop przejmuje krzywą (docisk szczytu robi vacation_exec)
-    if (dbm.get_setting(conn, VACATION_STATE_KEY) or {}).get("base") is not None:
+    if (dbm.get_setting(conn, vacation.STATE_KEY) or {}).get("base") is not None:
         return None                                    # urlop wyłączony, ale jeszcze nie oddał krzywej
 
     if not active(settings):

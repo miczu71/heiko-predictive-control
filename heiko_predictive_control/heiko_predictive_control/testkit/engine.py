@@ -311,7 +311,7 @@ def _result(conn, settings: dict, test, now: datetime) -> dict:
             if name in MEASURE_VERSIONS:
                 values["measure_version"] = MEASURE_VERSIONS[name]
     if arm := _arm_without_cut(defn, out["arms"]):         # A działało jak B — nie ma czego porównywać
-        out["verdict"] = {**(out.get("verdict") or {}), "winner": None, "gain": None, "confidence": None,
+        out["verdict"] = {**(out.get("verdict") or {}), "winner": None, "gain": None, "confidence": None, "no_cut_arm": arm,
                           "reason": f"w żadnej dobie wariantu {arm} nie odcięto ogona"}
     warnings = [*_idle_tail_warnings(defn, out["arms"]), *_skipped_hdd_warnings(out["arms"])]
     return {**out, "warnings": warnings} if warnings else out
@@ -331,22 +331,24 @@ def _skipped_hdd_warnings(arms: dict) -> list[str]:
 
 def _arm_without_cut(defn: dict, arms: dict) -> str | None:
     """Wariant z włączonym odcinaniem ogona, w którym w żadnej dobie nie było cięcia (None = brak takiego)."""
+    return next((arm for arm, per_day in _tail_arms(defn, arms)
+                 if per_day and all(p["value"] == 0 for p in per_day)), None)
+
+
+def _tail_arms(defn: dict, arms: dict):
+    """(wariant, doby miary `tail_cuts`) dla wariantów z włączonym odcinaniem ogona."""
     for arm, data in sorted(arms.items()):
         overrides = ((defn.get("arms") or {}).get(arm) or {}).get("overrides") or {}
-        per_day = (data["measures"].get("tail_cuts") or {}).get("per_day") or []
-        if overrides.get("tail_cut_enabled") and per_day and all(p["value"] == 0 for p in per_day):
-            return arm
-    return None
+        if overrides.get("tail_cut_enabled"):
+            yield arm, (data["measures"].get("tail_cuts") or {}).get("per_day") or []
 
 
 def _idle_tail_warnings(defn: dict, arms: dict) -> list[str]:
     """Wariant z włączonym odcinaniem ogona, w którym były doby bez żadnego cięcia — informacja, werdykt bez zmian."""
     warnings = []
-    for arm, data in sorted(arms.items()):
-        overrides = ((defn.get("arms") or {}).get(arm) or {}).get("overrides") or {}
-        per_day = (data["measures"].get("tail_cuts") or {}).get("per_day") or []
+    for arm, per_day in _tail_arms(defn, arms):
         idle = [date.fromisoformat(d).strftime("%d.%m") for d in sorted(p["day"] for p in per_day if p["value"] == 0)]
-        if overrides.get("tail_cut_enabled") and idle:
+        if idle:
             warnings.append(f"Wariant {arm}: {len(idle)} z {len(per_day)} dób bez odcięcia ogona ({', '.join(idle)})")
     return warnings
 

@@ -204,7 +204,7 @@ def _headline(defn: dict, arms: dict, verdict: dict) -> str:
         return f"Zalecany {_named(defn, winner)}."
     spec = defn["verdict"]
     if verdict.get("gain") is None:
-        if str(verdict.get("reason")).startswith("w żadnej dobie"):   # test ogona bez ani jednego cięcia
+        if verdict.get("no_cut_arm"):   # test ogona bez ani jednego cięcia
             return f"Bez zalecenia: {verdict['reason']}. Zostaw obecne ustawienia."
         return "Bez zalecenia: za mało danych do porównania. Zostaw obecne ustawienia."
     if verdict["gain"] == 0:

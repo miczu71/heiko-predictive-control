@@ -180,11 +180,8 @@ def _run(conn, settings, now, st, get_state, get_numeric, writer, notify, sleep)
             return None
         return _return_to_auto(conn, settings, st, now, get_state, writer, notify, sleep, reason)
 
-    if not active(settings) or experiments.writing_test(conn) is not None:
-        st["tail_since"] = None
-        _note_missing(st, [])
-        return None
-    if st.get("pause_until") and now < datetime.fromisoformat(st["pause_until"]):
+    if (not active(settings) or experiments.writing_test(conn) is not None
+            or (st.get("pause_until") and now < datetime.fromisoformat(st["pause_until"]))):
         st["tail_since"] = None
         _note_missing(st, [])
         return None
@@ -216,7 +213,6 @@ def _run(conn, settings, now, st, get_state, get_numeric, writer, notify, sleep)
 
     st["forced"], st["cut_at"], st["tail_since"] = True, _iso(now), None
     dbm.set_setting(conn, STATE_KEY, st)               # przed zapisem do pompy: po restarcie wiemy, że trzymamy CWU
-    pause = timedelta(minutes=dbm.settings_float(settings, "tail_min_pause_min", 30))
     switched = _set_mode(conn, settings, "dhw", mode, now, get_state, writer, notify, sleep)
     if switched is None:                               # `forced` zostaje: następny tick wraca do Auto („trwa test”)
         st["last"] = {"ts": _iso(now), "reason": "przerwane: ruszył test"}
@@ -231,10 +227,9 @@ def _run(conn, settings, now, st, get_state, get_numeric, writer, notify, sleep)
                         notify, TITLE)
     st["alerted_at"] = _iso(now)
     if _set_mode(conn, settings, "auto", mode, now, get_state, writer, notify, sleep):
-        st["forced"] = False
-        st.pop("alerted_at")
-        st["pause_until"] = _iso(now + pause)
-    st["last"] = {"ts": _iso(now), "reason": "brak potwierdzenia CWU"}
+        _end_cut(settings, st, now, now, "brak potwierdzenia CWU")
+    else:
+        st["last"] = {"ts": _iso(now), "reason": "brak potwierdzenia CWU"}
     return {"reason": "brak potwierdzenia CWU", "wrote": False}
 
 

@@ -618,6 +618,11 @@ def _write_to(conn, settings, test, old, new, now, writer, force: bool = False) 
     return _write(conn, settings, test["id"], old, new, now, writer)
 
 
+TARGET_TITLE = {"p0": "Heiko: test pompy obiegowej P0", "curve": "Heiko: test przesunięcia krzywej",
+                "slot52": "Heiko: test opóźnienia grzałki AH", "dhw": "Heiko: test nastawy CWU",
+                "slot12": "Heiko: test czasu sprężarki na min. obrotach"}
+
+
 def _title(test) -> str:
     if test is None:
         return "Heiko: test przesunięcia krzywej"
@@ -626,10 +631,7 @@ def _title(test) -> str:
         return "Heiko: test pompy obiegowej P0" if kind.target == "p0" else "Heiko: test przesunięcia krzywej"
     from .testkit import engine
     target = engine.writes_target(engine.frozen_def(test))[0]
-    return {"p0": "Heiko: test pompy obiegowej P0", "curve": "Heiko: test przesunięcia krzywej",
-            "slot52": "Heiko: test opóźnienia grzałki AH", "dhw": "Heiko: test nastawy CWU",
-            "slot12": "Heiko: test czasu sprężarki na min. obrotach"}.get(
-        target, "Heiko: test nakładki ustawień")
+    return TARGET_TITLE.get(target, "Heiko: test nakładki ustawień")
 
 
 def _notify(settings: dict, message: str, notify, title: str = "Heiko: test przesunięcia krzywej") -> bool:
@@ -899,7 +901,7 @@ def _unconfirmed_text(conn, w) -> tuple[str, str]:
         return ("Heiko Doradca: zapis slotu 52",
                 f"Pompa nie potwierdziła zapisu opóźnienia grzałki (slot 52) = {new:g} — sprawdź ręcznie.")
     if entity.endswith(SLOT12_SUFFIX):
-        return ("Heiko: test czasu sprężarki na min. obrotach",
+        return (TARGET_TITLE["slot12"],
                 f"Pompa nie potwierdziła zapisu maks. czasu sprężarki na min. obrotach (slot 12) = {new:g} min — "
                 "sprawdź ręcznie (panel: Ustawienia → 9 Tryby pracy).")
     if entity.endswith(DHW_SUFFIX):
