@@ -16,6 +16,7 @@ from . import db as dbm
 from . import floor_model as fm
 from . import floor_plan as fp
 from . import ha_client
+from .csv_list import split_csv
 
 logger = logging.getLogger(__name__)
 
@@ -41,8 +42,7 @@ def season_window(now: datetime) -> tuple[datetime, datetime]:
 
 
 def _entities(raw, default: list[str]) -> list[str]:
-    items = [e.strip() for e in str(raw or "").split(",") if e.strip()]
-    return items or default
+    return split_csv(raw) or default
 
 
 def hourly_rows(stats: dict[str, list[dict]], zones: list[str], outdoor: str, energy: str

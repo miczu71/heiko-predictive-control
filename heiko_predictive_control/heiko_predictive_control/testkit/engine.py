@@ -1,4 +1,4 @@
-"""Silnik testów z definicji (E4): wyszukanie i zasiew definicji, harmonogram w formacie `tests.schedule`, walidacja
+"""Silnik testów z definicji (E4): zasiew definicji wbudowanych (odczyt rejestru robi `testkit.defs`), harmonogram w formacie `tests.schedule`, walidacja
 kroków, nakładka ustawień, wynik/odznaka/komunikat końcowy wg miary głównej.
 
 Bez wywołań usług HA (zapisy do pompy robi wyłącznie `experiments._write*`). `experiments` importuje ten moduł
@@ -59,28 +59,6 @@ def seed_builtin(conn, now: datetime | None = None) -> None:
                      "ON CONFLICT(key) DO UPDATE SET def_json = excluded.def_json, builtin = 1, updated = excluded.updated",
                      (key, json.dumps(defn), stamp, stamp))
     conn.commit()
-
-
-def get_def(conn, key: str) -> dict | None:
-    row = conn.execute("SELECT def_json FROM test_defs WHERE key = ?", (key,)).fetchone()
-    if row is not None:
-        try:
-            return json.loads(row["def_json"])
-        except ValueError:
-            logger.warning("Definicja testu %s ma uszkodzony JSON", key)
-    return copy.deepcopy(BUILTIN.get(key))
-
-
-def list_defs(conn) -> list[dict]:
-    """Wbudowane w kolejności `BUILTIN`, potem własne alfabetycznie (brakujące w bazie wbudowane z kodu)."""
-    rows: dict[str, dict] = {}
-    for row in conn.execute("SELECT key, def_json FROM test_defs ORDER BY key"):
-        try:
-            rows[row["key"]] = json.loads(row["def_json"])
-        except ValueError:
-            logger.warning("Definicja testu %s ma uszkodzony JSON — pomijam", row["key"])
-    out = [rows.pop(key, None) or copy.deepcopy(BUILTIN[key]) for key in BUILTIN]
-    return out + [rows[key] for key in sorted(rows)]
 
 
 _UNKNOWN_KIND = {"title": "test", "arms": {"A": {"writes": [{"param": "curve_shift", "value": "base"}]}}}

@@ -1,6 +1,7 @@
 """Podpięcie zadań w main.main(): raport tygodniowy i alarmy komfortu (bez zmian logiki main.py)."""
 import sys
 import types
+from datetime import datetime, timedelta
 
 from heiko_predictive_control import comfort, cop_trend, day_anomaly, main, pump_errors, weekly_report
 
@@ -186,3 +187,14 @@ def test_model_drift_job_is_hourly_cron_and_calls_check(monkeypatch, tmp_path):
     monkeypatch.setattr(main.forecast_view, "drift_check", lambda *a, **k: calls.append(a) or None)
     _job(s, "run_model_drift")[0]()
     assert len(calls) == 1
+
+
+def test_advisor_has_single_job_hourly_at_half_past_with_first_run_after_start(monkeypatch, tmp_path):
+    before = datetime.now()
+    s = _start_main(monkeypatch, tmp_path)
+    jobs = [j for j in s.jobs if j[0].__name__ == "run_advisor"]
+    assert len(jobs) == 1                                   # jeden termin, więc bez nakładających się przebiegów
+    _, trigger, kwargs = jobs[0]
+    assert trigger == "cron" and kwargs.get("minute") == 30 and "hour" not in kwargs
+    assert kwargs.get("coalesce") is True and kwargs.get("max_instances") == 1
+    assert timedelta(seconds=120) <= kwargs["next_run_time"] - before <= timedelta(seconds=150)

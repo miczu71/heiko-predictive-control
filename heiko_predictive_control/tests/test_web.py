@@ -138,6 +138,10 @@ def test_dashboard_shows_layout_warning(tmp_path):
     assert 'class="notice"' in html and "Brak pliku układu domu" in html
 
 
+def test_api_latest_is_gone(client):
+    assert client.get("/api/latest").status_code == 404
+
+
 def test_api_live(client):
     resp = client.get("/api/live")
     assert resp.status_code == 200

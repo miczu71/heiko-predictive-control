@@ -19,6 +19,7 @@ from .comfort import min_room_entities
 from .floor_learn import FIT_DAYS, HEATING_MAX_OUTDOOR_C, HEATING_MONTHS, cycle_segments, load_model, season_window
 from . import energy_source as es
 from . import tariff_feed
+from .csv_list import split_csv
 from .dhw_model import _solve
 from .kpi import _evening_rows, baseline_from_stats, outdoor_class, zones_from_db
 
@@ -50,10 +51,6 @@ COND_VARIANTS = (          # (klucz raportu, klucz telemetrii, granice pasm siat
     ("tc", "condenser_temperature", (22, 24)),
     ("tuo", "outdoor_unit_outlet_temperature", (27, 32)),
 )
-
-
-def _entities(raw) -> list[str]:
-    return [e.strip() for e in str(raw or "").split(",") if e.strip()]
 
 
 def _by_start(rows, field) -> dict[int, float]:
@@ -871,7 +868,7 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
                    get_states=ha_client.get_all_states) -> dict:
     """Składa raport. Statystyki LTS pobierane po jednej encji (WebSocket) — kilka minut; wywoływać w tle."""
     tz = ZoneInfo(settings.get("timezone") or DEFAULT_TZ)
-    zones = _entities(settings.get("day_zone_temp_entities"))
+    zones = split_csv(settings.get("day_zone_temp_entities"))
     outdoor = settings.get("heiko_bootstrap_outdoor_entity") or settings.get("outdoor_temp_entity", "")
     energy_entity = settings.get("pump_energy_entity", "")
     start, end = season_window(now)

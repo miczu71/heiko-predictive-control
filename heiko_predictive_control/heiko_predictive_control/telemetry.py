@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from . import catalog, experiments
 from . import db as dbm
 from . import ha_client
+from .csv_list import split_csv
 
 logger = logging.getLogger(__name__)
 
@@ -25,18 +26,14 @@ _CHANGES_SCHEMA = 2
 _BAD_STATES = ("unavailable", "unknown", "none", "")
 
 
-def _entities(raw) -> list[str]:
-    return [e.strip() for e in str(raw or "").split(",") if e.strip()]
-
-
 def extra_entities(settings: dict) -> list[str]:
     """Encje spoza integracji logowane razem z pompą: pokoje stref dziennych, temp. zewn., licznik energii,
     moc na liczniku sieci (doradca CWU: szczyt liczy się tylko przy poborze z sieci)."""
     out: list[str] = []
-    for eid in (_entities(settings.get("day_zone_temp_entities"))
-                + _entities(settings.get("outdoor_temp_entity"))
-                + _entities(settings.get("pump_energy_entity"))
-                + _entities(settings.get("grid_power_entity"))):
+    for eid in (split_csv(settings.get("day_zone_temp_entities"))
+                + split_csv(settings.get("outdoor_temp_entity"))
+                + split_csv(settings.get("pump_energy_entity"))
+                + split_csv(settings.get("grid_power_entity"))):
         if eid not in out:
             out.append(eid)
     return out

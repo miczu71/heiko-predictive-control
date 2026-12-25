@@ -1,7 +1,7 @@
 # Heiko Predictive Control
 
 Home Assistant add-on: predykcyjne sterowanie pompą ciepła Heiko (podłogówka, cały dom)
-i klimatyzacją poddasza pod taryfę G12w.
+i klimatyzacją poddasza pod taryfę G13.
 
 **Cel: rachunek za prąd.** Przesunięcie grzania podłogówki do tańszych godzin taryfy,
 wykorzystując bezwładność wylewki jako darmowy magazyn ciepła. Osobno: wymuszony komfort
@@ -14,10 +14,11 @@ wielu integracji tamtej konfiguracji).
 
 ## Dwie pętle sterujące
 
-- **A — Heiko (podłogówka):** optymalizacja kosztu przez natywne funkcje pompy: krzywa
-  grzewcza + „ograniczona nastawa” z tygodniowym zegarem na szczyty G12w (ustawia użytkownik
-  na panelu). Add-on **niczego nie zapisuje do pompy** — obserwuje skutek, uczy dwustanowy model
-  domu, mierzy udział energii w szczycie i pilnuje komfortu (powiadomienie).
+- **A — Heiko (podłogówka):** krzywa grzewcza pompy i „ograniczona nastawa” z tygodniowym zegarem
+  (ustawia użytkownik na panelu). Sama pętla niczego nie zapisuje — obserwuje skutek, uczy dwustanowy
+  model domu, mierzy udział energii w szczycie i pilnuje komfortu (powiadomienie). Do pompy zapisują
+  tylko testy uruchomione przez usera, tryby Szczyt G13, urlopowy i odcinanie ogona oraz zatwierdzony
+  slot 52.
 - **B — AC poddasze:** komfort w oknie pracy (domyślnie 8:00-16:00 dni robocze), koszt
   drugorzędny. **Steruje od 0.4.0:** przejmuje wyłączony klimatyzator, dogrzewa z
   wyprzedzeniem liczonym z uczonego tempa, utrzymuje temperaturę nie wyłączając klimy: reguluje jej moc nastawą (offset + odchyłka od celu,
@@ -26,15 +27,14 @@ wielu integracji tamtej konfiguracji).
   jest ręczny przełącznik pauzy `attic_pause_entity` oraz wyłącza AC, gdy czujnik obecności
   pokazuje pustkę dłużej niż próg (szczegóły: `CHANGELOG.md`).
 
-Każda pętla ma dwa profile — **Komfort** i **Ekonomia** — liczone równolegle, wybór
-aktywnego profilu osobno per pętla. Każda pętla ma niezależny wyłącznik sezonowy —
-wyłączony gasi tylko zapis do encji, add-on dalej zbiera dane i pokazuje dry-run
-(co by ustawił + szacowaną oszczędność), żeby dało się ocenić przed włączeniem.
+Pętla B ma dwa profile — **Komfort** i **Ekonomia**. Każda pętla ma niezależny wyłącznik
+sezonowy — wyłączony gasi zapis do encji, add-on dalej zbiera dane (pętla B pokazuje dry-run,
+czyli co by ustawiła).
 
 ## Doradca — dane i katalog (0.8.0), propozycje bez zapisu (0.9.0)
 
 Kierunek pętli A: **doradca z zatwierdzaniem** — add-on analizuje dane i parametry pompy, a zmiany
-proponuje; wykona jedną zmianę dopiero po zatwierdzeniu w UI (późniejsze etapy). Wydanie 0.8.0 to
+proponuje; wykona jedną zmianę dopiero po zatwierdzeniu w UI (dziś tylko slot 52). Wydanie 0.8.0 to
 fundament, **bez żadnego zapisu do pompy**:
 
 - **Katalog parametrów** pompy z klasami bezpieczeństwa A/B/C, zakresami i limitem kroku (`catalog.py`,
@@ -49,8 +49,8 @@ fundament, **bez żadnego zapisu do pompy**:
   COP, hipotezy i luki w danych.
 - **Propozycje (0.9.0, D2)** — zakładka „Doradca”: analizatory krzywej (eksperyment ±1 przy zapasie komfortu),
   CWU (histereza, wskazówka o porze względem taryfy) i anomalii (alerty). Obie soczewki, Komfort i Oszczędność,
-  liczone obok siebie; wyróżniona soczewka decyduje o powiadomieniach. **„Zatwierdź” zapisuje tylko decyzję —
-  niczego nie ustawia w pompie** (pierwszy zapis dopiero w D3). Ta sama propozycja się odświeża, nie dubluje;
+  liczone obok siebie; wyróżniona soczewka decyduje o powiadomieniach. **„Zatwierdź” zapisuje decyzję; do pompy
+  trafia tylko zatwierdzony slot 52.** Ta sama propozycja się odświeża, nie dubluje;
   przy zatwierdzeniu analiza jest liczona ponownie. Odtworzenie zimy w „Raporcie” pokazuje, co analizator krzywej
   zaproponowałby w zeszłym sezonie.
 - **Minimum komfortu z wybranych pokoi (0.9.0)** — w Opcjach wybierasz, które strefy dzienne liczą się do minimum
@@ -59,7 +59,7 @@ fundament, **bez żadnego zapisu do pompy**:
 | Opcja | Znaczenie |
 |---|---|
 | `comfort_min_entities` | strefy liczone do minimum komfortu; puste = wszystkie |
-| `grid_power_entity` | moc na liczniku sieci, W (+ oddawanie, − pobór; domyślnie `sensor.power_meter_active_power`). Wskazówka „CWU w szczycie” liczy próbkę w szczycie G12w tylko przy poborze z sieci ≥ 500 W — CWU z nadwyżki PV albo z baterii to efekt zamierzony (0.11.2) |
+| `grid_power_entity` | moc na liczniku sieci, W (+ oddawanie, − pobór; domyślnie `sensor.power_meter_active_power`). Wskazówka „CWU w szczycie” liczy próbkę w szczycie taryfy tylko przy poborze z sieci ≥ 500 W — CWU z nadwyżki PV albo z baterii to efekt zamierzony (0.11.2) |
 | `attic_energy_entity` | licznik energii AC poddasza, kWh (np. `total_increasing`); energia cyklu pętli B = różnica stanu licznika (przy braku, niedostępności, resecie lub przerwie >30 min — całka mocy `attic_power_entity`) |
 | `advisor_lens` | wyróżniona soczewka i powiadomienia: `żaden` / `komfort` / `ekonomia` |
 | `advisor_notify_service` | usługa `notify` telefonu, na który idą powiadomienia doradcy |
@@ -134,7 +134,7 @@ okna/cegła/TV na ścianach (`walls`), otwory w ścianach przednich (`fronts`, z
 0.8.x — D1: dane i katalog (telemetria, dziennik zmian parametrów, dobowe streszczenia, raport). Poprzednio 0.7.0 — Etap 3b′: pętla A obserwuje natywny mechanizm pompy** (krzywa grzewcza + „ograniczona
 nastawa” z zegarem, ustawiana na panelu): cel wody wg pompy, udział energii w szczycie vs zima,
 uczenie bezwładności z wymuszenia, alarm komfortu; zero zapisów do pompy. (0.6.0: model
-podłogówki i poglądowy plan optymalizatora.) Pętla B (AC poddasza) zapisuje do klimatyzatora
+podłogówki.) Pętla B (AC poddasza) zapisuje do klimatyzatora
 od 0.4.0 (tylko gdy `attic_enabled`). Patrz `CHANGELOG.md`.
 
 ## Rozwój

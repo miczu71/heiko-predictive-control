@@ -1,5 +1,5 @@
 """SQLite: ustawienia edytowalne w UI (przeżywają restart, niezależne od
-options.json Supervisora) + historia cykli (dry-run, do zakładki Statystyki
+options.json Supervisora) + historia cykli (do zakładki Statystyki
 i do dostrajania współczynnika EWMA)."""
 from __future__ import annotations
 
@@ -228,7 +228,7 @@ _ADDED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("energy_kwh", "REAL"),           # energia pompy w kroku wg licznika
     ("heat_kw", "REAL"),              # moc cieplna do domu (COP × moc), 0 poza grzaniem
     ("base_curve_c", "REAL"),         # równoważnik krzywej grzewczej teraz
-    ("plan_setpoint_c", "REAL"),      # nastawa z planu aktywnego profilu (blok bieżący)
+    ("plan_setpoint_c", "REAL"),      # nieużywana (historia dawnego planu nastaw)
     ("model_err_c", "REAL"),          # błąd prognozy 1 kroku: zmierzone − przewidziane
     ("min_room_c", "REAL"),           # najzimniejszy pokój w strefach dziennych
     ("min_room_name", "TEXT"),

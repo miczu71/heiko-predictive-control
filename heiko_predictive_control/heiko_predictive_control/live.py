@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 from typing import Any, Callable
 
+from .csv_list import split_csv
 from .cycle import DEFAULT_WATER_TARGET_ENTITY
 from .rooms import House, temp_class
 
@@ -84,8 +85,7 @@ def _state(get_state: Callable, entity: str | None) -> tuple[str | None, dict]:
 
 def collect(settings: dict, get_state: Callable[[str], dict | None],
             get_numeric: Callable[[str], float | None], house: House) -> dict:
-    zone_entities = {e.strip() for e in str(settings.get("day_zone_temp_entities", "")).split(",")
-                     if e.strip()}
+    zone_entities = set(split_csv(settings.get("day_zone_temp_entities")))
 
     rooms: dict[str, dict] = {}
     zone_temps: list[float] = []

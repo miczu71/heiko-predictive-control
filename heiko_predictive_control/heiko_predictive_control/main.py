@@ -1,10 +1,10 @@
 """Punkt startowy add-onu: baza, MQTT, cykl decyzyjny (APScheduler), Flask.
 
-Pętla A (Heiko) jest nadal WYŁĄCZNIE obserwacją (od 0.6.0 plan blokowy na modelu
-podłogówki) — `cycle.run_heiko_cycle` nigdy nie woła `ha_client.call_service`. Od 0.8.0 (Doradca, D1)
+Pętla A (Heiko) jest nadal WYŁĄCZNIE obserwacją (model podłogówki) — `cycle.run_heiko_cycle` nigdy nie woła `ha_client.call_service`. Od 0.8.0 (Doradca, D1)
 dochodzi telemetria pompy, dziennik zmian parametrów i dobowe streszczenia — wyłącznie odczyt; od 0.9.0 doradca
-(`advisor.run`, D2) liczy propozycje do własnej bazy — też bez zapisu do pompy. Od 0.12.0 (D3a) jedynym zapisem do pompy są
-kroki testów uruchomionych przez usera (`experiments.tick`, tylko przesunięcie krzywej) oraz — od 0.17.0 — slot 52 po ręcznej akceptacji propozycji Doradcy (`experiments.write_setting`). Pętla B (AC poddasza, od 0.4.0) zapisuje do
+(`advisor.run`, D2) liczy propozycje do własnej bazy — też bez zapisu do pompy. Do pompy zapisują tylko
+testy uruchomione przez usera (`experiments.tick`), tryby Szczyt G13, urlopowy i odcinanie ogona oraz slot 52 po
+ręcznej akceptacji propozycji Doradcy (`experiments.write_setting`). Pętla B (AC poddasza, od 0.4.0) zapisuje do
 klimatyzatora w `cycle.run_attic_cycle`, tylko przy `attic_enabled`. Obie pętle
 mają osobne zadania harmonogramu (A: `cycle_interval_min`, B: `attic_cycle_interval_min`)."""
 from __future__ import annotations
@@ -474,9 +474,9 @@ def main() -> None:
     scheduler.add_job(dhw_cycles_backfill, "cron", hour=0, minute=25, max_instances=1, coalesce=True)
     scheduler.add_job(attic_runs_backfill, "cron", hour=0, minute=30, max_instances=1, coalesce=True)
     scheduler.add_job(heating_runs_backfill, "cron", hour=0, minute=30, max_instances=1, coalesce=True)
-    scheduler.add_job(run_advisor, "interval", hours=1, next_run_time=datetime.now() + timedelta(seconds=120),
+    # Co godzinę w :30 (przebieg 00:30 jest po streszczeniach dobowych), pierwszy 2 min po starcie.
+    scheduler.add_job(run_advisor, "cron", minute=30, next_run_time=datetime.now() + timedelta(seconds=120),
                        max_instances=1, coalesce=True)
-    scheduler.add_job(run_advisor, "cron", hour=0, minute=30, max_instances=1, coalesce=True)   # po streszczeniach dobowych
     scheduler.add_job(recover_tests, "date", run_date=datetime.now() + timedelta(seconds=15))
     scheduler.add_job(run_tests, "interval", minutes=5, next_run_time=datetime.now() + timedelta(seconds=30),
                        max_instances=1, coalesce=True)

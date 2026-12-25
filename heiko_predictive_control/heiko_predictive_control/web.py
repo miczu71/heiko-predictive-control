@@ -18,6 +18,7 @@ from . import (__version__, advisor, analysis, attic, attic_runs, catalog, comfo
 from . import day_extras, timeline
 from . import cwu_peak_view, floor_model, g13_view, kpi, tail_cut, tail_cut_view, vacation_exec, vacation_view
 from . import db as dbm
+from .csv_list import split_csv
 from .workday import default_is_workday
 
 logger = logging.getLogger(__name__)
@@ -371,25 +372,12 @@ def create_app(db_path: str,
         settings = get_settings()
         by_id = {st.get("entity_id"): st for st in (get_states() or [])}
         zones = [{"entity": e, "name": ((by_id.get(e) or {}).get("attributes") or {}).get("friendly_name") or e}
-                 for e in advisor.split_csv(settings.get("day_zone_temp_entities"))]
+                 for e in split_csv(settings.get("day_zone_temp_entities"))]
         chosen = set(comfort.min_room_entities(settings))
         return render_template("options.html", base=base(), active="options", settings=settings,
                                 zones=zones, chosen=chosen)
 
     # ── API ──────────────────────────────────────────────────────────────
-
-    @app.get("/api/latest")
-    def api_latest():
-        conn = db_conn()
-        try:
-            heiko = dbm.latest_cycle(conn, "heiko")
-            attic = dbm.attic_now(conn)
-        finally:
-            conn.close()
-        return jsonify({
-            "heiko": dict(heiko) if heiko else None,
-            "attic": dict(attic) if attic else None,
-        })
 
     @app.get("/api/history/<loop>")
     def api_history(loop: str):
@@ -489,7 +477,7 @@ def create_app(db_path: str,
         states = get_states() or []
         by_id = {st.get("entity_id"): st for st in states}
         resolved = catalog.resolve_params(states)
-        managed = {k.strip() for k in str(get_settings().get("advisor_managed_keys") or "").split(",") if k.strip()}
+        managed = set(split_csv(get_settings().get("advisor_managed_keys")))
         items = []
         for p in catalog.CATALOG:
             row = catalog.describe(p)

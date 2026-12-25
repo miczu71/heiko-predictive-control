@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from . import db as dbm
 from . import ha_client
 from . import vacation
+from .csv_list import split_csv
 
 logger = logging.getLogger(__name__)
 
@@ -27,18 +28,14 @@ STANDBY_MAX_GAP_MIN = 20
 _STANDBY_STATE_KEY = "heiko_standby_alarm"
 
 
-def _split(raw) -> list[str]:
-    return [e.strip() for e in str(raw or "").split(",") if e.strip()]
-
-
 def min_room_entities(settings: dict, zones: list[str] | None = None) -> list[str]:
     """Pokoje liczone do MINIMUM komfortu (bezpiecznik planera, alarm, ocena propozycji doradcy).
 
     Wybór usera z Opcji (`comfort_min_entities`) zawężony do stref dziennych; puste albo bez wspólnej
     części ze strefami = wszystkie strefy, żeby literówka w ustawieniu nie zostawiła bezpiecznika bez
     pokoi. Średnia stref zawsze idzie ze wszystkich `day_zone_temp_entities`."""
-    zones = list(zones) if zones is not None else _split(settings.get("day_zone_temp_entities"))
-    chosen = [e for e in _split(settings.get("comfort_min_entities")) if e in zones]
+    zones = list(zones) if zones is not None else split_csv(settings.get("day_zone_temp_entities"))
+    chosen = [e for e in split_csv(settings.get("comfort_min_entities")) if e in zones]
     return chosen or zones
 
 

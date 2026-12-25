@@ -11,7 +11,7 @@ import legacy_oracle as lo
 from heiko_predictive_control import db as dbm
 from heiko_predictive_control import experiments as ex
 from heiko_predictive_control import tariff_feed as tf
-from heiko_predictive_control.testkit import engine
+from heiko_predictive_control.testkit import defs, engine
 from heiko_predictive_control.testkit.builtin import BUILTIN
 from heiko_predictive_control.testkit.schema import validate
 
@@ -174,19 +174,28 @@ def test_end_at_overlay_only_adds_window_end_after_midnight():
 
 
 def test_seed_builtin_and_lookup(conn):
-    assert [d["key"] for d in engine.list_defs(conn)] == ["zapis", "bezwladnosc", "p0_ab", "ogon_ab", "slot12_ab"]
-    assert engine.get_def(conn, "p0_ab") == BUILTIN["p0_ab"] and engine.get_def(conn, "nie_ma") is None
+    assert [d["key"] for d in defs.list_usable(conn)] == ["zapis", "bezwladnosc", "p0_ab", "ogon_ab", "slot12_ab"]
+    assert defs.usable(conn, "p0_ab") == BUILTIN["p0_ab"] and defs.usable(conn, "nie_ma") is None
     _add_def(conn, PREHEAT)
-    assert [d["key"] for d in engine.list_defs(conn)] == ["zapis", "bezwladnosc", "p0_ab", "ogon_ab", "slot12_ab", "preheat_ab"]
+    assert [d["key"] for d in defs.list_usable(conn)] == ["zapis", "bezwladnosc", "p0_ab", "ogon_ab", "slot12_ab", "preheat_ab"]
     engine.seed_builtin(conn)
     engine.seed_builtin(conn)
     assert conn.execute("SELECT COUNT(*) FROM test_defs").fetchone()[0] == 6
 
 
-def test_get_def_falls_back_to_builtin_without_seed():
+def test_usable_falls_back_to_builtin_without_seed():
     c = dbm.get_conn(":memory:")
     dbm.migrate(c)
-    assert engine.get_def(c, "zapis") == BUILTIN["zapis"]
+    assert defs.usable(c, "zapis") == BUILTIN["zapis"]
+
+
+def test_corrupt_json_builtin_from_code_own_skipped_but_shown_in_panel(conn):
+    _add_def(conn, PREHEAT)
+    conn.execute("UPDATE test_defs SET def_json = '{' WHERE key IN ('zapis', 'preheat_ab')")
+    assert defs.usable(conn, "zapis") == BUILTIN["zapis"] and defs.usable(conn, "preheat_ab") is None
+    assert [d["key"] for d in defs.list_usable(conn)] == ["zapis", "bezwladnosc", "p0_ab", "ogon_ab", "slot12_ab"]
+    broken = {d["key"]: d["errors"] for d in defs.list_all(conn)}
+    assert broken["preheat_ab"] == broken["zapis"] == ["zapisany JSON jest uszkodzony"]
 
 
 def test_backfilled_old_row_has_frozen_def_equal_builtin():

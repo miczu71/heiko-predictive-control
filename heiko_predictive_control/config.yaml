@@ -2,9 +2,9 @@ name: Heiko Predictive Control
 version: "0.39.0"
 slug: heiko_predictive_control
 description: >-
-  Predykcyjne sterowanie pompą ciepła Heiko (podłogówka) i klimatyzacją
-  poddasza pod taryfę G12w. Pętla B (AC poddasza) steruje klimatyzacją w oknie
-  pracy; pętla A (Heiko) jest na razie tylko odczytem (dry-run kosztu/oszczędności).
+  Sterowanie pompą ciepła Heiko (podłogówka) i klimatyzacją poddasza pod
+  taryfę G13. Do pompy zapisują tylko testy uruchomione przez usera, tryby
+  Szczyt G13, urlopowy i odcinanie ogona oraz zatwierdzony slot 52.
 url: "https://github.com/miczu71/heiko-predictive-control"
 arch:
   - aarch64

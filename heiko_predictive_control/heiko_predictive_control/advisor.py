@@ -25,6 +25,7 @@ from .analysis import percentile
 from .analyzers import KIND_ALERT, KIND_CHANGE, KIND_TEST, Draft, Snapshot, anomalies, curve, dhw, dhw_slot, p0
 from .kpi import outdoor_class
 from . import tariff_feed
+from .csv_list import split_csv
 
 logger = logging.getLogger(__name__)
 
@@ -48,13 +49,6 @@ REPLAY_MIN_HOURS = 20             # godzin z pełnymi danymi w oknie 24 h
 REPLAY_SAMPLES = 12
 
 
-def _split(raw) -> list[str]:
-    return [e.strip() for e in str(raw or "").split(",") if e.strip()]
-
-
-split_csv = _split
-
-
 def _iso(when: datetime) -> str:
     return when.isoformat(timespec="seconds")
 
@@ -68,7 +62,7 @@ def _friendly(states_by_id: dict, entity: str) -> str:
 def room_window_stats(conn, settings: dict, now: datetime, states_by_id: dict | None = None) -> dict:
     """Średnia stref i 5. percentyl najzimniejszego z pokoi wybranych do minimum — z telemetrii, ostatnie 24 h.
     Do średniej liczą się tylko próbki, w których są WSZYSTKIE strefy (zmienny skład dawałby sztuczne skoki)."""
-    zones = _split(settings.get("day_zone_temp_entities"))
+    zones = split_csv(settings.get("day_zone_temp_entities"))
     selected = set(comfort.min_room_entities(settings))
     if not zones:
         return {}
@@ -196,7 +190,7 @@ def build_snapshot(conn, settings: dict, now: datetime, states: list[dict]) -> S
         now=now, target_c=float(settings.get("heiko_room_target_c", 20.6)),
         room_min_c=float(settings.get("heiko_room_min_c", 18.5)),
         avg24_c=stats.get("avg24_c"), cold24_c=stats.get("cold24_c"), coldest_name=stats.get("coldest_name"),
-        curve_on=curve_on, params=params, managed=frozenset(_split(settings.get("advisor_managed_keys"))),
+        curve_on=curve_on, params=params, managed=frozenset(split_csv(settings.get("advisor_managed_keys"))),
         model_identified=floor_learn.load_model(conn).identified,
         inertia_test_done=experiments.inertia_done_recently(conn, now), uniform=uniform,
         test_running=conn.execute("SELECT 1 FROM tests WHERE status = 'w_toku' LIMIT 1").fetchone() is not None,
@@ -205,7 +199,7 @@ def build_snapshot(conn, settings: dict, now: datetime, states: list[dict]) -> S
                                                                        feed=tariff_feed.for_settings(conn, settings)),
         p0_verdict=p0_verdict, outdoor3d_c=outdoor3d, p0_test_ready=p0_ready, p0_change_snoozed=p0_snoozed,
         dhw_slot=dhw_slot_inputs(conn, settings),
-        alerts_on=[(e, _friendly(by_id, e)) for e in _split(settings.get("advisor_anomaly_entities"))
+        alerts_on=[(e, _friendly(by_id, e)) for e in split_csv(settings.get("advisor_anomaly_entities"))
                    if str((by_id.get(e) or {}).get("state", "")).lower() == "on"])
 
 
@@ -404,8 +398,8 @@ def list_proposals(conn, now: datetime, history_limit: int = 50) -> dict:
 # ── odtworzenie zimy (analizator krzywej na LTS sezonu 2025/26) ──────────────
 
 def _curve_values(settings: dict, get_numeric) -> tuple[list, list]:
-    amb = [get_numeric(e) for e in _split(settings.get("heiko_curve_ambient_entities") or cycle._DEFAULT_CURVE_AMBIENT)]
-    wat = [get_numeric(e) for e in _split(settings.get("heiko_curve_water_entities") or cycle._DEFAULT_CURVE_WATER)]
+    amb = [get_numeric(e) for e in split_csv(settings.get("heiko_curve_ambient_entities") or cycle._DEFAULT_CURVE_AMBIENT)]
+    wat = [get_numeric(e) for e in split_csv(settings.get("heiko_curve_water_entities") or cycle._DEFAULT_CURVE_WATER)]
     return amb, wat
 
 
@@ -443,7 +437,7 @@ def replay_winter(settings: dict, now: datetime, model, feed, get_statistics=ha_
     raz na dobę o 7:00, na statystykach z poprzednich 24 h. Skutki (zł, kWh) z planera przy modelu bez
     zidentyfikowanej bezwładności — rząd wielkości, nie prognoza."""
     tz = ZoneInfo(settings.get("timezone") or "Europe/Warsaw")
-    zones = _split(settings.get("day_zone_temp_entities"))
+    zones = split_csv(settings.get("day_zone_temp_entities"))
     selected = set(comfort.min_room_entities(settings))
     outdoor = settings.get("heiko_bootstrap_outdoor_entity") or settings.get("outdoor_temp_entity", "")
     start, end = floor_learn.season_window(now)

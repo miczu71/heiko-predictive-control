@@ -1,4 +1,4 @@
-"""Heiko Predictive Control — predykcyjne sterowanie pompą Heiko i klimatyzacją
-poddasza pod taryfę G12w."""
+"""Heiko Predictive Control — sterowanie pompą Heiko i klimatyzacją poddasza pod taryfę
+strefową (G13)."""
 
 __version__ = "0.39.0"

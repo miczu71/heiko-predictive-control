@@ -155,10 +155,10 @@ def _definition(kind) -> dict:
 
 def _after_missing(conn, defn: dict) -> str | None:
     """Tytuł pierwszego testu z `requires.after`, który nie ma zakończonego przebiegu (None = wszystkie są)."""
-    from .testkit import engine
+    from .testkit import defs
     for key in (defn.get("requires") or {}).get("after") or []:
         if conn.execute("SELECT 1 FROM tests WHERE kind = ? AND status = ? LIMIT 1", (key, DONE)).fetchone() is None:
-            return (engine.get_def(conn, key) or {}).get("title") or key
+            return (defs.usable(conn, key) or {}).get("title") or key
     return None
 
 
@@ -451,14 +451,14 @@ def _history_row(conn, settings: dict, row) -> dict:
 
 def overview(conn, settings: dict, now: datetime, get_state, get_numeric, is_workday) -> dict:
     """Dane zakładki „Testy”: definicje testów z podglądem harmonogramu i blokadą, test w toku, historia, dziennik zapisów."""
-    from .testkit import engine
+    from .testkit import defs, engine
     shift, curve_on = _read(settings, get_state, get_numeric)
     p0 = _read_p0(settings, get_numeric)
     running = running_test(conn)
     feed = tariff_feed.for_settings(conn, settings)
     g13_state = read_g13_state(conn)
     kinds = []
-    for defn in engine.list_defs(conn):
+    for defn in defs.list_usable(conn):
         target = engine.writes_target(defn)[0]
         single = _read_single(target, settings, get_numeric) if target in SINGLE_TARGETS else None
         schedule, arms, blocked = _plan_def(defn, settings, now, shift, curve_on, running, is_workday, p0,
@@ -485,8 +485,8 @@ def overview(conn, settings: dict, now: datetime, get_state, get_numeric, is_wor
 
 def start(conn, settings: dict, kind_key: str, now: datetime, get_state, get_numeric, is_workday) -> dict:
     """Start = zgoda na cały harmonogram. Sam nic nie zapisuje — pierwszy krok wykonuje `tick`."""
-    from .testkit import engine
-    defn = engine.get_def(conn, kind_key)
+    from .testkit import defs, engine
+    defn = defs.usable(conn, kind_key)
     if defn is None:
         return {"ok": False, "error": "nieznany test"}
     shift, curve_on = _read(settings, get_state, get_numeric)

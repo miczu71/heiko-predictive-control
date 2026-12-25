@@ -6,7 +6,9 @@ nie rusza `tests.def_json` (zamrożona kopia trwającego testu i historii).
 """
 from __future__ import annotations
 
+import copy
 import json
+import logging
 import re
 from datetime import datetime, timedelta
 
@@ -15,6 +17,8 @@ from .. import experiments as ex
 from .. import tariff_feed
 from . import engine, schema
 from .builtin import BUILTIN
+
+logger = logging.getLogger(__name__)
 
 KEY_RE = re.compile(r"[a-z][a-z0-9_]{1,39}")
 MAX_BYTES = 65536
@@ -63,14 +67,33 @@ def get(conn, key: str) -> dict | None:
     return None
 
 
+def usable(conn, key: str) -> dict | None:
+    """Definicja do uruchomienia i opisów: przy uszkodzonym JSON-ie wbudowana z kodu, własna = None; brak = None.
+    Panel używa `get`/`list_all`, które uszkodzoną definicję pokazują z błędem."""
+    item = get(conn, key)
+    if item is None:
+        return None
+    if item["definition"] is None:
+        logger.warning("Definicja testu %s ma uszkodzony JSON", key)
+        return copy.deepcopy(BUILTIN.get(key))
+    return item["definition"]
+
+
+def _keys(conn) -> list[str]:
+    """Wbudowane w kolejności `BUILTIN`, potem własne alfabetycznie."""
+    return [*BUILTIN, *sorted(r["key"] for r in conn.execute("SELECT key FROM test_defs") if r["key"] not in BUILTIN)]
+
+
+def list_usable(conn) -> list[dict]:
+    """`usable` dla całego rejestru; uszkodzone własne są pominięte."""
+    return [defn for key in _keys(conn) if (defn := usable(conn, key)) is not None]
+
+
 def list_all(conn) -> list[dict]:
     """Wbudowane w kolejności `BUILTIN`, potem własne alfabetycznie. `errors` = `schema.validate` zapisanej definicji."""
-    rows = {r["key"]: r for r in conn.execute("SELECT key, def_json, builtin FROM test_defs ORDER BY key")}
     out = []
-    for key in [*BUILTIN, *sorted(k for k in rows if k not in BUILTIN)]:
-        row = rows.get(key)
-        item = ({"definition": _load(row["def_json"]), "builtin": bool(row["builtin"]) or key in BUILTIN}
-                if row is not None else get(conn, key))
+    for key in _keys(conn):
+        item = get(conn, key)
         defn = item["definition"]
         errors = schema.validate(defn) if defn is not None else ["zapisany JSON jest uszkodzony"]
         defn = defn or {}

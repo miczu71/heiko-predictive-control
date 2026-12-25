@@ -172,7 +172,7 @@ def test_edit_does_not_change_running_test_and_delete_keeps_frozen_def(conn):
     assert conn.execute("SELECT def_json FROM tests WHERE id = ?", (res["id"],)).fetchone()["def_json"] == frozen
     assert defs.delete(conn, "moj_test")[0] is True
     test = conn.execute("SELECT * FROM tests WHERE id = ?", (res["id"],)).fetchone()
-    assert engine.get_def(conn, "moj_test") is None
+    assert defs.usable(conn, "moj_test") is None
     assert engine.frozen_def(test)["title"] == "Mój test"
     history = ex.overview(conn, SETTINGS, T0, lambda e: None, lambda e: None, workday)["history"]
     assert history[0]["kind"] == "moj_test"
@@ -212,7 +212,7 @@ def test_preview_curve_write_in_g13_window_blocked_with_hours(conn):
     conn.commit()
     settings = {**SETTINGS, "g13_peak_enabled": True}
     now = datetime(2026, 10, 7, 14, 0)
-    zapis = engine.get_def(conn, "zapis")
+    zapis = defs.usable(conn, "zapis")
     pv = defs.preview(conn, settings, zapis, now, lambda e: {"state": "off"}, lambda e: 0.0, workday)["preview"]
     assert "13:00–21:00" in pv["blocked"]
 

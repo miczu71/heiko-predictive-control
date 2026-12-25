@@ -206,9 +206,6 @@ class House:
     def floor_labels(self) -> dict[str, str]:
         return {lv.key: lv.label for lv in self.levels}
 
-    def room(self, key: str) -> Room:
-        return next(r for r in self.rooms if r.key == key)
-
     def by_card(self, card: str) -> tuple[Room | None, Equipment | None]:
         """Pokój i urządzenie przypisane do karty (np. 'loop_attic')."""
         room = next((r for r in self.rooms if r.card == card), None)

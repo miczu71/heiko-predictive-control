@@ -15,6 +15,7 @@ from . import catalog
 from . import energy_source as es
 from . import ha_client
 from . import tariff_feed
+from .csv_list import split_csv
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +189,7 @@ def _telemetry_day(conn, names: list[str], start_ts: int, end_ts: int) -> dict[s
 def zone_samples(conn, settings: dict, start_ts: int, end_ts: int):
     """(tryb pracy, temperatury stref wg czasu, liczba stref) z telemetrii w oknie — wejście `standby_spread`.
     None, gdy nie wskazano stref dnia."""
-    zones = [e.strip() for e in str(settings.get("day_zone_temp_entities") or "").split(",") if e.strip()]
+    zones = split_csv(settings.get("day_zone_temp_entities"))
     if not zones:
         return None
     tel = _telemetry_day(conn, ["working_mode", *zones], start_ts, end_ts)

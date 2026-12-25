@@ -1,7 +1,7 @@
 """Rdzeń cyklu decyzyjnego — funkcje czyste (testowalne bez HA) + cienkie
 orkiestratory I/O. Pętla A (Heiko, model podłogówki: skutki przesunięcia krzywej dla doradcy)
 jest nadal WYŁĄCZNIE obserwacją: `run_heiko_cycle` nigdy nie woła `call_service` (zapis do pompy robią tylko testy
-usera i akceptacja propozycji slotu 52 — `experiments`). Pętla B (AC poddasza, od 0.4.0) zapisuje do klimatyzatora tylko przez
+usera, tryby Szczyt G13, urlopowy i odcinanie ogona oraz zatwierdzony slot 52). Pętla B (AC poddasza, od 0.4.0) zapisuje do klimatyzatora tylko przez
 `run_attic_cycle`, i tylko gdy `attic_enabled`."""
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from .analyzers import curve as curve_analyzer
 from .profiles import AtticProfiles
 from .stats import ATTIC_IDLE_ROW_MIN, attic_busy
 from . import tariff_feed
+from .csv_list import split_csv
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +109,7 @@ def run_heiko_cycle(conn, settings: dict, now: datetime,
     rooms: list[tuple[float, str]] = []                # wszystkie strefy — z nich średnia
     min_pool = set(comfort.min_room_entities(settings))
     min_rooms: list[tuple[float, str]] = []            # pokoje wybrane w Opcjach do minimum (bezpiecznik, alarm)
-    for entity in _entity_list(settings.get("day_zone_temp_entities")):
+    for entity in split_csv(settings.get("day_zone_temp_entities")):
         data = get_state(entity) or {}
         try:
             room = (float(data.get("state")),
@@ -163,8 +164,8 @@ def run_heiko_cycle(conn, settings: dict, now: datetime,
     # Krzywa grzewcza: równoważnik nastawy wody przy prognozowanej temp. zewnętrznej.
     points = parse_forecast(get_forecast(settings.get("weather_entity", "")))
     t_out = fp.outdoor_steps(points, t0, n, outdoor_c)
-    amb = [get_numeric(e) for e in _entity_list(settings.get("heiko_curve_ambient_entities") or _DEFAULT_CURVE_AMBIENT)]
-    wat = [get_numeric(e) for e in _entity_list(settings.get("heiko_curve_water_entities") or _DEFAULT_CURVE_WATER)]
+    amb = [get_numeric(e) for e in split_csv(settings.get("heiko_curve_ambient_entities") or _DEFAULT_CURVE_AMBIENT)]
+    wat = [get_numeric(e) for e in split_csv(settings.get("heiko_curve_water_entities") or _DEFAULT_CURVE_WATER)]
     base_steps = [fp.curve_setpoint(amb, wat, t) for t in t_out]
     curve_now = fp.curve_setpoint(amb, wat, outdoor_c)
     result["base_curve_c"] = curve_now
@@ -216,7 +217,7 @@ def run_heiko_cycle(conn, settings: dict, now: datetime,
     result["coefficient"] = model.c
 
     if any(b is None for b in base_steps):
-        logger.warning("Heiko: brak punktów krzywej grzewczej — plan pominięty")
+        logger.warning("Heiko: brak punktów krzywej grzewczej — skutki przesunięcia pominięte")
         dbm.insert_cycle(conn, result)
         return result
 
@@ -224,7 +225,7 @@ def run_heiko_cycle(conn, settings: dict, now: datetime,
     offpeak_price = feed.offpeak_price(now)
     step_hours = {(t0 + timedelta(hours=i * fp.STEP_H)).replace(minute=0) for i in range(n)}
     if any(feed.at(h) is None for h in step_hours):
-        logger.warning("Heiko: taryfa nie obejmuje horyzontu planu (%d h) — plan pominięty", HORIZON_H)
+        logger.warning("Heiko: taryfa nie obejmuje horyzontu (%d h) — skutki przesunięcia pominięte", HORIZON_H)
         dbm.insert_cycle(conn, result)
         return result
     room_min = float(settings.get("heiko_room_min_c", 18.5))
@@ -293,10 +294,6 @@ def _parse_ts(value) -> datetime | None:
     return dt.astimezone().replace(tzinfo=None) if dt.tzinfo else dt
 
 
-def _entity_list(raw) -> list[str]:
-    return [e.strip() for e in str(raw or "").split(",") if e.strip()]
-
-
 def _open_since(get_state, entities: list[str]) -> datetime | None:
     """Najstarsza zmiana na „otwarte” spośród otwartych czujników; None gdy
     wszystkie zamknięte/niedostępne."""
@@ -359,7 +356,7 @@ def run_attic_cycle(conn, settings: dict, now: datetime,
         ac_setpoint = None
 
     indoor_c = get_numeric(settings.get("attic_temp_entity", ""))
-    window_since = _open_since(get_state, _entity_list(settings.get("attic_window_entities")))
+    window_since = _open_since(get_state, split_csv(settings.get("attic_window_entities")))
     door_raw = str((get_state(settings.get("attic_door_entity", "")) or {}).get("state", "")).lower()
     door_open = {"on": 1, "off": 0}.get(door_raw)
     power_w = get_numeric(settings.get("attic_power_entity", ""))
