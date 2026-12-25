@@ -346,10 +346,39 @@ def g13_yield_test(conn):
     test = writing_test(conn)
     if test is None or test["def_json"] is None:
         return test
-    defn = engine.frozen_def(test)
-    if not defn.get("corrupt") and engine.writes_target(defn)[0] in ("p0", *SINGLE_TARGETS) and "g13_peak" in (defn.get("coexist") or []):
-        return None
-    return test
+    return test if _holds_g13(engine.frozen_def(test)) else None
+
+
+def _holds_g13(defn: dict) -> bool:
+    """Czy test z zapisem o tej definicji wstrzymuje Szczyt G13 (opis w `g13_yield_test`)."""
+    from .testkit import engine
+    return (bool(defn.get("corrupt")) or engine.writes_target(defn)[0] not in ("p0", *SINGLE_TARGETS)
+            or "g13_peak" not in (defn.get("coexist") or []))
+
+
+def paused_modes(defn: dict, settings: dict) -> list[str]:
+    """Włączone tryby, które staną na czas testu o tej definicji; test bez zapisów nie zatrzymuje niczego."""
+    from . import g13_exec, tail_cut                    # późny import: oba importują ten moduł
+    from .testkit import engine
+    if not engine.has_writes(defn):
+        return []
+    modes = ["Szczyt G13"] if g13_exec.active(settings) and _holds_g13(defn) else []
+    return modes + (["odcinanie ogona"] if tail_cut.active(settings) else [])
+
+
+def plan_end(defn: dict, schedule: list[dict], arms: dict[str, str]) -> str | None:
+    """Koniec testu: ostatni krok planu, a bez zapisów — `engine.end_at`."""
+    from .testkit import engine
+    if schedule:
+        return schedule[-1]["at"]
+    end = engine.end_at(defn, arms)
+    return None if end is None else end.isoformat(timespec="seconds")
+
+
+def pause_info(defn: dict, settings: dict, schedule: list[dict], arms: dict[str, str]) -> dict:
+    """Pola `pauses` i `pauses_until` karty testu i podglądu definicji."""
+    pauses = paused_modes(defn, settings)
+    return {"pauses": pauses, "pauses_until": plan_end(defn, schedule, arms) if pauses else None}
 
 
 def _step_value(step: dict):
@@ -471,7 +500,7 @@ def overview(conn, settings: dict, now: datetime, get_state, get_numeric, is_wor
         kinds.append({"key": key, "title": defn.get("title"), "description": defn.get("description", ""),
                       "measure": kind.measure if kind else engine.describe_measure(defn),
                       "target": target, "schedule": schedule, "arms_by_day": arms, "blocked": blocked,
-                      "passed": engine.passed(conn, defn),
+                      "passed": engine.passed(conn, defn), **pause_info(defn, settings, schedule, arms),
                       "abort_conditions": conditions})
     kinds.sort(key=lambda k: k["passed"] is not None)          # wykonane na koniec (sortowanie stabilne)
     history = conn.execute("SELECT * FROM tests ORDER BY id DESC LIMIT 20").fetchall()

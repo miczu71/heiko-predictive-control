@@ -1925,3 +1925,32 @@ def test_crash_during_p0_ab_write_ends_with_baseline_not_manual_change(conn, acc
     test = _test(conn)
     assert test["status"] == ex.ABORTED and "ręczna" not in test["abort_reason"], test["abort_reason"]
     assert (pump.vals[RUN], pump.vals[STOP]) == (1.0, 6.0)
+
+
+# ── E3: które tryby staną na czas testu ────────────────────────────────────────────────────────────────────
+BOTH_MODES = {**SETTINGS, "g13_peak_enabled": True, "tail_cut_enabled": True}
+
+
+def _writes_def(param, coexist=None):
+    return {"arms": {"A": {"writes": [{"param": param, "value": "base"}]}}, **({"coexist": coexist} if coexist else {})}
+
+
+@pytest.mark.parametrize("defn,settings,expected", [
+    (_writes_def("dhw"), BOTH_MODES, ["Szczyt G13", "odcinanie ogona"]),
+    (_writes_def("dhw", ["g13_peak"]), BOTH_MODES, ["odcinanie ogona"]),
+    (_writes_def("curve_shift", ["g13_peak"]), BOTH_MODES, ["Szczyt G13", "odcinanie ogona"]),   # krzywa: bez opt-in
+    (_writes_def("dhw"), SETTINGS, []),                                                          # tryby wyłączone
+    (_writes_def("dhw"), {**BOTH_MODES, "heiko_enabled": False}, []),
+    ({"arms": {"A": {"overrides": {"g13_peak_preheat_shift": 1}}}}, BOTH_MODES, []),             # sama nakładka
+])
+def test_paused_modes(defn, settings, expected):
+    assert ex.paused_modes(defn, settings) == expected
+
+
+def test_overview_tells_what_stops_and_until_when(conn):
+    pump = Pump(shift=0.0, curve="off")
+    data = ex.overview(conn, {**SETTINGS, "tail_cut_enabled": True}, T0, pump.get_state, pump.get_numeric, workday)
+    card = next(k for k in data["kinds"] if k["key"] == "zapis")
+    assert card["pauses"] == ["odcinanie ogona"] and card["pauses_until"] == card["schedule"][-1]["at"]
+    data = ex.overview(conn, SETTINGS, T0, pump.get_state, pump.get_numeric, workday)
+    assert all(k["pauses"] == [] and k["pauses_until"] is None for k in data["kinds"])

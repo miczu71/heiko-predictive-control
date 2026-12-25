@@ -120,3 +120,54 @@ def test_history_of_builtin_tests_shows_gap_warning(result):
     script = RENDER_SCRIPT.replace('out["tests-active"]', 'out["tests-history"]')
     out = subprocess.run(["node", "-e", script, str(TESTS_JS), expr], capture_output=True, text=True, check=True)
     assert f"; Uwaga: {warning}" in json.loads(json.loads(out.stdout))[0][4]
+
+
+CARD = {"key": "x", "title": "T", "description": "d", "measure": "m", "schedule": STEPS, "arms_by_day": {},
+        "target": "dhw", "blocked": None, "passed": None, "abort_conditions": [],
+        "pauses": ["Szczyt G13", "odcinanie ogona"], "pauses_until": "2026-12-16T12:00:00"}
+NOTE = "Na czas testu staną: Szczyt G13, odcinanie ogona (do "
+
+
+def render(expr, out_id):
+    script = RENDER_SCRIPT.replace('out["tests-active"]', f'out["{out_id}"]')
+    out = subprocess.run(["node", "-e", script, str(TESTS_JS), expr], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def card(**extra):
+    return render(f"data = {json.dumps({'kinds': [{**CARD, **extra}]})}; renderKinds()", "tests-kinds")
+
+
+def test_card_tells_what_stops():
+    assert NOTE in card()
+    passed = card(passed={"ended": "2026-12-01T10:00:00", "writes": 1, "confirmed": 1})
+    assert NOTE in passed.split("</details></details>")[1]                        # poza zwijanymi szczegółami
+    assert "staną" not in card(pauses=[], pauses_until=None)
+    assert "staną" not in card(blocked="inny test jest w toku")
+
+
+def test_first_start_click_repeats_what_stops():
+    script = """
+    const fs = require("fs"), vm = require("vm");
+    const el = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => "" : el, apply: () => el, set: () => true });
+    const handlers = [];
+    const ctx = { console, location: el, setTimeout() {}, setInterval() {}, fetch: el,
+      document: { addEventListener(t, f) { if (t === "click") handlers.push(f); } },
+      HPC: { esc: s => String(s), put() {}, term: (_, t) => t, getJSON: () => new Promise(() => {}), base: "" } };
+    vm.createContext(ctx);
+    vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), ctx);
+    vm.runInContext(process.argv[2], ctx);
+    const status = {}, start = { dataset: { start: "x", label: "Start" }, parentElement: { querySelector: () => status } };
+    handlers[0]({ target: { closest: s => s === "button[data-start]" ? start : null } })
+      .then(() => console.log(JSON.stringify(status.textContent)));
+    """
+    out = subprocess.run(["node", "-e", script, str(TESTS_JS), f"data = {json.dumps({'kinds': [CARD]})}"],
+                         capture_output=True, text=True, check=True)
+    text = json.loads(out.stdout)
+    assert text.startswith(NOTE) and text.endswith("). Kliknij ponownie w ciągu 8 s.")
+
+
+def test_editor_preview_tells_what_stops():
+    res = {"errors": [], "preview": CARD}
+    expr = f"document = {{getElementById: () => ({{}})}}; renderPreview({json.dumps(res)})"
+    assert NOTE in render(expr, "def-preview")

@@ -144,19 +144,14 @@ def _test_overlay(conn, now: datetime) -> dict | None:
 
 
 def _yield_test(conn) -> dict:
-    """Test wstrzymujący tryb: tytuł i koniec (ostatni krok planu, a bez zapisów — `engine.end_at`)."""
+    """Test wstrzymujący tryb: tytuł i koniec (`experiments.plan_end`)."""
     from .testkit import engine                     # późny import, jak w _test_overlay
     test = experiments.g13_yield_test(conn)
     defn = engine.frozen_def(test)
     kind = experiments.KINDS.get(test["kind"])
     until = None
     try:
-        schedule = json.loads(test["schedule"])
-        if schedule:
-            until = schedule[-1]["at"]
-        else:
-            end = engine.end_at(defn, json.loads(test["arms_json"] or "{}"))
-            until = None if end is None else end.isoformat(timespec="seconds")
+        until = experiments.plan_end(defn, json.loads(test["schedule"]), json.loads(test["arms_json"] or "{}"))
     except (ValueError, KeyError, TypeError):
         logger.warning("Szczyt G13: nieczytelny plan testu #%s", test["id"], exc_info=True)
     return {"title": defn.get("title") or (kind.title if kind else test["kind"]), "until": until}

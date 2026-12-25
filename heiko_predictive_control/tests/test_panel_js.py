@@ -125,3 +125,25 @@ def test_dashboard_fuse_warning_has_no_plan_wording():
     assert out["fuseHidden"] is False and out["nodataHidden"] is True
     assert "Pokój 1" in out["fuse"] and "18,0°C" in out["fuse"] and "plan" not in out["fuse"].lower()
     assert not {"heiko-chart", "heiko-savings", "heiko-blocks"} & set(out["touched"])
+
+
+SEASON = """
+const tot = { kwh: 1, pln: 1 };
+ctx.HPC_data = { active: true, from: "2026-10-15", to: "2027-04-15", totals: { floor: tot, dhw: tot, ac: tot, total: tot },
+  forecast: null, forecast_reason: "", compare: null, savings: arg };
+vm.runInContext("HPC.getJSON = async () => HPC_data;", ctx);
+run("season.js");
+(async () => { await tick(); console.log(JSON.stringify(el("season-body").innerHTML)); })();
+"""
+
+
+def season(verdict="oszczędność", days_test=0):
+    total = {"verdict": verdict, "kwh": 45.0, "kwh_lo": 20.0, "kwh_hi": 70.0, "pln": 33.0}
+    return node(SEASON, {"status": "ok", "total": total, "days_baseline": 40, "days_mode": 10, "days_test": days_test})
+
+
+@pytest.mark.parametrize("verdict", ["oszczędność", "brak dowodu"])
+def test_season_savings_gives_day_counts_and_skipped_test_days(verdict):
+    assert "doby: 40 bez trybu, 10 z trybem, pominięte doby testów: 12" in season(verdict, 12)
+    html = season(verdict)
+    assert "doby: 40 bez trybu, 10 z trybem" in html and "pominięte" not in html

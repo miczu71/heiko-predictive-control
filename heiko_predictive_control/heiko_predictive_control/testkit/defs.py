@@ -178,7 +178,7 @@ def preview(conn, settings: dict, defn, now: datetime, get_state, get_numeric, i
                         "arms_by_day": {d: a for d, a in arms.items() if today <= d < horizon},
                         "blocked": blocked,
                         "end_at": end.isoformat(timespec="seconds") if end else None,
-                        "writes": writes}}
+                        "writes": writes, **ex.pause_info(defn, settings, steps, arms)}}
 
 
 def export_all(conn) -> dict:

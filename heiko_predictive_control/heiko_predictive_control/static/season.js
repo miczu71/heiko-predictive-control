@@ -40,10 +40,12 @@ function savings(d) {
   if (!s) return "";
   if (s.status !== "ok") return `<p class="sub">Oszczędność trybów: ${esc(s.reason || "brak danych")}</p>`;
   const t = s.total, range = `przedział 95%: ${nf(t.kwh_lo, 0)} do ${nf(t.kwh_hi, 0)} kWh`;
-  if (t.verdict === "brak dowodu") return `<p class="sub">Tryby (odcinanie ogona, G13, urlop): brak dowodu oszczędności (${range}).</p>`;
+  const days = `doby: ${s.days_baseline} bez trybu, ${s.days_mode} z trybem`
+    + (s.days_test > 0 ? `, pominięte doby testów: ${s.days_test}` : "");
+  if (t.verdict === "brak dowodu") return `<p class="sub">Tryby (odcinanie ogona, G13, urlop): brak dowodu oszczędności (${range}; ${days}).</p>`;
   const pln = t.pln === null ? "" : `, ${nf(Math.abs(t.pln), 0)} zł`;
   return `<p>Tryby: <strong>${esc(t.verdict)}</strong> ok. ${nf(Math.abs(t.kwh), 0)} kWh${pln}</p>`
-    + `<p class="sub">${range}; doby: ${s.days_baseline} bez trybu, ${s.days_mode} z trybem.</p>`;
+    + `<p class="sub">${range}; ${days}.</p>`;
 }
 
 const setShort = text => HPC.text("season-short", text);

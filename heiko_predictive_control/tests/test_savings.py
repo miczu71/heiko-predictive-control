@@ -178,3 +178,55 @@ def test_line_for_weekly_report():
     none = {"total": {"verdict": "brak dowodu", "kwh": 1.0, "kwh_lo": -9.0, "kwh_hi": 11.0, "pln": 0.7}}
     assert "brak dowodu" in savings.line(none)
     assert savings.line(None) is None and savings.line({"total": None}) is None
+
+
+# ── E3: powód „za mało danych” i doby testów ───────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("mode_days,reason", [
+    (DAYS[:42], "Za mało danych: 8 z 14 dób bez trybu."),
+    (DAYS[:2], "Za mało danych: 2 z 3 dób z trybem."),
+])
+def test_reason_names_only_what_is_missing(conn, mode_days, reason):
+    fill(conn)
+    for d in mode_days:
+        add_write(conn, d, experiments.MODE_WRITE_ID)
+    res = savings.build(conn, SETTINGS, NOW)
+    assert res["reason"] == reason and res["days_test"] == 0
+
+
+def test_reason_names_both_and_missing_temperature(conn):
+    fill(conn, temp_days=set(DAYS[:10]))
+    for d in DAYS[:2]:
+        add_write(conn, d, experiments.MODE_WRITE_ID)
+    res = savings.build(conn, SETTINGS, NOW)
+    assert res["reason"] == ("Za mało danych: 8 z 14 dób bez trybu, 2 z 3 dób z trybem. "
+                             "Bez temperatury zewnętrznej: 40.")
+
+
+@pytest.mark.parametrize("n,word", [(1, "1 dobę"), (2, "2 doby"), (5, "5 dób"), (12, "12 dób"), (22, "22 doby")])
+def test_reason_counts_skipped_test_days(conn, n, word):
+    fill(conn)
+    for d in DAYS[:n]:
+        add_write(conn, d, experiments.MODE_WRITE_ID, test_id=1)
+    res = savings.build(conn, SETTINGS, NOW)                 # brak dób z trybem → za mało danych
+    assert res["days_test"] == n and res["reason"].endswith(f"z trybem. Pominięto {word} testów.")
+
+
+def test_only_test_days_is_not_missing_temperature(conn):
+    fill(conn, temp_days=set())
+    for d in DAYS:
+        add_write(conn, d, experiments.MODE_WRITE_ID, test_id=1)
+    res = savings.build(conn, SETTINGS, NOW)
+    assert res["status"] == "za_malo_danych" and res["days_test"] == 50
+
+
+def test_days_test_in_ok_and_no_temperature_results(conn):
+    cut = DAYS[30:40]
+    fill(conn, effect=5.0, mode_days=cut)
+    for d in cut:
+        add_write(conn, d, experiments.MODE_WRITE_ID)
+    add_write(conn, DAYS[0], experiments.MODE_WRITE_ID, test_id=1)
+    res = savings.build(conn, SETTINGS, NOW)
+    assert res["status"] == "ok" and res["days_test"] == 1
+    conn.execute("DELETE FROM telemetry")
+    res = savings.build(conn, SETTINGS, NOW)
+    assert res["status"] == "brak_temperatury" and res["days_test"] == 1

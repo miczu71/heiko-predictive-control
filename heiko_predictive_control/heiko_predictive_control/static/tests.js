@@ -63,6 +63,11 @@ function planDetails(k) {
   return `<details${!k.passed && n <= 4 ? " open" : ""}><summary>Harmonogram (${planSize(k)})</summary>${k.schedule.length ? stepsList(k.schedule, undefined, k.target) : daysList(k.arms_by_day)}</details>`;
 }
 
+// Tryby, które staną na czas testu (`pauses`); przy zablokowanym Starcie nic nie pokazujemy.
+const pauseNote = k => !(k.pauses || []).length || k.blocked ? ""
+  : `Na czas testu staną: ${k.pauses.join(", ")}${k.pauses_until ? ` (do ${when(k.pauses_until)})` : ""}.`;
+const pauseLine = k => pauseNote(k) ? `<p class="notice-inline">${esc(pauseNote(k))}</p>` : "";
+
 function renderActive(t) {
   if (!t) { put("tests-active", ""); return; }
   const kind = data.kinds.find(k => k.key === t.kind);
@@ -99,6 +104,7 @@ function renderKinds() {
     ${p ? `<p><span class="badge ok">wykonany ${when(p.ended)}${passedNote(k.key, p)}</span></p>
     <details><summary>Szczegóły</summary>${body}</details>` : body}
     <div class="actions def-actions"><button type="button" class="link" data-def-copy="${esc(k.key)}">Kopiuj</button>${builtin.has(k.key) ? "" : `<button type="button" class="link" data-def-edit="${esc(k.key)}">Edytuj</button><button type="button" class="link danger" data-def-del="${esc(k.key)}">Usuń</button>`}</div>
+    ${pauseLine(k)}
     <div class="actions">${k.blocked
       ? `<button type="button" disabled>${label}</button><span class="blocked">${esc(k.blocked)}</span>`
       : `<button type="button" data-start="${esc(k.key)}" data-label="${label}">${label}</button><span class="decision-status" role="status"></span>`}
@@ -174,7 +180,7 @@ document.addEventListener("click", async ev => {
       const kind = data.kinds.find(k => k.key === start.dataset.start);
       start.dataset.armed = "1";
       start.textContent = `Potwierdź start (${planSize(kind)})`;
-      status.textContent = "Kliknij ponownie w ciągu 8 s.";
+      status.textContent = `${pauseNote(kind)} Kliknij ponownie w ciągu 8 s.`.trim();
       setTimeout(() => { if (start.isConnected) { delete start.dataset.armed; start.textContent = start.dataset.label; status.textContent = ""; } }, 8000);
       return;
     }
@@ -216,7 +222,8 @@ function renderPreview(res) {
   $("def-save").disabled = false;
   put("def-preview", `${days ? `<h4>Doby wariantów (najbliższe 14 dni)</h4>${daysList(p.arms_by_day)}` : ""}
     ${p.schedule && p.schedule.length ? `<h4>Zapisy do pompy (${p.schedule.length})</h4>${stepsList(p.schedule, undefined, p.target)}` : `<p class="sub">Test nie zapisuje do pompy${days ? " — tylko nakłada opcje add-onu na dobę wariantu" : ""}.</p>`}
-    ${p.end_at ? `<p class="sub">Koniec testu: ${when(p.end_at)}</p>` : ""}`);
+    ${p.end_at ? `<p class="sub">Koniec testu: ${when(p.end_at)}</p>` : ""}
+    ${pauseLine(p)}`);
 }
 
 async function validateNow() {

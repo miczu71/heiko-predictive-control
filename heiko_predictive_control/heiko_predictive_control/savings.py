@@ -88,7 +88,24 @@ def _sum(fit: dict, rows: list[tuple[float, float]], price: float | None) -> dic
 
 
 def _result(status: str, reason: str | None = None, **kw) -> dict:
-    return {"status": status, "reason": reason, "days_baseline": 0, "days_mode": 0, "by_mode": {}, "total": None, **kw}
+    return {"status": status, "reason": reason, "days_baseline": 0, "days_mode": 0, "days_test": 0, "by_mode": {},
+            "total": None, **kw}
+
+
+def _short_reason(base: int, mode: int, test: int, no_temp: int) -> str:
+    """Powód „za mało danych”: tylko to, czego brakuje, plus doby pominięte."""
+    missing = []
+    if base < MIN_BASELINE_DAYS:
+        missing.append(f"{base} z {MIN_BASELINE_DAYS} dób bez trybu")
+    if mode < MIN_MODE_DAYS:
+        missing.append(f"{mode} z {MIN_MODE_DAYS} dób z trybem")
+    out = f"Za mało danych: {', '.join(missing)}."
+    if test:
+        word = "dobę" if test == 1 else "doby" if test % 10 in (2, 3, 4) and test % 100 not in (12, 13, 14) else "dób"
+        out += f" Pominięto {test} {word} testów."
+    if no_temp:
+        out += f" Bez temperatury zewnętrznej: {no_temp}."
+    return out
 
 
 def build(conn, settings: dict, now: datetime) -> dict | None:
@@ -108,9 +125,10 @@ def build(conn, settings: dict, now: datetime) -> dict | None:
         (date.fromisoformat(b["key"]), b["floor"]["kwh"] + b["dhw"]["kwh"]) for b in report["buckets"]
         if date.fromisoformat(b["key"]) >= data_from and b["floor"]["kwh"] + b["dhw"]["kwh"] > 0]
     labels = _labels(conn, settings, [d for d, _ in usable])
-    base, with_mode, no_temp = [], [], 0
+    base, with_mode, no_temp, test_days = [], [], 0, 0
     for d, kwh in usable:
         if day_anomaly._is_test_day(conn, d):
+            test_days += 1
             continue
         mean, n = day_anomaly.day_mean_temp(conn, d, tz_name)
         if mean is None or n < MIN_TEMP_SAMPLES:
@@ -118,12 +136,12 @@ def build(conn, settings: dict, now: datetime) -> dict | None:
             continue
         row = (season._hdd(mean), kwh)
         (with_mode if labels[d] else base).append((d, row))
-    out = _result("za_malo_danych", days_baseline=len(base), days_mode=len(with_mode))
+    out = _result("za_malo_danych", days_baseline=len(base), days_mode=len(with_mode), days_test=test_days)
     if not usable or (no_temp and not base and not with_mode):
-        return _result("brak_temperatury", "Brak temperatury zewnętrznej w telemetrii dla dób z danymi.")
+        return _result("brak_temperatury", "Brak temperatury zewnętrznej w telemetrii dla dób z danymi.",
+                       days_test=test_days)
     if len(base) < MIN_BASELINE_DAYS or len(with_mode) < MIN_MODE_DAYS:
-        out["reason"] = (f"Za mało danych: {len(base)} dób bez trybu (min. {MIN_BASELINE_DAYS}), "
-                         f"{len(with_mode)} z trybem (min. {MIN_MODE_DAYS}).")
+        out["reason"] = _short_reason(len(base), len(with_mode), test_days, no_temp)
         return out
     fit = _ols([r for _, r in base])
     if fit is None:

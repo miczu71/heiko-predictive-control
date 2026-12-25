@@ -183,7 +183,7 @@ def test_preview_for_preheat_ab(conn):
     out = defs.preview(conn, SETTINGS, PREHEAT, now, lambda e: {"state": "off"}, lambda e: 0.0, workday)
     assert out["ok"] is True and out["errors"] == []
     pv = out["preview"]
-    assert set(pv) == {"target", "schedule", "arms_by_day", "blocked", "end_at", "writes"}
+    assert set(pv) == {"target", "schedule", "arms_by_day", "blocked", "end_at", "writes", "pauses", "pauses_until"}
     assert pv["writes"] is False and pv["schedule"] == []
     assert 0 < len(pv["arms_by_day"]) <= 14
     days = list(pv["arms_by_day"])
@@ -228,6 +228,15 @@ def test_preview_with_writes_has_schedule(conn):
                        lambda e: 0.0, workday)
     pv = out["preview"]
     assert pv["writes"] is True and pv["schedule"] and pv["end_at"] is None
+
+
+def test_preview_tells_what_stops_and_until_when(conn):
+    settings = {**SETTINGS, "tail_cut_enabled": True}
+    pv = defs.preview(conn, settings, defs.get(conn, "zapis")["definition"], T0, lambda e: {"state": "off"},
+                      lambda e: 0.0, workday)["preview"]
+    assert pv["pauses"] == ["odcinanie ogona"] and pv["pauses_until"] == pv["schedule"][-1]["at"]
+    overlay = defs.preview(conn, settings, PREHEAT, T0, lambda e: None, lambda e: 0.0, workday)["preview"]
+    assert overlay["pauses"] == [] and overlay["pauses_until"] is None
 
 
 def test_preview_blocked_for_energy_measure_without_pump_energy_entity(conn):
