@@ -81,6 +81,22 @@ def test_rejected_connection_publishes_nothing():
     assert client.published == []
 
 
+def test_missing_broker_and_lost_connection_leave_one_warning_per_outage(caplog):
+    pub = MQTTPublisher("h", 1883, "", "", "0.0.0")
+    client = pub._client = NoBrokerClient()
+    pub.connect()
+    for _ in range(3):                                                  # paho ponawia co 1–120 s
+        client.on_connect_fail(client, None)
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    client.on_connect(client, None, {}, 0)
+    client.on_disconnect(client, None, 7)
+    client.on_connect_fail(client, None)
+    assert len(caplog.records) == 2
+    client.on_connect(client, None, {}, 0)
+    client.on_disconnect(client, None, 0)                               # zamknięcie na życzenie
+    assert len(caplog.records) == 2
+
+
 REMOVED = ("heiko_active_profile", "heiko_setpoint_komfort", "heiko_setpoint_ekonomia", "heiko_savings_today_komfort",
            "heiko_savings_today_ekonomia", "heiko_savings_shift_komfort", "heiko_savings_shift_ekonomia")
 

@@ -219,6 +219,14 @@ def test_only_test_days_is_not_missing_temperature(conn):
     assert res["status"] == "za_malo_danych" and res["days_test"] == 50
 
 
+def test_mostly_test_days_with_one_missing_temperature_names_the_tests(conn):
+    fill(conn, temp_days=set())
+    for d in DAYS[1:]:
+        add_write(conn, d, experiments.MODE_WRITE_ID, test_id=1)
+    res = savings.build(conn, SETTINGS, NOW)
+    assert res["status"] == "za_malo_danych" and "Pominięto 49 dób testów." in res["reason"]
+
+
 def test_days_test_in_ok_and_no_temperature_results(conn):
     cut = DAYS[30:40]
     fill(conn, effect=5.0, mode_days=cut)

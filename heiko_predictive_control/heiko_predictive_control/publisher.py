@@ -104,15 +104,28 @@ class MQTTPublisher:
         self._host, self._port = host, port
         self._version = version
         self._connected = False
+        self._outage_logged = False
 
     def connect(self) -> None:
         """Łączy w tle: bez brokera przy starcie paho ponawia samo, a ogłoszenie idzie z `_on_connect`."""
         try:
             self._client.on_connect = self._on_connect
+            self._client.on_connect_fail = lambda client, userdata: self._log_outage("broker nie odpowiada")
+            self._client.on_disconnect = self._on_disconnect
             self._client.connect_async(self._host, self._port, keepalive=60)
             self._client.loop_start()
         except Exception:
             logger.exception("Połączenie MQTT nieudane")
+
+    def _log_outage(self, why: str) -> None:
+        """Jedno ostrzeżenie na przerwę: paho ponawia co 1–120 s i samo niczego nie loguje."""
+        if not self._outage_logged:
+            self._outage_logged = True
+            logger.warning("Brak połączenia MQTT z %s:%s (%s) — ponawiam w tle", self._host, self._port, why)
+
+    def _on_disconnect(self, client, userdata, rc) -> None:
+        if rc != 0:
+            self._log_outage(f"połączenie zerwane, kod {rc}")
 
     def _on_connect(self, client, userdata, flags, rc) -> None:
         """Także po ponownym połączeniu (broker mógł stracić retained, a LWT ustawił „offline”)."""
@@ -120,7 +133,7 @@ class MQTTPublisher:
             logger.warning("Połączenie MQTT odrzucone przez brokera (kod %s)", rc)
             return
         try:
-            self._connected = True
+            self._connected, self._outage_logged = True, False
             self._client.publish(_AVAIL_TOPIC, "online", retain=True)
             self._publish_discovery()
         except Exception:                                   # wyjątek zabiłby wątek sieciowy paho

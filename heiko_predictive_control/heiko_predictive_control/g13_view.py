@@ -147,6 +147,8 @@ def _yield_test(conn) -> dict:
     """Test wstrzymujący tryb: tytuł i koniec (`experiments.plan_end`)."""
     from .testkit import engine                     # późny import, jak w _test_overlay
     test = experiments.g13_yield_test(conn)
+    if test is None:                                # skończył się między `_status` a tym odczytem
+        return {"title": "test", "until": None}
     defn = engine.frozen_def(test)
     until = None
     try:

@@ -137,7 +137,7 @@ def build(conn, settings: dict, now: datetime) -> dict | None:
         row = (season._hdd(mean), kwh)
         (with_mode if labels[d] else base).append((d, row))
     out = _result("za_malo_danych", days_baseline=len(base), days_mode=len(with_mode), days_test=test_days)
-    if not usable or (no_temp and not base and not with_mode):
+    if not usable or (no_temp > test_days and not base and not with_mode):
         return _result("brak_temperatury", "Brak temperatury zewnętrznej w telemetrii dla dób z danymi.",
                        days_test=test_days)
     if len(base) < MIN_BASELINE_DAYS or len(with_mode) < MIN_MODE_DAYS:

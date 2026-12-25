@@ -200,6 +200,10 @@ def test_trwajacy_test_wstrzymuje_kafel_z_tytulem_i_data_konca(conn):
     assert g13_view.now_view(conn, ON, at(14)) is None
 
 
+def test_test_zakonczony_w_trakcie_budowania_kafla_nie_wywraca_widoku(conn):
+    assert g13_view._yield_test(conn) == {"title": "test", "until": None}
+
+
 def test_kolejnosc_stanow_przy_tescie(conn):
     feed(conn, at(14), True)
     _test_running(conn)

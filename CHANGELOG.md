@@ -24,7 +24,7 @@
 - Usunięte (Removed): nieużywany endpoint `/api/latest`.
 
 ### Niezawodność
-- Naprawione (Fixed): gdy broker MQTT nie działa przy starcie, add-on ponawia połączenie zamiast zostać bez encji.
+- Naprawione (Fixed): gdy broker MQTT nie działa przy starcie, add-on ponawia połączenie zamiast zostać bez encji; każda przerwa zostawia jedno ostrzeżenie w logu.
 
 ## [0.39.0] - 2026-12-23 — Poprawki sterowania, liczb i komunikatów
 
