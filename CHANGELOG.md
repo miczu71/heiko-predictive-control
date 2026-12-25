@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.40.0] - 2026-12-25 — Uczciwe liczby przy testach, porządki
+
+### Liczby i rozliczenia
+- Naprawione (Fixed): doby od startu do końca testu wypadają z rozliczenia oszczędności trybów i z alarmu doby (dotąd tylko doby z zapisem testowym).
+- Naprawione (Fixed): baza zimowa udziału w szczycie liczy szczyt popołudniowy także dla godzin sprzed przejścia na G13; Statystyki i potencjał PV nie wliczają już poranka. Baza przelicza się sama po aktualizacji.
+- Naprawione (Fixed): moc po cyklu bez odczytu licznika liczona jest od ostatniego odczytu, a nie od ostatniego cyklu.
+- Dodane (Added): kafel „Sezon” mówi, czego brakuje do rozliczenia (liczba dób bez trybu, z trybem i zajętych przez testy).
+
+### Testy i G13
+- Dodane (Added): podgląd testu wymienia tryby (G13, odcinanie ogona), które staną na czas testu, i datę ich powrotu; po starcie ta sama informacja jest przy statusie.
+- Dodane (Added): kafel G13 pokazuje „wstrzymany: trwa test” z nazwą testu i datą końca.
+- Naprawione (Fixed): odrzucony zapis G13 nie jest już wiązany z cudzym wpisem w dzienniku zapisów.
+
+### Ustawienia
+- Zmienione (Changed): `cycle_interval_min` przyjmuje 10–20 (było 1–60). Wartość spoza zakresu, zapisaną wcześniej, trzeba poprawić przy następnym zapisie opcji add-onu.
+- Dodane (Added): zakładka Opcje i `POST /api/settings` odrzucają wartości spoza zakresu: godziny dnia i pracy 0–23 (całkowite), woda 15–55 °C z minimum nie większym niż maksimum (także wobec wartości domyślnej, gdy pole jest puste), pasma komfortu 0–5 °C, cel pokoju 15–26 °C, minimum pokoju 10–25 °C, cele poddasza 10–28 °C, dogrzewanie poddasza 0–720 min, nieobecność 0–1440 min.
+- Usunięte (Removed): opcje `heiko_active_profile`, `heiko_economy_band_day_c`, `heiko_economy_band_night_c`. Pozostawione w konfiguracji są ignorowane.
+
+### Usunięte z panelu i MQTT
+- Usunięte (Removed): symulowany plan podłogówki na 36 h (wykres temperatury pokoi, bloki taryfy, szacowana oszczędność) z Pulpitu i plan nastaw wody ze Statystyk. Model podłogówki działa dalej w tle dla Doradcy, a kafel „Jutro” zostaje.
+- Usunięte (Removed): 7 encji MQTT podłogówki — `heiko_active_profile`, `heiko_setpoint_komfort`, `heiko_setpoint_ekonomia`, `heiko_savings_today_komfort`, `heiko_savings_today_ekonomia`, `heiko_savings_shift_komfort`, `heiko_savings_shift_ekonomia`. Znikają z Home Assistanta same; usuń je z własnych dashboardów i automatyzacji.
+- Usunięte (Removed): nieużywany endpoint `/api/latest`.
+
+### Niezawodność
+- Naprawione (Fixed): gdy broker MQTT nie działa przy starcie, add-on ponawia połączenie zamiast zostać bez encji.
+
 ## [0.39.0] - 2026-12-23 — Poprawki sterowania, liczb i komunikatów
 
 ### Sterowanie pompą

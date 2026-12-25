@@ -94,7 +94,7 @@ def _addon_options() -> dict:
     return _options_from_env()
 
 
-def _validate_settings(payload: dict, numeric: set[str]) -> list[str]:
+def _validate_settings(payload: dict, numeric: set[str], defaults: dict) -> list[str]:
     """Błędy opcji spoza zakresu albo nieliczbowych; pusta lista = wszystko poprawne. `null` wolno tylko dla kluczy
     liczbowych (`numeric`) — oznacza powrót do domyślnej."""
     errors = [f"{key}: brak wartości" for key, value in payload.items() if value is None and key not in numeric]
@@ -110,7 +110,8 @@ def _validate_settings(payload: dict, numeric: set[str]) -> list[str]:
             errors.append(f"{key}: {value:g} poza zakresem {low:g}…{high:g}")
         elif key in INTEGER_SETTINGS and value != int(value):
             errors.append(f"{key}: oczekiwano liczby całkowitej od {low:g} do {high:g}")
-    water = [payload.get(k) for k in ("heiko_water_min_c", "heiko_water_max_c")]
+    water = [defaults.get(k) if k in payload and payload[k] is None else payload.get(k)   # null = zapisze się domyślna
+             for k in ("heiko_water_min_c", "heiko_water_max_c")]
     if all(isinstance(v, (int, float)) for v in water) and water[0] > water[1]:
         errors.append("heiko_water_min_c: minimum nastawy wody jest większe niż maksimum")
     dates = {}
@@ -908,7 +909,7 @@ def create_app(db_path: str,
         payload = request.get_json(silent=True) or {}
         defaults = option_defaults()
         numeric = {*SETTING_RANGES, *(k for k, v in defaults.items() if type(v) in (int, float))}
-        errors = _validate_settings(payload, numeric)
+        errors = _validate_settings(payload, numeric, defaults)
         if errors:
             return jsonify({"ok": False, "errors": errors}), 400
         for key, value in payload.items():

@@ -2,7 +2,7 @@
 Doby bez trybu dają regresję kWh ~ a + b·HDD (OLS); dla dób z trybem (odcinanie ogona, G13, urlop) baseline z regresji
 minus rzeczywiste kWh = oszczędność (dodatnia = mniej niż bez trybu). Przedział 95% sumy: wariancja reszt dla każdej doby
 + niepewność prostej regresji wspólna dla doby zsumowanych (przedział predykcji sumy). Przedział obejmujący 0 → „brak dowodu”.
-Doba z testem zapisu (`test_id`, `day_anomaly._is_test_day`) nie wchodzi do żadnej grupy; doba z kilkoma trybami (`mieszane`)
+Doba testu (zapis testowy albo między startem a końcem, `day_anomaly._is_test_day`) nie wchodzi do żadnej grupy; doba z kilkoma trybami (`mieszane`)
 liczy się tylko w sumie. Etykiety trybów to `tail_cut` | `g13` | `urlop`."""
 from __future__ import annotations
 

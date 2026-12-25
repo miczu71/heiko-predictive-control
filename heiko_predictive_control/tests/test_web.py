@@ -1374,6 +1374,14 @@ def test_settings_api_rejects_out_of_range_hours_and_thresholds(tmp_path, payloa
     assert res.status_code == 400, res.get_json()
 
 
+@pytest.mark.parametrize("payload", [
+    {"heiko_water_min_c": 35, "heiko_water_max_c": None}, {"heiko_water_min_c": None, "heiko_water_max_c": 18}])
+def test_settings_api_compares_water_limits_with_the_default_behind_a_cleared_field(tmp_path, payload):
+    saved, defaults = {}, {"heiko_water_min_c": 20.0, "heiko_water_max_c": 32.0}
+    res = _recording_client(tmp_path, saved, defaults).post("/api/settings", json=payload)
+    assert res.status_code == 400 and saved == {}, res.get_json()
+
+
 def test_settings_api_accepts_default_values_of_the_addon(tmp_path):
     import re
     text = (Path(__file__).resolve().parent.parent / "config.yaml").read_text()
