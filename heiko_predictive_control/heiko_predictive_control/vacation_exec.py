@@ -1,6 +1,6 @@
 """Tryb urlopowy — wykonanie: odczyt przesunięcia, decyzja z `vacation.decide` i zapis do pompy.
 
-Struktura jak `g13_exec` (tam szczegółowe uzasadnienia): jedyna ścieżka zapisu to `experiments._write`
+Zapis krzywej wspólny z `g13_exec` (`curve_shift`, tam uzasadnienia): jedyna ścieżka zapisu to `experiments._write`
 (allowlista encji i zakresu ±3, `G13_MAX_STEP`). Tryb jest domyślnie wyłączony (`vacation_enabled`), działa całą dobę
 (bez okna taryfy), test uruchomiony przez usera ma pierwszeństwo, a ręczna zmiana przesunięcia albo brak
 potwierdzenia/odrzucenie zapisu wstrzymują tryb do jutra. Powrót do bazy tylko po wyłączeniu trybu (albo bezpiecznik).
@@ -11,7 +11,7 @@ import logging
 from datetime import date, datetime
 
 from . import db as dbm
-from . import experiments, g13_exec, g13_peak, ha_client, tariff_feed, vacation
+from . import curve_shift, experiments, g13_exec, g13_peak, ha_client, tariff_feed, vacation
 from .cycle import curve_shift_entity
 from .g13_exec import _coldest_room
 
@@ -20,8 +20,6 @@ logger = logging.getLogger(__name__)
 STATE_KEY = vacation.STATE_KEY
 AWAY_ENTITY = "input_boolean.away_mode"
 TITLE = "Heiko: tryb urlopowy"
-_EPS = 0.05
-_SHIFT_LIKE = f"%{experiments.ALLOWED_ENTITY_SUFFIX}"
 DHW_AFTER = 48                                     # nastawa CWU przywracana po urlopie (decyzja roadmapy)
 _DHW_KEYS = ("dhw_active", "dhw_before", "dhw_intent", "dhw_fail_day", "dhw_warn", "dhw_fix_day")
 
@@ -38,14 +36,7 @@ def _announce_text(settings: dict) -> str:
     return f"Tryb urlopowy włączony{until}: krzywa {curve}, CWU {dhw_target(settings)}."
 
 
-def _close(a, b) -> bool:
-    return a is not None and b is not None and abs(a - b) < _EPS
-
-
-def _known(st: dict) -> tuple:
-    """Wartości „swoje”: ostatni zapis, intencja, wartość sprzed niepotwierdzonego zapisu (`prev`) i `maybe`
-    (cel zapisu, który zgłosił błąd — pompa mogła go jednak przyjąć)."""
-    return st.get("last_written"), st.get("intent"), st.get("prev"), st.get("maybe")
+_close, _known = curve_shift.close, curve_shift.known
 
 
 def _config(settings: dict) -> vacation.Config:
@@ -114,44 +105,10 @@ def _breaker_state(st: dict) -> vacation.State:
                           tripped=bool(st.get("tripped")))
 
 
-def _save(conn, st: dict, before: dict) -> None:
-    if st != before:
-        dbm.set_setting(conn, STATE_KEY, st)
-
-
 def _apply(conn, settings: dict, st: dict, current: float, target: float, now: datetime, writer, notify,
            quiet: bool = False) -> bool:
-    """Zapis `target` przez `experiments._write`; intencja trafia do stanu PRZED zapisem (odporność na restart)."""
-    today = now.date().isoformat()
-    previous, previous_prev = st.get("intent"), st.get("prev")
-    st["intent"], st["prev"] = target, current
-    dbm.set_setting(conn, STATE_KEY, st)
-    id_before = conn.execute("SELECT MAX(id) FROM pump_writes").fetchone()[0]
-    # zastępujemy tylko niepotwierdzone zapisy krzywej — zapis CWU z tego samego ticku czeka na własne potwierdzenie
-    conn.execute("UPDATE pump_writes SET confirmed_at = ? WHERE confirmed_at IS NULL AND entity_id LIKE ?",
-                 (experiments.SUPERSEDED, _SHIFT_LIKE))
-    try:
-        ok = experiments._write(conn, settings, None, current, target, now, writer, max_step=experiments.G13_MAX_STEP,
-                                supersede=False)
-    except ValueError as exc:
-        logger.error("Tryb urlopowy: zapis %s → %s odrzucony przez allowlistę: %s", current, target, exc)
-        ok = False
-    id_after = conn.execute("SELECT MAX(id) FROM pump_writes").fetchone()[0]
-    if id_after != id_before:                          # allowlista odrzuca przed INSERT-em — cudzego id nie przejmujemy
-        st["last_write_id"] = id_after
-    if ok:
-        st["last_written"], st["maybe"] = target, None
-    else:
-        st["intent"], st["prev"], st["suspended_day"], st["maybe"] = (
-            previous, current if previous_prev is None else previous_prev, today, target)
-        if not quiet:
-            experiments._notify(settings, f"Tryb urlopowy wstrzymany do jutra: HA odrzuciło zapis przesunięcia {target:g}.",
-                                notify, TITLE)
-    return ok
-
-
-def _clear(st: dict) -> None:
-    st["base"] = st["last_written"] = st["intent"] = st["prev"] = st["maybe"] = None
+    return curve_shift.apply(conn, settings, st, current, target, now, writer, notify, quiet, key=STATE_KEY,
+                             title=TITLE, log=logger, log_name="Tryb urlopowy", mode_name="Tryb urlopowy", curve_only=True)
 
 
 def _dhw_write(conn, settings: dict, st: dict, dhw: str, current: float, target: float, now: datetime, writer) -> bool:
@@ -277,10 +234,10 @@ def _run(conn, settings, now, get_numeric, get_state, writer, notify, away_call)
                     experiments._notify(settings, f"Tryb urlopowy wyłączony, ale powrót przesunięcia do {base:g} nie "
                                                   "powiódł się — ponawiam w następnym cyklu; w razie potrzeby ustaw ręcznie.", notify, TITLE)
                 st["return_fail_day"] = today
-                _save(conn, st, before)
+                curve_shift.save(conn, STATE_KEY, st, before)
                 return {"reason": "tryb wyłączony — powrót odrzucony, ponawiam", "target": base, "wrote": False}
-        _clear(st)
-        _save(conn, st, before)
+        curve_shift.clear(st)
+        curve_shift.save(conn, STATE_KEY, st, before)
         return {"reason": "tryb wyłączony — powrót do bazowego", "target": base, "wrote": wrote}
 
     if experiments.writing_test(conn) is not None:
@@ -301,13 +258,13 @@ def _run(conn, settings, now, get_numeric, get_state, writer, notify, away_call)
         return None
 
     mode = conn.execute("SELECT id, ok, confirmed_at FROM pump_writes WHERE test_id IS NULL AND entity_id LIKE ? "
-                        "ORDER BY id DESC LIMIT 1", (_SHIFT_LIKE,)).fetchone()
+                        "ORDER BY id DESC LIMIT 1", (curve_shift.SHIFT_LIKE,)).fetchone()
     if mode is not None and mode["ok"] and mode["confirmed_at"] is None:
         return None                                    # czekamy na potwierdzenie z ramki (experiments.tick)
     if mode is not None and mode["confirmed_at"] == experiments.NO_CONFIRMATION and mode["id"] == st.get("last_write_id") \
             and mode["id"] != st.get("nc_id"):                        # tylko zapis zrobiony przez tryb
         st["nc_id"], st["suspended_day"] = mode["id"], today          # powiadomienie wysłał już _confirm_writes
-        _save(conn, st, before)
+        curve_shift.save(conn, STATE_KEY, st, before)
         return {"reason": "brak potwierdzenia zapisu — tryb wstrzymany do jutra"}
 
     current = get_numeric(entity)
@@ -320,8 +277,8 @@ def _run(conn, settings, now, get_numeric, get_state, writer, notify, away_call)
     known = _known(st)
     if any(v is not None for v in known) and not any(_close(current, v) for v in known):
         st["suspended_day"] = today
-        _clear(st)
-        _save(conn, st, before)
+        curve_shift.clear(st)
+        curve_shift.save(conn, STATE_KEY, st, before)
         experiments._notify(settings, f"Tryb urlopowy wstrzymany do jutra: przesunięcie zmieniono ręcznie na {current:g}.",
                             notify, TITLE)
         return {"reason": "ręczna zmiana", "current": current}
@@ -355,7 +312,7 @@ def _run(conn, settings, now, get_numeric, get_state, writer, notify, away_call)
     wrote = None
     if decision.target is not None and not _close(decision.target, current):
         wrote = _apply(conn, settings, st, current, decision.target, now, writer, notify)
-    _save(conn, st, before)
+    curve_shift.save(conn, STATE_KEY, st, before)
     if wrote is None and decision.event is None:
         return None
     return {"reason": decision.reason, "target": decision.target, "current": current, "wrote": bool(wrote)}

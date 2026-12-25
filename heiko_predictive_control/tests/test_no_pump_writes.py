@@ -7,7 +7,7 @@ import inspect
 
 import pytest
 
-from heiko_predictive_control import (advisor, analysis, catalog, comfort, cop_trend, cycle, forecast_view, dhw_cycles, experiments, floor_learn,
+from heiko_predictive_control import (advisor, analysis, catalog, comfort, cop_trend, curve_shift, cycle, forecast_view, dhw_cycles, experiments, floor_learn,
                                        g13_exec, pump_errors, floor_model, floor_plan, kpi, live, publisher, savings, summaries, tail_cut, telemetry, web, season,
                                        weekly_report, day_extras, day_summary, timeline)
 from heiko_predictive_control.analyzers import anomalies, curve, dhw, dhw_slot
@@ -134,11 +134,14 @@ def test_decision_endpoint_never_calls_a_service(monkeypatch):
 
 
 def test_g13_exec_writes_only_through_experiments_write():
-    """Szczyt G13: zapis do pompy wyłącznie przez `experiments._write` (jedyne `call_service` z allowlistą)."""
-    source = inspect.getsource(g13_exec)
-    assert _uses(ast.parse(source), WRITE_NAMES) == []
-    assert "call_service" not in source
-    assert "experiments._write" in source
+    """Szczyt G13: zapis do pompy wyłącznie przez `curve_shift.apply` → `experiments._write` (jedyne `call_service` z allowlistą)."""
+    for module in (g13_exec, curve_shift):
+        source = inspect.getsource(module)
+        assert _uses(ast.parse(source), WRITE_NAMES) == []
+        assert "call_service" not in source
+    assert _uses(ast.parse(inspect.getsource(g13_exec)), {"_write"}) == []
+    assert _uses(ast.parse(inspect.getsource(curve_shift)), {"_write"}) == ["_write"]
+    assert _uses(ast.parse(inspect.getsource(g13_exec._apply)), {"curve_shift"}) == ["curve_shift"]
 
 
 def test_tail_cut_writes_only_through_experiments_write_mode():
