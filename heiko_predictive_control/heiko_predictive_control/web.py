@@ -73,10 +73,21 @@ SETTING_RANGES = {
     "tail_margin_k": (0, 5), "tail_delay_min": (10, 240), "tail_min_pause_min": (5, 240),
     "tail_min_room_c": (15, 26), "tail_dhw_hold_min": (1, 10),
     "vacation_curve_drop": (0, 3), "vacation_min_room_c": (10, 25), "vacation_dhw_setpoint": (25, 60),
+    "g13_peak_min_room_c": (10, 25),
+    "heiko_day_start_hour": (0, 23), "heiko_day_end_hour": (0, 23),
+    "attic_work_start_hour": (0, 23), "attic_work_end_hour": (0, 23),
+    "heiko_comfort_band_day_c": (0, 5), "heiko_comfort_band_night_c": (0, 5),
+    "heiko_economy_band_day_c": (0, 5), "heiko_economy_band_night_c": (0, 5),
+    "heiko_room_target_c": (15, 26), "heiko_room_min_c": (10, 25),
+    "heiko_water_min_c": (15, 55), "heiko_water_max_c": (15, 55),
+    "attic_comfort_target_c": (10, 28), "attic_economy_target_c": (10, 28),
+    "attic_preheat_lead_min": (0, 720), "attic_preheat_max_min": (0, 720), "attic_vacant_after_min": (0, 1440),
+    "cop_drop_alert_pct": (0, 100), "model_drift_k": (0, 10),
+    "cycle_interval_min": (10, 20),
 }
-INTEGER_SETTINGS = ("vacation_curve_drop", "vacation_dhw_setpoint")
-# Pola liczbowe Opcji spoza `SETTING_RANGES` i opcji add-onu — też mogą wracać do domyślnej (`null`).
-EXTRA_NUMERIC_SETTINGS = ("g13_peak_min_room_c",)
+INTEGER_SETTINGS = ("vacation_curve_drop", "vacation_dhw_setpoint", "heiko_day_start_hour", "heiko_day_end_hour",
+                    "attic_work_start_hour", "attic_work_end_hour", "attic_preheat_lead_min", "attic_preheat_max_min",
+                    "attic_vacant_after_min", "cycle_interval_min")
 
 
 def _addon_options() -> dict:
@@ -101,6 +112,9 @@ def _validate_settings(payload: dict, numeric: set[str]) -> list[str]:
             errors.append(f"{key}: {value:g} poza zakresem {low:g}…{high:g}")
         elif key in INTEGER_SETTINGS and value != int(value):
             errors.append(f"{key}: oczekiwano liczby całkowitej od {low:g} do {high:g}")
+    water = [payload.get(k) for k in ("heiko_water_min_c", "heiko_water_max_c")]
+    if all(isinstance(v, (int, float)) for v in water) and water[0] > water[1]:
+        errors.append("heiko_water_min_c: minimum nastawy wody jest większe niż maksimum")
     dates = {}
     for key in ("vacation_from", "vacation_to"):
         value = payload.get(key)
@@ -908,8 +922,7 @@ def create_app(db_path: str,
     def api_set_settings():
         payload = request.get_json(silent=True) or {}
         defaults = option_defaults()
-        numeric = {*SETTING_RANGES, *EXTRA_NUMERIC_SETTINGS,
-                   *(k for k, v in defaults.items() if type(v) in (int, float))}
+        numeric = {*SETTING_RANGES, *(k for k, v in defaults.items() if type(v) in (int, float))}
         errors = _validate_settings(payload, numeric)
         if errors:
             return jsonify({"ok": False, "errors": errors}), 400

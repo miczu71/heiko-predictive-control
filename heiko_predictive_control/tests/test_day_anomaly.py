@@ -1,5 +1,7 @@
 from datetime import date, datetime, timedelta
 
+import pytest
+
 from heiko_predictive_control import day_anomaly
 from heiko_predictive_control import db as dbm
 from heiko_predictive_control.summaries import day_bounds
@@ -211,3 +213,12 @@ def test_fewer_than_80_samples_skips_and_saves_last_day():
     assert sink.sent == []
     assert _state(conn) == {"last_day": "2026-12-18"}
 
+
+
+@pytest.mark.parametrize("status", ["zakończony", "przerwany"])
+def test_every_day_between_start_and_end_of_a_finished_test_is_a_test_day(status):
+    conn = _conn()
+    conn.execute("INSERT INTO tests (kind, status, started, ended, schedule, baseline) VALUES ('x', ?, ?, ?, '[]', 0)",
+                 (status, "2026-12-10T22:00:00", "2026-12-14T01:00:00"))
+    got = [day_anomaly._is_test_day(conn, date(2026, 12, d)) for d in (9, 10, 12, 14, 15)]
+    assert got == [False, True, True, True, False]

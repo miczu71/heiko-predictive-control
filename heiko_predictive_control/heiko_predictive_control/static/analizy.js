@@ -186,7 +186,7 @@ function renderPv(r) {
   const a = r.surplus || {}, b = r.cheap || {};
   const ins = r.reliable
     ? HPC.insight(`Na ${r.days} dobach grzewczych najwyżej ${nf(a.kwh, 0)} kWh (ok. ${nf(a.pln)} zł) grzania dało się przenieść na nadwyżkę PV, `
-      + `a bez PV — ze szczytu na tanią strefę najwyżej ${nf(b.kwh, 0)} kWh (ok. ${nf(b.pln)} zł).`)
+      + `a bez PV — ze szczytu popołudniowego na tanią strefę najwyżej ${nf(b.kwh, 0)} kWh (ok. ${nf(b.pln)} zł).`)
     : `<p>${badge(TOO_FEW)}</p>` + note(r.cap_kwh_day == null
       ? "Bez zmierzonej pojemności podłogi (albo COP) wynik nie jest wnioskiem."
       : `${r.days} dób z kompletem danych, potrzeba co najmniej ${MIN_DAYS}.`);
@@ -194,7 +194,7 @@ function renderPv(r) {
     + `${tile("Na nadwyżkę PV [kWh]", num(a.kwh, 1), "górna granica")}`
     + `${tile("Na tanią strefę [kWh]", num(b.kwh, 1), "górna granica")}</div>`;
   const variants = table(["Wariant", "Do przeniesienia najwyżej [kWh]", "Najwyżej [zł]"],
-    [["Na nadwyżkę PV", num(a.kwh, 1), num(a.pln)], ["Ze szczytu na tanią strefę", num(b.kwh, 1), num(b.pln)]]);
+    [["Na nadwyżkę PV", num(a.kwh, 1), num(a.pln)], ["Ze szczytu popołudniowego na tanią strefę", num(b.kwh, 1), num(b.pln)]]);
   const months = Object.keys(r.months || {}).sort().map(k => { const m = r.months[k];
     return [esc(k), m.days, num(m.surplus_kwh, 1), num(m.surplus_pln), num(m.cheap_kwh, 1), num(m.cheap_pln)]; });
   return ins + tiles + variants

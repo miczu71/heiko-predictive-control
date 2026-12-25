@@ -180,3 +180,30 @@ def test_urlop_pas_docisku_w_osi_jest_i_gasnie_przy_wstrzymaniu(conn):
     assert g13_view.timeline_view(conn, on, at(17)) is None
     dbm.set_setting(conn, vacation_exec.STATE_KEY, {"tripped": True})
     assert g13_view.timeline_view(conn, on, at(17)) is None
+
+
+def _test_running(conn):
+    conn.execute("INSERT INTO tests (kind, status, started, schedule, baseline) VALUES ('zapis', 'w_toku', ?, ?, 0)",
+                 (at(9).isoformat(), json.dumps([{"at": "2026-11-06T10:00:00", "value": 1},
+                                                 {"at": "2026-11-08T12:00:00", "value": 0}])))
+    conn.commit()
+
+
+def test_trwajacy_test_wstrzymuje_kafel_z_tytulem_i_data_konca(conn):
+    feed(conn, at(14), True)
+    dbm.set_setting(conn, g13_exec.STATE_KEY, {"last_written": 1.0, "base": 0.0, "day": FRI.isoformat()})
+    _test_running(conn)
+    v = g13_view.build(conn, ON, at(14))
+    assert v["status"] == "test" and v["status_label"] == "wstrzymany: trwa test"
+    assert v["test"]["title"] and v["test"]["until"] == "2026-11-08T12:00:00"
+    assert v["next"] is None and v["now"] is None
+    assert g13_view.now_view(conn, ON, at(14)) is None
+
+
+def test_kolejnosc_stanow_przy_tescie(conn):
+    feed(conn, at(14), True)
+    _test_running(conn)
+    assert g13_view.build(conn, {}, at(14))["status"] == "off"
+    assert g13_view.build(conn, {**ON, "heiko_enabled": False}, at(14))["status"] == "blocked"
+    dbm.set_setting(conn, g13_exec.STATE_KEY, {"suspended_day": FRI.isoformat()})
+    assert g13_view.build(conn, ON, at(14))["status"] == "test"

@@ -17,9 +17,10 @@ from . import catalog, day_anomaly, ha_client, heating_runs, summaries, telemetr
 from . import floor_model as fm
 from .comfort import min_room_entities
 from .floor_learn import FIT_DAYS, HEATING_MAX_OUTDOOR_C, HEATING_MONTHS, cycle_segments, load_model, season_window
+from . import energy_source as es
 from . import tariff_feed
 from .dhw_model import _solve
-from .kpi import baseline_from_stats, outdoor_class, zones_from_db
+from .kpi import _evening_rows, baseline_from_stats, outdoor_class, zones_from_db
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +131,8 @@ def comfort(stats: dict, zones: list[str], outdoor: str, s: dict, tz: ZoneInfo) 
                         "below_room_min_h": int(cold_hours)}}
 
 
-def energy(stats: dict, outdoor: str, energy_entity: str, tz: ZoneInfo, zones: dict) -> dict | None:
+def energy(stats: dict, outdoor: str, energy_entity: str, tz: ZoneInfo, zones: dict,
+           grid: str | None = None) -> dict | None:
     """Energia pompy w sezonie: miesięcznie (kWh, stopniodni, kWh/stopniodzień), udział szczytu ogółem i wg klas temp."""
     temps = _by_start(stats.get(outdoor, []), "mean")
     kwh = _by_start(stats.get(energy_entity, []), "change")
@@ -148,7 +150,7 @@ def energy(stats: dict, outdoor: str, energy_entity: str, tz: ZoneInfo, zones: d
         m[2] += 1
     if not months:
         return None
-    base = baseline_from_stats(stats, outdoor, energy_entity, tz.key, zones=zones)
+    base = baseline_from_stats(stats, outdoor, energy_entity, tz.key, grid=grid, zones=zones)
     return {"months": {k: {"kwh": _r(v[0], 1), "hdd": _r(v[1] / 24, 1), "hours": v[2],
                            "kwh_per_hdd": _r(v[0] / (v[1] / 24), 2) if v[1] > 0 else None}
                        for k, v in sorted(months.items())},
@@ -380,8 +382,9 @@ def _pv_days(conn, grid: list[tuple[int, float]], tz: ZoneInfo) -> dict[date, li
     """Doby grzewcze z ≥ PV_DAY_MIN_CYCLES kompletnych cykli: (cykl, eksport kW z najbliższej próbki sieci)."""
     times = [t for t, _ in grid]
     days: dict[date, list[tuple]] = {}
-    for r in conn.execute("SELECT ts, heating_active, heat_kw, energy_kwh, grid_kwh, tariff_peak, price_pln_kwh, rce_pln_kwh "
-                          "FROM cycles WHERE loop = 'heiko' ORDER BY id"):
+    cycles = conn.execute("SELECT ts, heating_active, heat_kw, energy_kwh, grid_kwh, tariff_peak, price_pln_kwh, rce_pln_kwh "
+                          "FROM cycles WHERE loop = 'heiko' ORDER BY id").fetchall()
+    for r in _evening_rows(conn, cycles, keep_unzoned=True):       # szczyt = popołudniowy, jak w KPI
         local = datetime.fromisoformat(r["ts"])
         if local.month not in HEATING_MONTHS or any(
                 r[k] is None for k in ("energy_kwh", "grid_kwh", "price_pln_kwh", "rce_pln_kwh")):
@@ -736,7 +739,7 @@ def ideas(report: dict, offpeak_h: int | None = None) -> list[str]:
     if pv and pv["reliable"] and (pv["surplus"]["pln"] > 0 or pv["cheap"]["pln"] > 0):
         a, b = pv["surplus"], pv["cheap"]
         out.append(f"PV i taryfa: na {pv['days']} dobach grzewczych najwyżej {a['kwh']:.0f} kWh (ok. {a['pln']:.2f} zł) grzania "
-                   f"dało się przenieść na nadwyżkę PV, a bez PV — ze szczytu na tanią strefę najwyżej {b['kwh']:.0f} kWh "
+                   f"dało się przenieść na nadwyżkę PV, a bez PV — ze szczytu popołudniowego na tanią strefę najwyżej {b['kwh']:.0f} kWh "
                    f"(ok. {b['pln']:.2f} zł); to górne granice, nie obietnica (warianty się nie sumują).")
     bal = report.get("balance")
     if bal and bal["reliable"]:
@@ -875,11 +878,12 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
     report: dict = {"created": now.isoformat(timespec="minutes"),
                     "window": {"start": start.date().isoformat(), "end": end.date().isoformat()}}
 
-    season = get_statistics(list({*zones, outdoor, energy_entity} - {""}), start.isoformat(), end.isoformat())
+    grid = es.entities(settings)["grid_import"]
+    season = get_statistics(list({*zones, outdoor, energy_entity, grid} - {""}), start.isoformat(), end.isoformat())
     if season:
         report["comfort"] = comfort(season, zones, outdoor, settings, tz)
         start_local, end_local = (t.astimezone(tz).replace(tzinfo=None) for t in (start, end))
-        report["energy"] = energy(season, outdoor, energy_entity, tz, zones_from_db(conn, start_local, end_local))
+        report["energy"] = energy(season, outdoor, energy_entity, tz, zones_from_db(conn, start_local, end_local), grid)
     daily = {}
     for key, eid in (("heating", "sensor.pompa_heating"), ("hot_water", "sensor.pompa_hot_water"),
                      ("off", "sensor.pompa_off")):

@@ -2,15 +2,20 @@
 podłogówki w strefie `evening_peak` (dziś i 7 dni, z dziennika runów) oraz zadziałania bezpiecznika."""
 from __future__ import annotations
 
+import json
+import logging
 from datetime import date, datetime, timedelta
 
 from . import db as dbm
 from . import experiments, g13_exec, g13_peak, heating_runs, tariff_feed, vacation, vacation_exec
 from .summaries import day_bounds
 
+logger = logging.getLogger(__name__)
+
 PEAK_ZONE = g13_peak.PEAK_ZONE
 WEEK_DAYS = 7
-STATUS_LABELS = {"off": "wyłączony", "blocked": "wstrzymany: sterowanie Heiko wyłączone", "suspended": "wstrzymany do jutra", "tripped": "bezpiecznik — bazowe do końca szczytu",
+STATUS_LABELS = {"off": "wyłączony", "blocked": "wstrzymany: sterowanie Heiko wyłączone", "test": "wstrzymany: trwa test",
+                 "suspended": "wstrzymany do jutra", "tripped": "bezpiecznik — bazowe do końca szczytu",
                  "active": "włączony", "vacation": "urlop: szczyt −3"}
 
 
@@ -54,13 +59,15 @@ def _now_phase(now: datetime, window: g13_peak.Window | None, st: dict) -> dict 
     return {"phase": phase, "shift": f"{shift:+g}", "base": None if base is None else f"{base:g}"}
 
 
-def _status(settings: dict, st: dict, today: date) -> str:
+def _status(conn, settings: dict, st: dict, today: date) -> str:
     if not settings.get("g13_peak_enabled", False):
         return "off"
     if vacation.is_active(settings, today) and settings.get("heiko_enabled"):
         return "vacation"
     if not g13_exec.active(settings):
         return "blocked"
+    if experiments.g13_yield_test(conn) is not None:     # test z pierwszeństwem: g13_exec nic nie zapisuje
+        return "test"
     if st.get("suspended_day") == today.isoformat():
         return "suspended"
     if st.get("tripped") and st.get("day") == today.isoformat():
@@ -71,7 +78,7 @@ def _status(settings: dict, st: dict, today: date) -> str:
 def now_view(conn, settings: dict, now: datetime) -> dict | None:
     """Tylko „teraz” (faza i przesunięcie) — lekkie, bez runów; dla kafla „Zapisy do pompy” na pulpicie."""
     st = dbm.get_setting(conn, g13_exec.STATE_KEY) or {}
-    if _status(settings, st, now.date()) != "active":
+    if _status(conn, settings, st, now.date()) != "active":
         return None
     window = g13_peak.window_from_feed(tariff_feed.for_settings(conn, settings), now.date())
     return _now_phase(now, window, st)
@@ -83,7 +90,7 @@ def timeline_view(conn, settings: dict, now: datetime) -> dict | None:
     from .testkit import engine                     # późny import, jak w _test_overlay
     settings = engine.effective(conn, settings, now)
     st = dbm.get_setting(conn, g13_exec.STATE_KEY) or {}
-    status = _status(settings, st, now.date())
+    status = _status(conn, settings, st, now.date())
     if status not in ("active", "vacation") or experiments.g13_yield_test(conn) is not None:
         return None                                    # test z pierwszeństwem: tryb dziś niczego nie przestawi
     window = g13_peak.window_from_feed(tariff_feed.for_settings(conn, settings), now.date())
@@ -136,10 +143,29 @@ def _test_overlay(conn, now: datetime) -> dict | None:
     return {"title": title, "arm": arm, "overrides": active["overrides"]}
 
 
+def _yield_test(conn) -> dict:
+    """Test wstrzymujący tryb: tytuł i koniec (ostatni krok planu, a bez zapisów — `engine.end_at`)."""
+    from .testkit import engine                     # późny import, jak w _test_overlay
+    test = experiments.g13_yield_test(conn)
+    defn = engine.frozen_def(test)
+    kind = experiments.KINDS.get(test["kind"])
+    until = None
+    try:
+        schedule = json.loads(test["schedule"])
+        if schedule:
+            until = schedule[-1]["at"]
+        else:
+            end = engine.end_at(defn, json.loads(test["arms_json"] or "{}"))
+            until = None if end is None else end.isoformat(timespec="seconds")
+    except (ValueError, KeyError, TypeError):
+        logger.warning("Szczyt G13: nieczytelny plan testu #%s", test["id"], exc_info=True)
+    return {"title": defn.get("title") or (kind.title if kind else test["kind"]), "until": until}
+
+
 def build(conn, settings: dict, now: datetime) -> dict:
     today = now.date()
     st = dbm.get_setting(conn, g13_exec.STATE_KEY) or {}
-    status = _status(settings, st, today)
+    status = _status(conn, settings, st, today)
     feed = tariff_feed.for_settings(conn, settings)
     window = g13_peak.window_from_feed(feed, today)
     week_start = today - timedelta(days=WEEK_DAYS - 1)
@@ -157,5 +183,6 @@ def build(conn, settings: dict, now: datetime) -> dict:
         "week": _zone_energy(week_runs),
         "trip_room": st.get("trip_room") if status == "tripped" else None,
         "trips_7d": sum(1 for d in st.get("trips") or [] if d >= week_start.isoformat()),
+        "test": _yield_test(conn) if status == "test" else None,
         "test_overlay": _test_overlay(conn, now),
     }

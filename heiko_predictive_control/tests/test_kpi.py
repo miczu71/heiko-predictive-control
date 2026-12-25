@@ -306,11 +306,11 @@ def _fresh():
     return conn
 
 
-def test_ensure_first_baseline_is_v4_with_signature():
+def test_ensure_first_baseline_is_v5_with_signature():
     conn = _fresh()
     h = Hooks(conn)
     b = h.run()
-    assert b["v"] == 4 and len(b["sig"]) == 12 and b["overall"] == pytest.approx(25 / 119, abs=0.005)
+    assert b["v"] == 5 and len(b["sig"]) == 12 and b["overall"] == pytest.approx(25 / 119, abs=0.005)
     assert h.history_calls[0][0] == "http://pv:8099" and "sensor.power_meter_consumption" in h.stat_calls[0]
     assert dbm.get_setting(conn, "peak_baseline")["sig"] == b["sig"]
     assert dbm.get_setting(conn, "peak_baseline_checked")
@@ -365,12 +365,12 @@ def test_ensure_zone_change_triggers_recompute():
     assert second["sig"] != first["sig"] and second["overall"] != first["overall"] and len(h.stat_calls) == 2
 
 
-def test_ensure_old_baseline_stays_until_v4_is_written():
+def test_ensure_old_baseline_stays_until_v5_is_written():
     conn = _fresh()
     dbm.set_setting(conn, "peak_baseline", {"overall": 0.4, "kwh": 1.0, "hours": 1, "v": 2})
     h = Hooks(conn)
     b = h.run()
-    assert b["v"] == 4 and dbm.get_setting(conn, "peak_baseline")["v"] == 4
+    assert b["v"] == 5 and dbm.get_setting(conn, "peak_baseline")["v"] == 5
 
 
 def test_unknown_zone_warns_once_per_hour(caplog):
@@ -401,3 +401,34 @@ def test_evening_rows_warn_on_unknown_zone(caplog):
     with caplog.at_level(logging.WARNING):
         kpi._evening_rows(conn, [row])
     assert any("mystery_zone" in r.getMessage() for r in caplog.records)
+
+
+# ── baza sprzed G13: szczyt = okno popołudniowe ──────────────────────────
+
+def _g12w_zone(local):
+    return "peak" if local.weekday() < 5 and (6 <= local.hour < 13 or 15 <= local.hour < 22) else "offpeak"
+
+
+def test_baseline_before_g13_counts_weekday_afternoon_window_as_peak():
+    stats = _winter_stats(days=28, peak_kwh=1.0, off_kwh=1.0)
+    b = kpi.baseline_from_stats(stats, "sensor.owm", "sensor.energy", zones=_zones_for(stats, _g12w_zone))
+    g13 = kpi.baseline_from_stats(stats, "sensor.owm", "sensor.energy", zones=_zones_for(stats, _evening_16_21))
+    assert g13["overall"] > 0
+    assert b["overall"] == g13["overall"]
+
+
+def test_recent_kpi_counts_afternoon_hours_of_pre_g13_zones():
+    conn = dbm.get_conn(":memory:")
+    dbm.migrate(conn)
+    # środa 14.01.2026 i sobota 17.01.2026
+    hours = [(datetime(2026, 1, 14, 12), "peak"), (datetime(2026, 1, 14, 17), "peak"),
+             (datetime(2026, 1, 14, 21), "peak"), (datetime(2026, 1, 17, 17), "offpeak")]
+    for when, zone in hours:
+        _zone(conn, when, zone)
+        _cycle(conn, when, energy_kwh=4.0, tariff_peak=int(zone == "peak"))
+    k = kpi.recent_kpi(conn, datetime(2026, 1, 18, 8, 0), None)
+    assert k["share"] == pytest.approx(4.0 / 16.0, abs=1e-3)          # tylko środa 17:00
+
+
+def test_stored_baseline_of_previous_version_is_recomputed():
+    assert kpi.BASELINE_VERSION == 5

@@ -160,7 +160,7 @@ schema:
   attic_vacant_after_min: int
   attic_enabled: bool
   attic_active_profile: "list(komfort|ekonomia)"
-  cycle_interval_min: int(1,60)
+  cycle_interval_min: int(10,20)
   notify_service: str?
   cop_drop_alert_pct: float
   model_drift_k: float

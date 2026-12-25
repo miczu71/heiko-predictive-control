@@ -29,13 +29,13 @@ ANOMALY_PCT = 30.0
 
 
 def _is_test_day(conn, day: date) -> bool:
-    """Doba z zapisem testowym do pompy albo objęta testem w toku."""
+    """Doba z zapisem testowym do pompy albo leżąca między startem a końcem testu (w toku: bez końca)."""
     iso = day.isoformat()
     if conn.execute("SELECT 1 FROM pump_writes WHERE test_id IS NOT NULL AND substr(ts, 1, 10) = ? LIMIT 1",
                     (iso,)).fetchone():
         return True
-    return conn.execute("SELECT 1 FROM tests WHERE status = 'w_toku' AND substr(started, 1, 10) <= ? LIMIT 1",
-                        (iso,)).fetchone() is not None
+    return conn.execute("SELECT 1 FROM tests WHERE substr(started, 1, 10) <= ? "
+                        "AND ? <= substr(COALESCE(ended, '9999'), 1, 10) LIMIT 1", (iso, iso)).fetchone() is not None
 
 
 def day_mean_temp(conn, day: date, tz: str) -> tuple[float | None, int]:

@@ -992,7 +992,7 @@ def test_compute_report_pv_shift_reliable_gives_idea(tmp_path):
     assert report["pv_shift"]["reliable"] is True and report["pv_shift"]["days"] == 14
     assert _pv_lines(report) == (
         ["PV i taryfa: na 14 dobach grzewczych najwyżej 14 kWh (ok. 9.80 zł) grzania dało się przenieść na "
-         "nadwyżkę PV, a bez PV — ze szczytu na tanią strefę najwyżej 14 kWh (ok. 8.40 zł); to górne granice, "
+         "nadwyżkę PV, a bez PV — ze szczytu popołudniowego na tanią strefę najwyżej 14 kWh (ok. 8.40 zł); to górne granice, "
          "nie obietnica (warianty się nie sumują)."],
         ["Potencjał PV to górna granica: oddawanie widziane za baterią i zużyciem domu, próbka co 15 min; "
          "pomija kolejność godzin w dobie i straty z cieplejszego domu."])
@@ -1229,3 +1229,44 @@ def test_compute_report_survives_cop_trend_failure(tmp_path, monkeypatch):
                                get_statistics=lambda *a, **k: None, get_states=lambda: [])
     assert report.get("cop_trend") is None
     conn.close()
+
+
+def test_report_peak_share_counts_only_grid_import(tmp_path):
+    conn = dbm.get_conn(str(tmp_path / "g.db"))
+    dbm.migrate(conn)
+    hs = hours(1, 2)
+    for st in hs:
+        loc = datetime.fromtimestamp(st / 1000, tz=timezone.utc).astimezone(TZ)
+        zone = "evening_peak" if 16 <= loc.hour < 21 else "other"
+        conn.execute("INSERT INTO tariff_hours (hour, tariff, zone, is_peak, level, gross, confidence, fetched_at) "
+                     "VALUES (?, 'G13', ?, ?, NULL, 1.0, 'x', 'x')",
+                     (loc.strftime("%Y-%m-%dT%H"), zone, int(zone == "evening_peak")))
+    conn.commit()
+    settings = {**SETTINGS, "heiko_bootstrap_outdoor_entity": "out", "pump_energy_entity": "e",
+                "day_zone_temp_entities": "z"}
+    from heiko_predictive_control import energy_source as es
+    grid_id = es.entities(settings)["grid_import"]
+    series = {"z": [{"start": s, "mean": 21.0} for s in hs],
+              "out": [{"start": s, "mean": 4.0} for s in hs], "e": [{"start": s, "change": 1.0} for s in hs],
+              grid_id: [{"start": s, "change": 0.0} for s in hs]}              # cała energia z PV/baterii
+
+    def get_statistics(ids, *args, **kwargs):
+        return {i: series[i] for i in ids if i in series}
+
+    report = an.compute_report(conn, settings, datetime(2026, 9, 1, tzinfo=timezone.utc),
+                               get_statistics=get_statistics, get_states=lambda: [])
+    conn.close()
+    assert report["energy"]["peak_share"]["overall"] == 0.0
+
+
+def test_pv_shift_does_not_count_morning_peak_as_peak(tmp_path):
+    conn = _pv_db(tmp_path)
+    for h in range(24):
+        zone = "morning_peak" if 6 <= h < 9 else "other"
+        conn.execute("INSERT INTO tariff_hours (hour, tariff, zone, is_peak, level, gross, confidence, fetched_at) "
+                     "VALUES (?, 'G13', ?, ?, NULL, 1.0, 'x', 'x')",
+                     (f"2026-12-01T{h:02d}", zone, int(zone != "other")))
+    conn.commit()
+    out = an.pv_shift(conn, PV_SETTINGS, TZ)
+    conn.close()
+    assert out["cheap"]["shiftable_kwh"] == 0.0

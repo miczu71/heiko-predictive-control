@@ -210,7 +210,9 @@ def run_heiko_cycle(conn, settings: dict, now: datetime,
     if prev_ts is not None:
         minutes = (now - prev_ts).total_seconds() / 60.0
         if _MIN_STEP_MIN <= minutes <= _MAX_STEP_MIN:
-            dt_h = minutes / 60.0
+            # Moc liczymy od ostatniego odczytu licznika, nie od ostatniego wiersza: pusty cykl go nie aktualizuje.
+            read_ts = _parse_ts(dbm.get_setting(conn, "last_pump_energy_at")) or prev_ts
+            dt_h = (now - read_ts).total_seconds() / 3600.0
     prev_energy = _get_last_energy(conn)
     energy_kwh = heat_kw = None
     if dt_h and energy_now is not None and prev_energy is not None and energy_now >= prev_energy:
@@ -242,6 +244,7 @@ def run_heiko_cycle(conn, settings: dict, now: datetime,
 
     if energy_now is not None:
         dbm.set_setting(conn, "last_pump_energy_kwh", energy_now)
+        dbm.set_setting(conn, "last_pump_energy_at", now.isoformat())
     result["coefficient"] = model.c
 
     if any(b is None for b in base_steps):

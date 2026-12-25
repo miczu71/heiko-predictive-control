@@ -27,8 +27,16 @@ CLASS_STEP_C = 3
 MIN_WINDOW_KWH = 5.0          # poniżej: lato / pompa prawie nie grzeje — KPI nie ma sensu
 MIN_CLASS_HOURS = 24          # klasa temperatury w bazie z mniejszą liczbą godzin -> udział ogólny
 DEFAULT_TZ = "Europe/Warsaw"
-BASELINE_VERSION = 4          # 4 = szczyt = strefa evening_peak z pv_roi (historia w tariff_hours), tylko pobór z sieci; baza ma `sig` stref
+BASELINE_VERSION = 5          # 5 = godziny sprzed G13 (strefy peak/offpeak): szczyt pn–pt 16–21; 4 = tylko evening_peak; baza ma `sig` stref
 EVENING_ZONE = "evening_peak"
+PRE_G13_ZONES = frozenset({"peak", "offpeak"})   # taryfa sprzed G13: nie ma w niej strefy popołudniowej
+
+
+def is_evening_peak(zone: str, local: datetime) -> bool:
+    """Szczyt popołudniowy godziny: od G13 strefa `evening_peak`; przed G13 okno pn–pt 16–21 (święta jak dni robocze)."""
+    if zone in PRE_G13_ZONES:
+        return local.weekday() < 5 and 16 <= local.hour < 21
+    return zone == EVENING_ZONE
 
 
 def outdoor_class(temp_c: float) -> int:
@@ -40,7 +48,7 @@ def baseline_from_stats(stats: dict[str, list[dict]], outdoor: str, energy: str,
                         zones: dict[str, tuple] | None = None) -> dict | None:
     """Udział energii w szczycie w zimie, ogółem i per klasa temp. zewn. Z `grid` (licznik
     poboru z sieci) w szczycie liczy się tylko min(energia pompy, pobór) w tej godzinie.
-    `zones` (obowiązkowe; `'YYYY-MM-DDTHH'` czasu lokalnego -> `(strefa, is_peak)`): szczyt = strefa `evening_peak`,
+    `zones` (obowiązkowe; `'YYYY-MM-DDTHH'` czasu lokalnego -> `(strefa, is_peak)`): szczyt wg `is_evening_peak`,
     a godzina bez wpisu jest pomijana."""
     tz = ZoneInfo(tz_name)
     temps = {r["start"]: r["mean"] for r in stats.get(outdoor, []) if r.get("mean") is not None}
@@ -61,7 +69,7 @@ def baseline_from_stats(stats: dict[str, list[dict]], outdoor: str, energy: str,
         if entry is None:
             continue
         tariff_feed.warn_unknown_zone(entry[0], entry[1], datetime.now())
-        is_peak = entry[0] == EVENING_ZONE
+        is_peak = is_evening_peak(entry[0], local)
         from_grid = es.split(e, imported[start])[0] if start in imported else e
         cls = by_class.setdefault(outdoor_class(to), [0.0, 0.0, 0])
         cls[0] += e
@@ -143,9 +151,10 @@ def recent_kpi(conn, now: datetime, baseline: dict | None, days: int = 7) -> dic
     return peak_share_kpi(hourly_rows(_evening_rows(conn, rows)), baseline)
 
 
-def _evening_rows(conn, rows) -> list[dict]:
+def _evening_rows(conn, rows, keep_unzoned: bool = False) -> list[dict]:
     """Cykle z `tariff_peak` = 1 tylko w strefie popołudniowej (zapisane `tariff_peak` obejmowało też poranny szczyt).
-    Godzina bez wiersza w `tariff_hours`: `tariff_peak = None` (KPI pomija godzinę)."""
+    Godzina bez wiersza w `tariff_hours`: `tariff_peak = None` (KPI pomija godzinę), a z `keep_unzoned` zostaje
+    zapisane (statystyki i potencjał PV nie gubią energii)."""
     if not rows:
         return []
     zones = {r["hour"]: (r["zone"], r["is_peak"]) for r in conn.execute(
@@ -158,8 +167,8 @@ def _evening_rows(conn, rows) -> list[dict]:
             zone, feed_peak = zones.get(hour, (None, None))
             if zone:
                 tariff_feed.warn_unknown_zone(zone, feed_peak, datetime.now())
-                d["tariff_peak"] = int(zone == EVENING_ZONE)
-            else:
+                d["tariff_peak"] = int(is_evening_peak(zone, datetime.fromisoformat(d["ts"])))
+            elif not keep_unzoned:
                 d["tariff_peak"] = None
         out.append(d)
     return out

@@ -644,3 +644,13 @@ def test_settings_float_missing_or_none_is_default():
     assert dbm.settings_float({"k": None}, "k", 1.5) == 1.5
     assert dbm.settings_float({"k": "2"}, "k", 1.5) == 2.0
     assert dbm.settings_float({"k": 0}, "k", 1.5) == 0.0
+
+
+def test_allowlist_rejection_does_not_take_over_foreign_write_id(conn):
+    conn.execute("INSERT INTO pump_writes (ts, test_id, entity_id, old, new, ok) VALUES (?, NULL, ?, 0, 1, 1)",
+                 (at(12).isoformat(), SHIFT))
+    conn.commit()
+    st = {"last_write_id": None}
+    pump = Pump()
+    assert g13._apply(conn, ON, st, 0.0, -9.0, at(16), pump.writer, pump.notify) is False
+    assert pump.calls == [] and st["last_write_id"] is None

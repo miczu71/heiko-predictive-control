@@ -230,7 +230,9 @@ def refit_from_cycles(conn, settings: dict, now: datetime, days: int = FIT_DAYS,
         return _finish_refit(conn, info)
     current = load_model(conn)
     if current.identified and not fit.identified:
-        info["reason"] = "model zidentyfikowany z wymuszenia zachowany (nowe dane bez dostatecznego wymuszenia)"
+        why = ("wymuszenie wystarczające, ale regresja swobodna nie dała lepszego przyjętego dopasowania"
+               if exc["sufficient"] else "nowe dane bez dostatecznego wymuszenia")
+        info["reason"] = f"model zidentyfikowany z wymuszenia zachowany ({why})"
         return _finish_refit(conn, info)
     q, tr, tw = [], [], []
     for r in rows:

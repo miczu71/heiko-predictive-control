@@ -1,4 +1,5 @@
 """Render pulpitu i /api/live z fałszywym stanem HA — bez sieci, na przykładowym domu."""
+from pathlib import Path
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -1339,3 +1340,27 @@ def test_alert_thresholds_seeded_as_numbers_and_null_restores_default(tmp_path, 
     saved = {}
     resp = _recording_client(tmp_path, saved).post("/api/settings", json={key: None})
     assert resp.status_code == 200 and saved == {key: default}
+
+
+@pytest.mark.parametrize("payload", [
+    {"heiko_day_start_hour": 25}, {"heiko_day_end_hour": -1}, {"attic_work_start_hour": 8.5},
+    {"attic_work_end_hour": 24}, {"attic_vacant_after_min": -5}, {"heiko_room_min_c": 200},
+    {"heiko_water_min_c": 35, "heiko_water_max_c": 30}, {"cycle_interval_min": 30},
+])
+def test_settings_api_rejects_out_of_range_hours_and_thresholds(tmp_path, payload):
+    res = _app_with_db(tmp_path, SETTINGS).test_client().post("/api/settings", json=payload)
+    assert res.status_code == 400, res.get_json()
+
+
+def test_settings_api_accepts_default_values_of_the_addon(tmp_path):
+    import re
+    text = (Path(__file__).resolve().parent.parent / "config.yaml").read_text()
+    options = text.split("\noptions:\n")[1].split("\nschema:\n")[0]
+    defaults = {k: float(v) for k, v in re.findall(r"^  (\w+): (-?[\d.]+)$", options, re.M)}
+    res = _app_with_db(tmp_path, SETTINGS).test_client().post("/api/settings", json=defaults)
+    assert res.status_code == 200, res.get_json()
+
+
+def test_config_schema_limits_cycle_interval():
+    text = (Path(__file__).resolve().parent.parent / "config.yaml").read_text()
+    assert "cycle_interval_min: int(10,20)\n" in text.split("\nschema:\n")[1]

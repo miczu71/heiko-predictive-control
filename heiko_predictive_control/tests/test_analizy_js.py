@@ -228,7 +228,7 @@ def _pv(**over):
 
 def test_pv_tables_and_conclusion():
     html = call("renderPv", _pv())
-    assert "Na nadwyżkę PV" in html and "Ze szczytu na tanią strefę" in html and "2026-11" in html
+    assert "Na nadwyżkę PV" in html and "Ze szczytu popołudniowego na tanią strefę" in html and "2026-11" in html
     assert "12,3" in html and "4,56" in html and "0,5" in html and "nie sumują" in html
     assert 'class="insight"' in html
 

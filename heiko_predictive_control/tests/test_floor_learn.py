@@ -228,3 +228,15 @@ def test_season_window_is_last_complete_heating_season():
     assert fl.season_window(datetime(2026, 9, 26))[1] == datetime(2026, 4, 15, tzinfo=timezone.utc)
     assert fl.season_window(datetime(2027, 2, 1))[1] == datetime(2026, 4, 15, tzinfo=timezone.utc)
     assert fl.season_window(datetime(2027, 5, 1))[0] == datetime(2026, 10, 15, tzinfo=timezone.utc)
+
+
+def test_refit_reason_with_sufficient_excitation_does_not_blame_excitation(monkeypatch):
+    conn = _conn()
+    identified = fm.FloorModel(tau_h=6.0, g=0.3, c=0.05, source=fm.SOURCE_IDENTIFIED, identified=True)
+    dbm.set_setting(conn, "floor_model_state", identified.as_dict())
+    base = datetime(2026, 1, 5)
+    _cycle_rows_reduced(conn, _world(24 * 6, 0.25), base)
+    monkeypatch.setattr(fm, "fit_room", lambda *a, **k: None)          # regresja swobodna nie daje wyniku
+    info = fl.refit_from_cycles(conn, SETTINGS, base + timedelta(days=6, hours=1))
+    assert info["excitation"]["sufficient"] is True and info["ok"] is False
+    assert "bez dostatecznego wymuszenia" not in info["reason"] and "regresja swobodna" in info["reason"]

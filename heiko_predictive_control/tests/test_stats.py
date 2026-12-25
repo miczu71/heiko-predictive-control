@@ -185,3 +185,15 @@ def test_attic_mean_is_weighted_by_time(conn):
     dbm.set_setting(conn, "attic_cycle_interval_min", 5)
     series = stats.build(conn, "attic", 168, NOW)["series"]["power_w"]
     assert series[0] == pytest.approx((800 * 5 + 10 * 60) / 65, abs=1)
+
+
+def test_morning_peak_is_not_counted_as_peak_and_unknown_hour_keeps_stored_flag(conn):
+    morning = NOW.replace(hour=7)
+    conn.execute("INSERT INTO tariff_hours (hour, tariff, zone, is_peak, level, gross, confidence, fetched_at) "
+                 "VALUES (?, 'G13', 'morning_peak', 1, NULL, 1.0, 'x', 'x')", (morning.strftime("%Y-%m-%dT%H"),))
+    heiko_row(conn, morning, tariff_peak=1, energy_kwh=0.5)
+    heiko_row(conn, NOW.replace(hour=8), tariff_peak=1, energy_kwh=0.25)          # godzina bez strefy
+    out = stats.build(conn, "heiko", 24, NOW)
+    assert out["series"]["energy_peak_kwh"] == [None, 0.25]
+    assert out["series"]["energy_offpeak_kwh"] == [0.5, None]
+    assert out["summary"]["peak_share"] == pytest.approx(0.333)

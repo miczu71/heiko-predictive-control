@@ -403,3 +403,19 @@ def test_cycle_has_no_clock_tariff_guess_or_removed_options():
     for token in ("fallback_hour", "fallback_prices", "price_for", "tariff_state_entity", "tariff_price_entity",
                   "workday_resolver", "check_workday"):
         assert token not in src
+
+
+@pytest.mark.parametrize("empty, late_s", [(1, 0), (1, 5), (3, 5)])     # odstęp harmonogramu bywa o sekundy dłuższy
+def test_power_after_empty_cycle_uses_time_of_last_energy_reading(conn, empty, late_s):
+    world = World(energy=100.0, mode="Heating")
+    _run(conn, world, NOW)
+    broken = World(energy=100.5, mode="Heating")
+    broken.numeric["sensor.out"] = None                               # pusty cykl: brak temperatury zewnętrznej
+    for i in range(1, empty + 1):
+        _run(conn, broken, NOW + timedelta(minutes=15 * i))
+    world.energy = 101.0
+    step = timedelta(minutes=15 * (empty + 1), seconds=late_s)
+    row = _run(conn, world, NOW + step)
+    assert row["energy_kwh"] == pytest.approx(1.0)
+    expected = fm.measured_heat_kw(1.0, step.total_seconds() / 3600, 2.0, 26.0)
+    assert row["heat_kw"] == pytest.approx(expected)
