@@ -12,7 +12,6 @@ const EFFECTS = [
   ["end_temp_delta_c", "temperatura domu po 36 h", v => `${signed(v)}°C`],
   ["mean_temp_delta_c", "średnia temperatura pokoi", v => `${signed(v)}°C`],
   ["min_temp_c", "najniższa przewidywana średnia", v => `${num(v, 1)}°C`],
-  ["time_shift_pln_day", "informacyjnie — przesuwanie grzania w czasie (osobno, nie wchodzi do sumy)", v => `${signed(-v)} zł/dobę`],
 ];
 
 // Dowody po polsku; nieznany klucz pokazuje się w surowej postaci.

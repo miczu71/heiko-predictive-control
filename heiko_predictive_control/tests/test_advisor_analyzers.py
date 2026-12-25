@@ -14,7 +14,7 @@ UNIFORM = {"-1": {"cost_day_delta_pln": -0.4, "energy_day_delta_kwh": -0.5, "mea
 
 def snap(**kw) -> Snapshot:
     base = dict(now=NOW, target_c=20.6, room_min_c=18.5, avg24_c=21.2, cold24_c=20.2, coldest_name="Pokój 1",
-                curve_on=True, params={"curve_shift": 0.0}, uniform=UNIFORM, time_shift={"ekonomia": 0.3, "komfort": 0.1})
+                curve_on=True, params={"curve_shift": 0.0}, uniform=UNIFORM)
     base.update(kw)
     return Snapshot(**base)
 
@@ -42,7 +42,7 @@ def test_curve_slack_identified_model_still_proposes_change_when_inertia_test_do
 def test_curve_slack_with_identified_model_proposes_plain_change_down():
     (d,) = curve.analyze(snap(model_identified=True))
     assert (d.kind, d.lens, d.param_key, d.from_value, d.to_value) == ("zmiana", "ekonomia", "curve_shift", 0.0, -1.0)
-    assert d.confidence == "średnia" and d.effects["cost_day_delta_pln"] == -0.4 and d.effects["time_shift_pln_day"] == 0.3
+    assert d.confidence == "średnia" and d.effects["cost_day_delta_pln"] == -0.4 and "time_shift_pln_day" not in d.effects
 
 
 def test_curve_is_silent_while_a_test_is_running():
@@ -108,9 +108,9 @@ def _hour_fn(t):
 def test_uniform_effects_cheaper_and_colder_when_water_setpoint_lowered():
     t0 = datetime(2026, 1, 14, 7, 0)
     n = int(36 / fp.STEP_H)
-    blocks = fp.build_blocks(t0, n, 6, 22, _hour_fn)
-    inp = fp.PlanInputs(model=FloorModel(), tr0_c=20.8, qf0_kw=1.0, t_out_c=[2.0] * n, base_c=[26.0] * n, blocks=blocks,
-                        bands=[(19.6, 21.6)] * n, target_c=20.6, offpeak_price=0.6306)
+    prices = [_hour_fn(t0 + timedelta(hours=i * fp.STEP_H))[1] for i in range(n)]
+    inp = fp.PlanInputs(model=FloorModel(), tr0_c=20.8, qf0_kw=1.0, t_out_c=[2.0] * n, base_c=[26.0] * n,
+                        prices_pln_kwh=prices, offpeak_price=0.6306)
     eff = curve.uniform_effects(inp)
     assert eff["-1"]["energy_day_delta_kwh"] < 0 < eff["+1"]["energy_day_delta_kwh"]
     assert eff["-1"]["cost_day_delta_pln"] < 0 < eff["+1"]["cost_day_delta_pln"]
@@ -123,12 +123,12 @@ def test_uniform_effects_price_the_heat_debt_so_saving_is_not_overstated():
     kilkukrotnie mniejszy niż surowa różnica energii i zależy od pogody (regresja: 0.9.0 pokazywało stałe ~1,8 kWh/dobę)."""
     t0 = datetime(2026, 1, 14, 7, 0)
     n = int(36 / fp.STEP_H)
-    blocks = fp.build_blocks(t0, n, 6, 22, _hour_fn)
+    prices = [_hour_fn(t0 + timedelta(hours=i * fp.STEP_H))[1] for i in range(n)]
     model = FloorModel(tau_h=1.5, g=0.04721, c=0.006, e=0.70902)
 
     def effects(out_c, base_c):
         inp = fp.PlanInputs(model=model, tr0_c=21.5, qf0_kw=max(0.0, model.c * (21.5 - out_c) / model.g), t_out_c=[out_c] * n,
-                            base_c=[base_c] * n, blocks=blocks, bands=[(19.6, 21.6)] * n, target_c=20.6, offpeak_price=0.6306)
+                            base_c=[base_c] * n, prices_pln_kwh=prices, offpeak_price=0.6306)
         return curve.uniform_effects(inp)["-1"]
     mild, cold = effects(8.0, 23.5), effects(-5.0, 26.5)
     for eff in (mild, cold):

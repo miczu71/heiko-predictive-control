@@ -24,7 +24,6 @@ from . import floor_plan as fp
 from .analysis import percentile
 from .analyzers import KIND_ALERT, KIND_CHANGE, KIND_TEST, Draft, Snapshot, anomalies, curve, dhw, dhw_slot, p0
 from .kpi import outdoor_class
-from .profiles import HeikoProfiles
 from . import tariff_feed
 
 logger = logging.getLogger(__name__)
@@ -153,19 +152,16 @@ def p0_inputs(conn, now: datetime) -> tuple[dict | None, float | None, bool, boo
     return verdict, outdoor, bool(d4b) and KIND_TEST not in snoozed, KIND_CHANGE in snoozed
 
 
-def _plan_inputs(conn, now: datetime) -> tuple[dict | None, dict | None]:
-    """(skutki jednolitego przesunięcia, oszczędność z przesuwania w czasie zł/dobę) z ostatniego planu."""
+def _uniform_shift(conn, now: datetime) -> dict | None:
+    """Skutki jednolitego przesunięcia krzywej z ostatniego dokumentu `heiko_plan`; None, gdy brak albo nieświeży."""
     plan = dbm.get_setting(conn, "heiko_plan") or {}
     try:
         age_h = (now - datetime.fromisoformat(plan["generated"])).total_seconds() / 3600
     except (KeyError, TypeError, ValueError):
-        return None, None
+        return None
     if age_h > PLAN_MAX_AGE_H:
-        return None, None
-    day = 24.0 / (plan.get("horizon_h") or cycle.HORIZON_H)
-    shift = {lens: round(v["saving_shift_pln"] * day, 3) for lens, v in (plan.get("summary") or {}).items()
-             if v.get("saving_shift_pln") is not None}
-    return plan.get("uniform_shift"), shift or None
+        return None
+    return plan.get("uniform_shift")
 
 
 def dhw_slot_inputs(conn, settings: dict) -> dict | None:
@@ -194,7 +190,7 @@ def build_snapshot(conn, settings: dict, now: datetime, states: list[dict]) -> S
     curve_on = ({"on": True, "off": False}.get(str((by_id.get(curve_eid) or {}).get("state", "")).lower())
                 if curve_eid else None)
     stats = room_window_stats(conn, settings, now, by_id)
-    uniform, time_shift = _plan_inputs(conn, now)
+    uniform = _uniform_shift(conn, now)
     p0_verdict, outdoor3d, p0_ready, p0_snoozed = p0_inputs(conn, now)
     return Snapshot(
         now=now, target_c=float(settings.get("heiko_room_target_c", 20.6)),
@@ -202,7 +198,7 @@ def build_snapshot(conn, settings: dict, now: datetime, states: list[dict]) -> S
         avg24_c=stats.get("avg24_c"), cold24_c=stats.get("cold24_c"), coldest_name=stats.get("coldest_name"),
         curve_on=curve_on, params=params, managed=frozenset(_split(settings.get("advisor_managed_keys"))),
         model_identified=floor_learn.load_model(conn).identified,
-        inertia_test_done=experiments.inertia_done_recently(conn, now), uniform=uniform, time_shift=time_shift,
+        inertia_test_done=experiments.inertia_done_recently(conn, now), uniform=uniform,
         test_running=conn.execute("SELECT 1 FROM tests WHERE status = 'w_toku' LIMIT 1").fetchone() is not None,
         summaries=summaries.load_summaries(conn, days=SUMMARY_DAYS), dhw_peak=dhw_peak_share(conn, now,
                                                                        grid_key=settings.get("grid_power_entity") or None,
@@ -415,7 +411,7 @@ def _curve_values(settings: dict, get_numeric) -> tuple[list, list]:
 
 def _replay_effects(settings: dict, model, amb, wat, t0: datetime, hourly: dict, tz: ZoneInfo, avg24: float,
                     out_now: float, feed) -> dict | None:
-    """Skutki ±1 z planera dla doby odtwarzanej: prognoza = faktyczne temperatury zewnętrzne z LTS, stan początkowy
+    """Skutki ±1 z modelu podłogówki dla doby odtwarzanej: prognoza = faktyczne temperatury zewnętrzne z LTS, stan początkowy
     domu w równowadze (Qf = c·(Tr − To)/g), krzywa = obecne punkty krzywej pompy."""
     n = int(cycle.HORIZON_H / fp.STEP_H)
     points = []
@@ -428,19 +424,15 @@ def _replay_effects(settings: dict, model, amb, wat, t0: datetime, hourly: dict,
     base_steps = [fp.curve_setpoint(amb, wat, t) for t in t_out]
     if any(b is None for b in base_steps):
         return None
-    day_start, day_end = int(settings.get("heiko_day_start_hour", 6)), int(settings.get("heiko_day_end_hour", 22))
-    prof = HeikoProfiles.from_settings(settings).komfort
-    target = float(settings.get("heiko_room_target_c", 20.6))
     # Szczyt i ceny z feedu taryfy; brak wiersza w horyzoncie doby = brak skutków (doba pominięta), bez zgadywania.
     rows = [feed.at(t0 + timedelta(hours=i * fp.STEP_H)) for i in range(n)]
     offpeak_price = feed.offpeak_price(t0)
     if offpeak_price is None or any(r is None for r in rows):
         return None
-    blocks = fp.build_blocks(t0, n, day_start, day_end, lambda t: (feed.is_peak(t), feed.price(t)))
     inp = fp.PlanInputs(
         model=model, tr0_c=avg24, qf0_kw=max(0.0, model.c * (avg24 - out_now) / max(model.g, 1e-3)), t_out_c=t_out,
-        base_c=base_steps, blocks=blocks, bands=fp.step_bands(t0, n, target, prof.day_c, prof.night_c, day_start, day_end),
-        target_c=target, water_min_c=float(settings.get("heiko_water_min_c", 20.0)),
+        base_c=base_steps, prices_pln_kwh=[feed.price(t0 + timedelta(hours=i * fp.STEP_H)) for i in range(n)],
+        water_min_c=float(settings.get("heiko_water_min_c", 20.0)),
         water_max_c=float(settings.get("heiko_water_max_c", 32.0)), offpeak_price=offpeak_price)
     return curve.uniform_effects(inp)
 

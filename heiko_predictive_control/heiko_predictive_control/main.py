@@ -30,7 +30,6 @@ logger = logging.getLogger("heiko_predictive_control")
 _BOOL_KEYS = {"heiko_enabled", "attic_enabled"}
 _FLOAT_KEYS = {
     "heiko_comfort_band_day_c", "heiko_comfort_band_night_c",
-    "heiko_economy_band_day_c", "heiko_economy_band_night_c",
     "attic_comfort_target_c", "attic_economy_target_c",
     "heiko_room_target_c", "heiko_room_min_c", "heiko_water_min_c", "heiko_water_max_c",
     "cop_drop_alert_pct", "model_drift_k",
@@ -84,7 +83,6 @@ def _options_from_env() -> dict:
         "heiko_bootstrap_outdoor_entity": _env("HEIKO_BOOTSTRAP_OUTDOOR_ENTITY"),
         "heiko_water_setpoint_entity": _env("HEIKO_WATER_SETPOINT_ENTITY"),
         "heiko_curve_shift_entity": _env("HEIKO_CURVE_SHIFT_ENTITY"),
-        "heiko_active_profile": _env("HEIKO_ACTIVE_PROFILE", "ekonomia"),
         "attic_ac_entity": _env("ATTIC_AC_ENTITY"),
         "attic_temp_entity": _env("ATTIC_TEMP_ENTITY"),
         "attic_door_entity": _env("ATTIC_DOOR_ENTITY"),
@@ -204,7 +202,6 @@ def main() -> None:
         now = datetime.now()
         heiko = cycle.run_heiko_cycle(c, settings, now)
         plan = dbm.get_setting(c, "heiko_plan") or {}
-        summary = plan.get("summary") or {}
         model = floor_learn.load_model(c)
         guard("Alert komfortu nie powiódł się", comfort.comfort_alarm, c, settings, now)   # tylko powiadomienie, bez zapisu do pompy
         guard("Alarm standby nie powiódł się", comfort.standby_alarm, c, settings, now)    # j.w.: Standby ≥ 3 h, dom stygnie
@@ -213,13 +210,6 @@ def main() -> None:
         recent = kpi.recent_kpi(c, now, settings.get("peak_baseline"))
         mqtt_pub.publish_values({
             "heiko_write_enabled": settings.get("heiko_enabled"),
-            "heiko_active_profile": heiko.get("active_profile"),
-            "heiko_setpoint_komfort": heiko.get("setpoint_komfort"),
-            "heiko_setpoint_ekonomia": heiko.get("setpoint_ekonomia"),
-            "heiko_savings_today_komfort": (summary.get("komfort") or {}).get("saving_pln"),
-            "heiko_savings_today_ekonomia": (summary.get("ekonomia") or {}).get("saving_pln"),
-            "heiko_savings_shift_komfort": (summary.get("komfort") or {}).get("saving_shift_pln"),
-            "heiko_savings_shift_ekonomia": (summary.get("ekonomia") or {}).get("saving_shift_pln"),
             "heiko_model_k_loss": round(model.c, 4),
             "heiko_model_k_gain": round(model.g, 4),
             "heiko_model_tau": round(model.tau_h, 2),

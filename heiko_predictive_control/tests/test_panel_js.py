@@ -90,3 +90,38 @@ def test_costs_note_shows_sources_from_for_every_component():
     assert "pochodzenie energii podłogówki od 02.09.2026" in note
     assert "pochodzenie energii CWU od 04.09.2026" in note
     assert "klimatyzacja od 05.09.2026, bez pochodzenia energii" in note
+
+
+DASHBOARD = """
+ctx.fetch = async () => ({ ok: arg.ok, status: arg.ok ? 200 : 500, json: async () => arg.body });
+vm.runInContext("HPC.term = (k, t) => t;", ctx);
+el("hp-fuse").hidden = true; el("hp-nodata").hidden = true;
+run("dashboard.js");
+(async () => {
+  for (let i = 0; i < 5; i++) await tick();
+  console.log(JSON.stringify({ model: el("heiko-model").innerHTML, kpi: el("heiko-kpi").innerHTML,
+    fuseHidden: el("hp-fuse").hidden, fuse: el("hp-fuse").textContent, nodataHidden: el("hp-nodata").hidden,
+    touched: Object.keys(els) }));
+})();
+"""
+MODEL = {"source": "domyślny", "identified": False, "tau_h": 4, "c": 0.05, "g": 0.2, "e": 0.7}
+PLAN_API = {"model": MODEL, "plan": None, "kpi": None, "kpi_baseline": None, "bootstrap": None, "refit": None,
+            "live_rmse_c": None, "live_samples": 0, "peak_price": None}
+
+
+def test_dashboard_shows_load_error():
+    out = node(DASHBOARD, {"ok": False, "body": {}})
+    assert "Błąd wczytywania" in out["model"] and "Błąd wczytywania" in out["kpi"]
+
+
+def test_dashboard_shows_missing_data_note_and_model():
+    out = node(DASHBOARD, {"ok": True, "body": PLAN_API})
+    assert out["nodataHidden"] is False and out["fuseHidden"] is True and "domyślny" in out["model"]
+
+
+def test_dashboard_fuse_warning_has_no_plan_wording():
+    plan = {"fuse_active": True, "min_room_name": "Pokój 1", "min_room_c": 18.0}
+    out = node(DASHBOARD, {"ok": True, "body": {**PLAN_API, "plan": plan}})
+    assert out["fuseHidden"] is False and out["nodataHidden"] is True
+    assert "Pokój 1" in out["fuse"] and "18,0°C" in out["fuse"] and "plan" not in out["fuse"].lower()
+    assert not {"heiko-chart", "heiko-savings", "heiko-blocks"} & set(out["touched"])

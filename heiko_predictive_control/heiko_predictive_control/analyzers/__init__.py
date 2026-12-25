@@ -26,8 +26,7 @@ class Snapshot:
     model_identified: bool = False
     inertia_test_done: bool = False                   # test „Bezwładność” z dostatecznym wymuszeniem skończył się w ostatnich 30 dniach
     test_running: bool = False                        # trwa test (experiments) — przesunięcie krzywej steruje wtedy test, nie user
-    uniform: dict | None = None                       # skutki jednolitego przesunięcia krzywej (z planu), klucze "-1", "+1"
-    time_shift: dict | None = None                    # oszczędność z samego przesuwania w czasie, zł/dobę per soczewka
+    uniform: dict | None = None                       # skutki jednolitego przesunięcia krzywej (z dokumentu `heiko_plan`), klucze "-1", "+1"
     summaries: dict[str, dict[str, dict]] = field(default_factory=dict)   # doba -> temat -> dane
     dhw_peak: dict | None = None                      # {"share": udział CWU w szczycie z sieci, "samples", "pv_covered"}
     p0_verdict: dict | None = None                    # ostatni zakończony test p0_ab: {"verdict", "confidence", "outdoor_c"}

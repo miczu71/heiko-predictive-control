@@ -57,13 +57,10 @@ options:
   heiko_water_max_c: 32.0
   heiko_comfort_band_day_c: 1.0
   heiko_comfort_band_night_c: 1.5
-  heiko_economy_band_day_c: 1.5
-  heiko_economy_band_night_c: 2.0
   heiko_day_start_hour: 6
   heiko_day_end_hour: 22
   heiko_write_throttle_min: 15
   heiko_enabled: false
-  heiko_active_profile: "ekonomia"
   # Pętla B — AC poddasze
   attic_ac_entity: "climate.poddasze"
   attic_temp_entity: "sensor.poddasze_temperature"
@@ -134,13 +131,10 @@ schema:
   heiko_water_max_c: float
   heiko_comfort_band_day_c: float
   heiko_comfort_band_night_c: float
-  heiko_economy_band_day_c: float
-  heiko_economy_band_night_c: float
   heiko_day_start_hour: int
   heiko_day_end_hour: int
   heiko_write_throttle_min: int
   heiko_enabled: bool
-  heiko_active_profile: "list(komfort|ekonomia)"
   attic_ac_entity: str
   attic_temp_entity: str
   attic_door_entity: str?

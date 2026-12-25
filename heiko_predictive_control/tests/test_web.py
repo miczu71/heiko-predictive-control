@@ -26,7 +26,7 @@ SETTINGS = {
     "heiko_curve_switch_entity": "switch.curve",
     "outdoor_temp_entity": "sensor.outdoor",
     "heiko_enabled": False, "attic_enabled": False,
-    "heiko_active_profile": "ekonomia", "attic_active_profile": "komfort",
+    "attic_active_profile": "komfort",
     "attic_comfort_target_c": 22.0, "attic_economy_target_c": 20.5,
     "attic_work_start_hour": 8, "attic_work_end_hour": 16,
 }
@@ -285,6 +285,21 @@ def test_api_plan_reports_live_model_error_and_stored_plan(tmp_path):
     assert data["bootstrap"]["ok"] is True
 
 
+LEGACY = {"heiko_active_profile": "komfort", "heiko_economy_band_day_c": 1.5, "heiko_economy_band_night_c": 2.0}
+OLD_PLAN = {"generated": "2026-01-12T06:00:00", "horizon_h": 36, "fuse_active": True, "min_room_c": 18.0,
+            "min_room_name": "Pokój 1", "summary": {"komfort": {"saving_pln": 1.0, "saving_shift_pln": 0.5}},
+            "blocks": [{"komfort_c": 25.0}], "hours": [{"komfort_temp": 20.0}], "uniform_shift": None}
+
+
+def test_legacy_profile_settings_and_old_plan_do_not_break_pages_or_saving(tmp_path):
+    client = _app_with_db(tmp_path, {**SETTINGS, **LEGACY, "heiko_plan": OLD_PLAN}).test_client()
+    assert client.get("/").status_code == 200
+    html = client.get("/options").get_data(as_text=True)
+    assert client.get("/api/plan").get_json()["plan"]["fuse_active"] is True
+    assert client.post("/api/settings", json={"heiko_room_target_c": 20.6, **LEGACY}).status_code == 200
+    assert not any(name in html for name in LEGACY)
+
+
 def test_dashboard_shows_running_write_test_and_pending_proposals(tmp_path):
     app = _app_with_db(tmp_path, SETTINGS)
     db_path = str(tmp_path / "t.db")
@@ -313,10 +328,13 @@ def test_dashboard_survives_unreadable_test_schedule(tmp_path):
     assert "Test zapisu (poza sezonem)" in resp.get_data(as_text=True)
 
 
-def test_dashboard_heiko_card_has_plan_containers_and_no_write_claims(tmp_path):
+def test_dashboard_heiko_card_has_model_and_kpi_without_plan(tmp_path):
     html = _app_with_db(tmp_path, SETTINGS).test_client().get("/").get_data(as_text=True)
-    for element_id in ("heiko-chart", "heiko-savings", "heiko-blocks", "heiko-model", "hp-fuse"):
+    for element_id in ("heiko-kpi", "heiko-model", "hp-fuse", "hp-nodata"):
         assert f'id="{element_id}"' in html
+    for element_id in ("heiko-chart", "heiko-savings", "heiko-blocks"):
+        assert f'id="{element_id}"' not in html
+    assert "data-heiko-profile" not in html and "Plan poniżej" not in html
     assert "Add-on zmienia nastawy pompy" in html and "poglądow" in html
     assert "steruje" not in html.split('data-card="loop_heiko"')[1].split("</section>")[0].replace("Grzaniem steruje pompa", "")
 

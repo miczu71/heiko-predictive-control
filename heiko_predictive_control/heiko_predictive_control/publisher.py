@@ -32,20 +32,7 @@ _SENSORS: list[_Sensor] = [
             "mdi:radiator", is_binary=True),
     _Sensor("attic_write_enabled", "AC poddasze: sterowanie aktywne", None, None,
             "mdi:air-conditioner", is_binary=True),
-    _Sensor("heiko_active_profile", "Heiko: aktywny profil", None, None, "mdi:tune"),
     _Sensor("attic_active_profile", "AC poddasze: aktywny profil", None, None, "mdi:tune"),
-    _Sensor("heiko_setpoint_komfort", "Heiko: plan nastawy wody, blok bieżący (Komfort)", "°C",
-            "temperature", "mdi:thermometer"),
-    _Sensor("heiko_setpoint_ekonomia", "Heiko: plan nastawy wody, blok bieżący (Ekonomia)", "°C",
-            "temperature", "mdi:thermometer"),
-    _Sensor("heiko_savings_today_komfort", "Heiko: szac. oszczędność planu 36 h (Komfort)",
-            "PLN", "monetary", "mdi:cash-multiple"),
-    _Sensor("heiko_savings_today_ekonomia", "Heiko: szac. oszczędność planu 36 h (Ekonomia)",
-            "PLN", "monetary", "mdi:cash-multiple"),
-    _Sensor("heiko_savings_shift_komfort", "Heiko: w tym z samego przesunięcia (Komfort)",
-            "PLN", "monetary", "mdi:swap-horizontal"),
-    _Sensor("heiko_savings_shift_ekonomia", "Heiko: w tym z samego przesunięcia (Ekonomia)",
-            "PLN", "monetary", "mdi:swap-horizontal"),
     _Sensor("heiko_model_k_loss", "Heiko: model — strata cieplna c (uczona)", "1/h", None,
             "mdi:chart-line"),
     _Sensor("heiko_model_k_gain", "Heiko: model — zysk g (uczony)", "°C/h/kW", None,
@@ -95,6 +82,11 @@ _SENSORS: list[_Sensor] = [
 ]
 
 
+# Usunięte sensory: pusty retained na temat konfiguracji i stanu kasuje encję z rejestru HA.
+_REMOVED = ("heiko_active_profile", "heiko_setpoint_komfort", "heiko_setpoint_ekonomia",
+            "heiko_savings_today_komfort", "heiko_savings_today_ekonomia",
+            "heiko_savings_shift_komfort", "heiko_savings_shift_ekonomia")
+
 # Sensory, których wartość może zniknąć (np. koniec okna pracy). Samo pominięcie
 # publikacji zostawiłoby stary retained stan, więc wysyłamy „None” — HA MQTT
 # traktuje ten ładunek jako brak wartości (unknown).
@@ -142,6 +134,9 @@ class MQTTPublisher:
             "model": "heiko-predictive-control",
             "sw_version": self._version,
         }
+        for slug in _REMOVED:
+            self._client.publish(f"{_DISC_PREFIX}/sensor/{_DEVICE_ID}/{slug}/config", "", retain=True)
+            self._client.publish(f"{_STATE_PREFIX}/{slug}", "", retain=True)
         for s in _SENSORS:
             domain = "binary_sensor" if s.is_binary else "sensor"
             topic = f"{_DISC_PREFIX}/{domain}/{_DEVICE_ID}/{s.slug}/config"

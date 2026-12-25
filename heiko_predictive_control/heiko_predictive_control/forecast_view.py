@@ -66,8 +66,8 @@ def _room_c(conn, settings: dict, now: datetime, tz: ZoneInfo, tomorrow: date, g
         return None
     row = conn.execute("SELECT indoor_temp_c, ts FROM cycles WHERE loop = 'heiko' AND indoor_temp_c IS NOT NULL "
                        "ORDER BY ts DESC LIMIT 1").fetchone()
-    sp = conn.execute("SELECT COALESCE(plan_setpoint_c, water_setpoint_c) FROM cycles WHERE loop = 'heiko' "
-                      "AND COALESCE(plan_setpoint_c, water_setpoint_c) IS NOT NULL ORDER BY ts DESC LIMIT 1").fetchone()
+    sp = conn.execute("SELECT water_setpoint_c FROM cycles WHERE loop = 'heiko' "
+                      "AND water_setpoint_c IS NOT NULL ORDER BY ts DESC LIMIT 1").fetchone()
     if row is None or sp is None:
         return None
     seen = _same_clock(row[1], now)

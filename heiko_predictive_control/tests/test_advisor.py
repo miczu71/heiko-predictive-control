@@ -476,3 +476,19 @@ def test_as_dict_marks_writable_changes(conn):
     advisor.sync(conn, [slot_draft(), draft()], NOW)
     by = {p["analyzer"]: p for p in advisor.list_proposals(conn, NOW)["pending"]}
     assert by["dhw_slot"]["writes"] is True and by["curve"]["writes"] is False
+
+
+def test_old_large_plan_document_still_gives_uniform_shift_without_time_shift(conn):
+    uniform = {"-1": {"cost_day_delta_pln": -0.4}}
+    dbm.set_setting(conn, "heiko_plan", {"generated": NOW.isoformat(), "horizon_h": 36, "uniform_shift": uniform,
+                                         "summary": {"komfort": {"saving_shift_pln": 0.5}}, "blocks": [], "hours": []})
+    snap_ = advisor.build_snapshot(conn, SETTINGS, NOW, [])
+    assert snap_.uniform == uniform and not hasattr(snap_, "time_shift")
+
+
+def test_stored_proposal_with_time_shift_effect_is_still_listed(conn):
+    advisor.sync(conn, [draft()], NOW)
+    conn.execute("UPDATE proposals SET effects = ?", (json.dumps({"time_shift_pln_day": 0.3}),))
+    conn.commit()
+    (item,) = advisor.list_proposals(conn, NOW)["pending"]
+    assert item["effects"] == {"time_shift_pln_day": 0.3}

@@ -1,5 +1,5 @@
 """Rdzeń cyklu decyzyjnego — funkcje czyste (testowalne bez HA) + cienkie
-orkiestratory I/O. Pętla A (Heiko, od 0.6.0 plan blokowy na modelu podłogówki)
+orkiestratory I/O. Pętla A (Heiko, model podłogówki: skutki przesunięcia krzywej dla doradcy)
 jest nadal WYŁĄCZNIE obserwacją: `run_heiko_cycle` nigdy nie woła `call_service` (zapis do pompy robią tylko testy
 usera i akceptacja propozycji slotu 52 — `experiments`). Pętla B (AC poddasza, od 0.4.0) zapisuje do klimatyzatora tylko przez
 `run_attic_cycle`, i tylko gdy `attic_enabled`."""
@@ -16,7 +16,7 @@ from . import floor_model as fm
 from . import floor_plan as fp
 from . import ha_client
 from .analyzers import curve as curve_analyzer
-from .profiles import AtticProfiles, HeikoProfiles
+from .profiles import AtticProfiles
 from .stats import ATTIC_IDLE_ROW_MIN, attic_busy
 from . import tariff_feed
 
@@ -31,6 +31,7 @@ _DEFAULT_MODE = "sensor.heiko_heat_pump_working_mode_2"
 DEFAULT_WATER_TARGET_ENTITY = "sensor.heiko_heat_pump_water_temperature_setpoint"
 _DEFAULT_CURVE_SHIFT = "number.heiko_heat_pump_heating_curve_parallel_shift"
 REDUCED_MIN_DROP_C = 0.5          # o tyle cel wody poniżej krzywej = ograniczona nastawa aktywna
+HEIKO_NO_PROFILE = "brak"         # pętla A nie ma profili, a `cycles.active_profile` jest NOT NULL
 
 
 # ── Pętla A (Heiko / podłogówka) — funkcje czyste ───────────────────────────
@@ -84,46 +85,13 @@ def _r(value, digits=2):
     return None if value is None else round(value, digits)
 
 
-def summarize_plan(now: datetime, t0: datetime, inp: fp.PlanInputs, base: fp.PlanResult,
-                   plans: dict[str, fp.PlanResult], shifts: dict[str, fp.PlanResult],
-                   indoor_c: float, outdoor_c: float, min_room: tuple[float, str] | None,
-                   uniform: dict | None = None) -> dict:
-    """Dokument planu do bazy (settings["heiko_plan"]) — czyta go pulpit i doradca (`uniform_shift`)."""
-    n = len(inp.t_out_c)
-    steps_per_hour = int(round(1 / inp.step_h))
-    hours = []
-    for i in range(steps_per_hour - 1, n, steps_per_hour):
-        hours.append({
-            "t": (t0 + timedelta(hours=(i + 1) * inp.step_h)).isoformat(timespec="minutes"),
-            "outdoor": _r(inp.t_out_c[i], 1), "band_lo": _r(inp.bands[i][0], 1),
-            "band_hi": _r(inp.bands[i][1], 1), "base_set": _r(base.setpoints_c[i], 1),
-            "base_temp": _r(base.temps_c[i]),
-            **{f"{name}_temp": _r(plan.temps_c[i]) for name, plan in plans.items()},
-            **{f"{name}_set": _r(plan.setpoints_c[i], 1) for name, plan in plans.items()},
-        })
-    blocks = [{
-        "start": b.start.isoformat(timespec="minutes"), "end": b.end.isoformat(timespec="minutes"),
-        "peak": b.is_peak, "price": b.price_pln_kwh, "base_c": _r(base.setpoints_c[b.i0], 1),
-        **{f"{name}_c": _r(plan.block_setpoint(b), 1) for name, plan in plans.items()},
-        **{f"{name}_delta": plan.deltas[k] for name, plan in plans.items()},
-    } for k, b in enumerate(inp.blocks)]
-    summary = {}
-    for name, plan in plans.items():
-        summary[name] = {
-            "cost_pln": _r(plan.cost_pln), "saving_pln": _r(base.cost_pln - plan.cost_pln),
-            "saving_shift_pln": _r(base.cost_pln - shifts[name].cost_pln),
-            "mean_temp_c": _r(fp.mean_temp(plan)), "min_temp_c": _r(min(plan.temps_c)),
-        }
+def summarize_plan(now: datetime, fuse_active: bool, min_room: tuple[float, str] | None, uniform: dict) -> dict:
+    """Dokument do bazy (settings["heiko_plan"]) — czyta go pulpit (bezpiecznik) i doradca (`uniform_shift`)."""
     return {
-        "generated": now.isoformat(timespec="seconds"), "t0": t0.isoformat(timespec="minutes"),
-        "horizon_h": HORIZON_H, "indoor_c": _r(indoor_c, 1), "outdoor_c": _r(outdoor_c, 1),
-        "fuse_active": inp.fuse_active,
+        "generated": now.isoformat(timespec="seconds"), "horizon_h": HORIZON_H,
+        "fuse_active": fuse_active,
         "min_room_c": None if min_room is None else _r(min_room[0], 1),
         "min_room_name": None if min_room is None else min_room[1],
-        "model": inp.model.as_dict(), "target_c": inp.target_c,
-        "baseline": {"cost_pln": _r(base.cost_pln), "mean_temp_c": _r(fp.mean_temp(base)),
-                     "min_temp_c": _r(min(base.temps_c))},
-        "summary": summary, "blocks": blocks, "hours": hours,
         "uniform_shift": uniform,
     }
 
@@ -135,7 +103,7 @@ def run_heiko_cycle(conn, settings: dict, now: datetime,
                      get_numeric=ha_client.get_numeric_state,
                      get_bool=ha_client.get_bool_state,
                      get_forecast=ha_client.get_forecast) -> dict:
-    """Odczyt -> (uczenie modelu) -> plan blokowy dla obu profili -> baza.
+    """Odczyt -> (uczenie modelu) -> skutki przesunięcia krzywej i bezpiecznik -> baza.
     Nic nie zapisuje do pompy (faza cienia)."""
     rooms: list[tuple[float, str]] = []                # wszystkie strefy — z nich średnia
     min_pool = set(comfort.min_room_entities(settings))
@@ -172,7 +140,7 @@ def run_heiko_cycle(conn, settings: dict, now: datetime,
 
     result = {
         "ts": now.isoformat(), "loop": "heiko",
-        "active_profile": settings.get("heiko_active_profile", "ekonomia"),
+        "active_profile": HEIKO_NO_PROFILE,
         "tariff_peak": int(bool(is_peak)) if is_peak is not None else None,
         "price_pln_kwh": price, "outdoor_temp_c": outdoor_c, "indoor_temp_c": indoor_c,
         "write_enabled": int(bool(settings.get("heiko_enabled"))),
@@ -252,39 +220,22 @@ def run_heiko_cycle(conn, settings: dict, now: datetime,
         dbm.insert_cycle(conn, result)
         return result
 
-    # Plan: oba profile na tym samym modelu i tej samej osi czasu.
-    day_start = int(settings.get("heiko_day_start_hour", 6))
-    day_end = int(settings.get("heiko_day_end_hour", 22))
+    # Skutki przesunięcia krzywej ±1 (doradca) na tym samym horyzoncie i cenach.
     offpeak_price = feed.offpeak_price(now)
     step_hours = {(t0 + timedelta(hours=i * fp.STEP_H)).replace(minute=0) for i in range(n)}
     if any(feed.at(h) is None for h in step_hours):
         logger.warning("Heiko: taryfa nie obejmuje horyzontu planu (%d h) — plan pominięty", HORIZON_H)
         dbm.insert_cycle(conn, result)
         return result
-    blocks = fp.build_blocks(t0, n, day_start, day_end, lambda t: (feed.is_peak(t), feed.price(t)))
-    target = float(settings.get("heiko_room_target_c", 20.6))
     room_min = float(settings.get("heiko_room_min_c", 18.5))
     fuse = min_room is not None and min_room[0] < room_min
-    profiles = HeikoProfiles.from_settings(settings)
-    bands = {name: fp.step_bands(t0, n, target, prof.day_c, prof.night_c, day_start, day_end)
-             for name, prof in (("komfort", profiles.komfort), ("ekonomia", profiles.ekonomia))}
-    common = dict(model=model, tr0_c=indoor_c, qf0_kw=qf_now, t_out_c=t_out, base_c=base_steps,
-                  blocks=blocks, target_c=target, fuse_active=fuse,
-                  water_min_c=float(settings.get("heiko_water_min_c", 20.0)),
-                  water_max_c=float(settings.get("heiko_water_max_c", 32.0)),
-                  offpeak_price=offpeak_price)
-    inputs = {name: fp.PlanInputs(bands=b, **common) for name, b in bands.items()}
-    base = fp.baseline(inputs["komfort"])
-    plans = {name: fp.optimize(inp) for name, inp in inputs.items()}
-    shifts = {name: fp.plan_with_shift_only(inp, base) for name, inp in inputs.items()}
-
-    active = result["active_profile"] if result["active_profile"] in plans else "ekonomia"
-    for name, plan in plans.items():
-        result[f"setpoint_{name}"] = _r(plan.block_setpoint(blocks[0]), 1)
-    result["plan_setpoint_c"] = result[f"setpoint_{active}"]
-    uniform = curve_analyzer.uniform_effects(inputs["komfort"], base)     # skutki przesunięcia krzywej ±1 (doradca)
-    dbm.set_setting(conn, "heiko_plan", summarize_plan(
-        now, t0, inputs["komfort"], base, plans, shifts, indoor_c, outdoor_c, min_room, uniform))
+    inp = fp.PlanInputs(model=model, tr0_c=indoor_c, qf0_kw=qf_now, t_out_c=t_out, base_c=base_steps,
+                        prices_pln_kwh=[feed.price(t0 + timedelta(hours=i * fp.STEP_H)) for i in range(n)],
+                        water_min_c=float(settings.get("heiko_water_min_c", 20.0)),
+                        water_max_c=float(settings.get("heiko_water_max_c", 32.0)),
+                        offpeak_price=offpeak_price)
+    uniform = curve_analyzer.uniform_effects(inp, fp.baseline(inp))
+    dbm.set_setting(conn, "heiko_plan", summarize_plan(now, fuse, min_room, uniform))
     dbm.insert_cycle(conn, result)
     return result
 

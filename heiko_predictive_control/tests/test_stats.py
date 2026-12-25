@@ -197,3 +197,10 @@ def test_morning_peak_is_not_counted_as_peak_and_unknown_hour_keeps_stored_flag(
     assert out["series"]["energy_peak_kwh"] == [None, 0.25]
     assert out["series"]["energy_offpeak_kwh"] == [0.5, None]
     assert out["summary"]["peak_share"] == pytest.approx(0.333)
+
+
+def test_heiko_series_have_no_plan_lines_even_for_old_rows(conn):
+    heiko_row(conn, NOW - timedelta(hours=1))
+    series = stats.build(conn, "heiko", 24, NOW)["series"]
+    assert {"base_curve_c", "water_c"} <= set(series)
+    assert not {"plan_komfort_c", "plan_ekonomia_c"} & set(series)

@@ -9,7 +9,7 @@
     <h2><svg class="ico"><use href="#i-fan"/></svg> {{ pump_eq.label if pump_eq else 'Pompa ciepła' }}</h2>
     <span class="status {{ 'on' if settings.heiko_enabled }}">{{ 'steruje' if settings.heiko_enabled else 'tylko obserwacja' }}</span>
   </header>
-  <p class="sub">Podłogówka całego domu · pętla A. Grzaniem steruje pompa (krzywa grzewcza + ograniczona nastawa z panelu). Add-on zmienia nastawy pompy tylko przy włączonym „Sterowanie aktywne (Heiko)”: kroki uruchomionych testów, włączone tryby (Szczyt G13, urlopowy, odcinanie ogona grzania) i zatwierdzony w Doradcy slot 52. Plan poniżej jest poglądowy.
+  <p class="sub">Podłogówka całego domu · pętla A. Grzaniem steruje pompa (krzywa grzewcza + ograniczona nastawa z panelu). Add-on zmienia nastawy pompy tylko przy włączonym „Sterowanie aktywne (Heiko)”: kroki uruchomionych testów, włączone tryby (Szczyt G13, urlopowy, odcinanie ogona grzania) i zatwierdzony w Doradcy slot 52.
     {% if pump_eq and pump_eq.note %}{{ pump_eq.note }}{% endif %}</p>
   <dl class="kv">
     <dt>Tryb pracy</dt><dd data-live="heiko.mode">{{ live.heiko.mode }}</dd>
@@ -23,19 +23,14 @@
     <dt>Najzimniejszy pokój</dt><dd id="hp-minroom">{{ (heiko.min_room_c if heiko else none)|temp }}</dd>
   </dl>
   <p class="warn" id="hp-fuse" hidden></p>
-  <figure class="plan-chart" id="heiko-chart" aria-label="Przewidywana średnia temperatura pokoi na 36 h"></figure>
+  <p class="note" id="hp-nodata" hidden>Brak danych o bezpieczniku i skutkach przesunięcia krzywej — pojawią się po pierwszym pełnym cyklu (do 15 min); wymaga punktów krzywej grzewczej.</p>
   <details class="fold" open>
     <summary id="kpi-title">Udział energii w szczycie popołudniowym — zmierzony</summary>
     <div id="heiko-kpi" class="fold-body">ładowanie…</div>
   </details>
   <details class="fold">
-    <summary>Model i plan (poglądowo)</summary>
+    <summary>Model podłogówki (poglądowo)</summary>
     <div class="fold-body">
-      <h3>Oszczędność optymalizatora (model, poglądowo)</h3>
-      <div id="heiko-savings">ładowanie…</div>
-      <h3>Plan bloków taryfy — 36 h</h3>
-      <div id="heiko-blocks" class="history-table">ładowanie…</div>
-      <h3>Model podłogówki</h3>
       <div id="heiko-model">ładowanie…</div>
     </div>
   </details>

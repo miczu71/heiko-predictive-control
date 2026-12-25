@@ -30,7 +30,6 @@ MODEL_OK_ERR_C = 0.5                # błąd modelu w granicach ±0,5 °C uznaje
 HEIKO = {
     "indoor_c": ("indoor_temp_c", "mean"), "min_room_c": ("min_room_c", "min"), "outdoor_c": ("outdoor_temp_c", "mean"),
     "model_err_c": ("model_err_c", "mean"), "base_curve_c": ("base_curve_c", "mean"), "water_c": ("water_temp_c", "mean"),
-    "plan_komfort_c": ("setpoint_komfort", "mean"), "plan_ekonomia_c": ("setpoint_ekonomia", "mean"),
 }
 ATTIC = {
     "indoor_c": ("indoor_temp_c", "mean"), "setpoint_c": ("ac_cmd_setpoint", "mean"), "power_w": ("ac_power_w", "mean"),

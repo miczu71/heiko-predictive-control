@@ -77,7 +77,6 @@ SETTING_RANGES = {
     "heiko_day_start_hour": (0, 23), "heiko_day_end_hour": (0, 23),
     "attic_work_start_hour": (0, 23), "attic_work_end_hour": (0, 23),
     "heiko_comfort_band_day_c": (0, 5), "heiko_comfort_band_night_c": (0, 5),
-    "heiko_economy_band_day_c": (0, 5), "heiko_economy_band_night_c": (0, 5),
     "heiko_room_target_c": (15, 26), "heiko_room_min_c": (10, 25),
     "heiko_water_min_c": (15, 55), "heiko_water_max_c": (15, 55),
     "attic_comfort_target_c": (10, 28), "attic_economy_target_c": (10, 28),
@@ -426,7 +425,7 @@ def create_app(db_path: str,
 
     @app.get("/api/plan")
     def api_plan():
-        """Plan pętli A + jakość modelu podłogówki (do pulpitu). Dokładność
+        """Bezpiecznik pętli A (`heiko_plan`), KPI i jakość modelu podłogówki (do pulpitu). Dokładność
         „na żywo” = RMSE błędu prognozy 1 kroku z ostatnich ~24 h cykli."""
         settings = get_settings()
         conn = db_conn()

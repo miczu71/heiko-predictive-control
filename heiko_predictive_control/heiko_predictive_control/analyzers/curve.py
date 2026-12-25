@@ -4,13 +4,10 @@ Reguła zapasu komfortu na statystykach z 24 h (nie na chwilowej temperaturze, k
   • zapas (średnia stref ≥ cel + margines, a najzimniejszy wybrany pokój z zapasem nad minimum PO przewidywanym
     ostygnięciu domu) → dopóki model nie ma zidentyfikowanej bezwładności: PROPOZYCJA TESTU „Bezwładność −1”
     (uruchamia go user w zakładce Testy; analizator sam niczego nie zmienia), potem zwykła zmiana −1 (soczewka
-    Oszczędność) z oceną skutków z planera;
+    Oszczędność) z oceną skutków z modelu podłogówki;
   • za zimno (średnia poniżej celu albo najzimniejszy pokój blisko minimum) → zmiana +1 (soczewka Komfort).
 Działa tylko przy włączonej krzywej — bez niej przesunięcie nie ma efektu. W trakcie testu milczy (przesunięcie
-steruje wtedy test, więc jego chwilowa wartość nie jest sygnałem).
-
-Przesuwanie grzania w czasie (taryfa) nie mieści się w „1 zatwierdzenie = 1 zmiana”, więc pokazujemy je
-tylko informacyjnie (`time_shift_pln_day`); pakiety zmian dopiero w D5."""
+steruje wtedy test, więc jego chwilowa wartość nie jest sygnałem)."""
 from __future__ import annotations
 
 from .. import catalog
@@ -30,14 +27,13 @@ TTL_H = 6                    # decyzja 4 z wywiadu: krzywa 6 h
 
 def uniform_effects(inp: fp.PlanInputs, base: fp.PlanResult | None = None,
                     deltas: tuple[int, ...] = (-1, 1)) -> dict:
-    """Skutki jednolitego przesunięcia nastawy wody o δ we wszystkich blokach względem natywnej krzywej,
+    """Skutki jednolitego przesunięcia nastawy wody o δ w całym horyzoncie względem natywnej krzywej,
     przeliczone na dobę: zmiana kosztu [zł], energii [kWh], średniej temperatury oraz najniższa
-    przewidywana średnia. Ten sam planer i model co plan blokowy, więc różnice są spójne z planem.
+    przewidywana średnia. Baza i wariant liczone tym samym modelem (`floor_plan.evaluate`).
 
     Koszt i energia są skorygowane o „dług cieplny”: obniżenie nastawy oszczędza w horyzoncie głównie ciepło
     wyjęte z zasobnika domu, które trzeba oddać, żeby wrócić do temperatury bazowej na końcu. Bez tej korekty
-    oszczędność wychodziła 3–8× za duża i nie zależała od pogody. Korekta jest wyceniana tak samo jak w celu
-    planera (`floor_plan.evaluate`): ΔT_końcowa / g / COP × cena taniej taryfy. Surowa energia horyzontu zostaje
+    oszczędność wychodziła 3–8× za duża i nie zależała od pogody. Korekta: ΔT_końcowa / g / COP × cena taniej taryfy. Surowa energia horyzontu zostaje
     w `energy_horizon_delta_kwh` dla przejrzystości."""
     base = base or fp.baseline(inp)
     n = len(inp.t_out_c)
@@ -47,7 +43,7 @@ def uniform_effects(inp: fp.PlanInputs, base: fp.PlanResult | None = None,
     out: dict = {"horizon_h": round(n * inp.step_h, 1),
                  "base": {"mean_temp_c": round(fp.mean_temp(base), 2), "min_temp_c": round(min(base.temps_c), 2)}}
     for d in deltas:
-        res = fp.evaluate(inp, [float(d)] * len(inp.blocks))
+        res = fp.evaluate(inp, float(d))
         end_gap = res.temps_c[-1] - base.temps_c[-1]
         energy_h = sum(res.energy_kwh) - sum(base.energy_kwh)
         out[f"{d:+d}"] = {
@@ -61,11 +57,8 @@ def uniform_effects(inp: fp.PlanInputs, base: fp.PlanResult | None = None,
     return out
 
 
-def _effects(snap: Snapshot, delta_key: str, lens: str) -> dict:
-    eff = dict((snap.uniform or {}).get(delta_key) or {})
-    if snap.time_shift and snap.time_shift.get(lens) is not None:
-        eff["time_shift_pln_day"] = snap.time_shift[lens]
-    return eff
+def _effects(snap: Snapshot, delta_key: str) -> dict:
+    return dict((snap.uniform or {}).get(delta_key) or {})
 
 
 def analyze(snap: Snapshot) -> list[Draft]:
@@ -93,7 +86,7 @@ def analyze(snap: Snapshot) -> list[Draft]:
                     analyzer="curve", dedupe_key=f"curve:{KEY}", lens=LENS_ECONOMY, kind=KIND_CHANGE,
                     param_key=KEY, from_value=cur, to_value=to, ttl_h=TTL_H, confidence=CONF_MEDIUM,
                     reason=f"{slack} Obniżenie przesunięcia krzywej z {cur:g} na {to:g}.",
-                    evidence=evidence, effects=_effects(snap, "-1", LENS_ECONOMY)))
+                    evidence=evidence, effects=_effects(snap, "-1")))
             elif not snap.inertia_test_done:                # test już był (wymuszenie wystarczyło) — nie proponuj drugiego
                 drafts.append(Draft(
                     analyzer="curve", dedupe_key=f"curve:{KEY}", lens=LENS_ECONOMY, kind=KIND_TEST, ttl_h=TTL_H,
@@ -112,5 +105,5 @@ def analyze(snap: Snapshot) -> list[Draft]:
                 analyzer="curve", dedupe_key=f"curve:{KEY}", lens=LENS_COMFORT, kind=KIND_CHANGE,
                 param_key=KEY, from_value=cur, to_value=to, ttl_h=TTL_H, confidence=CONF_MEDIUM,
                 reason=f"Za zimno: {why}. Podniesienie przesunięcia krzywej z {cur:g} na {to:g}.",
-                evidence=evidence, effects=_effects(snap, "+1", LENS_COMFORT)))
+                evidence=evidence, effects=_effects(snap, "+1")))
     return drafts

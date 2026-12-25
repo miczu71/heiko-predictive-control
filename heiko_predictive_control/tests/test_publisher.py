@@ -79,3 +79,25 @@ def test_rejected_connection_publishes_nothing():
     client.on_connect(client, None, {}, 5)
     pub.publish_values({"attic_phase": "x"})
     assert client.published == []
+
+
+REMOVED = ("heiko_active_profile", "heiko_setpoint_komfort", "heiko_setpoint_ekonomia", "heiko_savings_today_komfort",
+           "heiko_savings_today_ekonomia", "heiko_savings_shift_komfort", "heiko_savings_shift_ekonomia")
+
+
+def test_discovery_clears_retained_topics_of_removed_entities():
+    pub, client = make()
+    pub._publish_discovery()
+    for slug in REMOVED:
+        assert (f"homeassistant/sensor/heiko_predictive_control/{slug}/config", "", True) in client.published
+        assert (f"heiko_predictive_control/sensors/{slug}", "", True) in client.published
+        assert [p for t, p, _ in client.published if slug in t] == ["", ""]
+    topics = {t: p for t, p, _ in client.published}
+    assert topics["homeassistant/binary_sensor/heiko_predictive_control/heiko_fuse/config"]
+    assert topics["homeassistant/sensor/heiko_predictive_control/attic_active_profile/config"]
+
+
+def test_removed_entities_are_not_published_anymore():
+    pub, client = make()
+    pub.publish_values(dict.fromkeys(REMOVED, 1.0))
+    assert client.published == []

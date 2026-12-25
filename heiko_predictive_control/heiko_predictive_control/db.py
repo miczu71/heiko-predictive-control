@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS cycles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts TEXT NOT NULL,
     loop TEXT NOT NULL,              -- 'heiko' | 'attic'
-    active_profile TEXT NOT NULL,    -- 'komfort' | 'ekonomia'
+    active_profile TEXT NOT NULL,    -- attic: 'komfort' | 'ekonomia'; heiko: 'brak' (dawniej jak attic)
     tariff_peak INTEGER,             -- 0/1/NULL
     price_pln_kwh REAL,
     outdoor_temp_c REAL,

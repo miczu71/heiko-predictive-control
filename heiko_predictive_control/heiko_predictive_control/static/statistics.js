@@ -48,9 +48,8 @@ function renderHeiko(d) {
   HPC.chart($("chart-model"), { unit: "°C (zmierzone − przewidziane)", data: [t, s.model_err_c, flat(n, 0.5), flat(n, -0.5)],
     yRange: (u, lo, hi) => [Math.min(lo, -1), Math.max(hi, 1)],
     series: [{ label: "Błąd modelu", color: "--accent" }, { label: "+0,5", color: "--muted", dash: [6, 4], width: 1 }, { label: "−0,5", color: "--muted", dash: [6, 4], width: 1 }] });
-  HPC.chart($("chart-plan"), { unit: "°C", data: [t, s.base_curve_c, s.plan_komfort_c, s.plan_ekonomia_c, s.water_c],
-    series: [{ label: "Krzywa pompy", color: "--muted", dash: [6, 4] }, { label: "Plan Komfort", color: "--peak" },
-      { label: "Plan Ekonomia", color: "--accent" }, { label: "Woda faktycznie", color: "--chart-out", width: 1.5 }] });
+  HPC.chart($("chart-plan"), { unit: "°C", data: [t, s.base_curve_c, s.water_c],
+    series: [{ label: "Krzywa pompy", color: "--muted", dash: [6, 4] }, { label: "Woda faktycznie", color: "--chart-out", width: 1.5 }] });
 }
 
 function renderAttic(d) {

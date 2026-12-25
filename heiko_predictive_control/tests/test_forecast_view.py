@@ -142,7 +142,7 @@ def _hourly(temp=0.0, hours=48):
 
 def test_room_c_none_with_default_model(conn):
     fill(conn)
-    _cycle(conn, NOW - timedelta(minutes=10), indoor_temp_c=21.0, plan_setpoint_c=30.0)
+    _cycle(conn, NOW - timedelta(minutes=10), indoor_temp_c=21.0, water_setpoint_c=30.0)
     res = forecast_view.build(conn, SETTINGS, NOW, get_forecast=getter(daily((1, 5.0, None)), _hourly()))
     assert res["tomorrow"]["room_c"] is None
 
@@ -150,7 +150,7 @@ def test_room_c_none_with_default_model(conn):
 def test_room_c_none_when_model_not_accepted(conn):
     fill(conn)
     _model(conn, rmse=None)
-    _cycle(conn, NOW - timedelta(minutes=10), indoor_temp_c=21.0, plan_setpoint_c=30.0)
+    _cycle(conn, NOW - timedelta(minutes=10), indoor_temp_c=21.0, water_setpoint_c=30.0)
     res = forecast_view.build(conn, SETTINGS, NOW, get_forecast=getter(daily((1, 5.0, None)), _hourly()))
     assert res["tomorrow"]["room_c"] is None
 
@@ -158,9 +158,19 @@ def test_room_c_none_when_model_not_accepted(conn):
 def test_room_c_from_model(conn):
     fill(conn)
     _model(conn)
-    _cycle(conn, NOW - timedelta(minutes=10), indoor_temp_c=21.0, plan_setpoint_c=30.0)
+    _cycle(conn, NOW - timedelta(minutes=10), indoor_temp_c=21.0, water_setpoint_c=30.0)
     res = forecast_view.build(conn, SETTINGS, NOW, get_forecast=getter(daily((1, 5.0, None)), _hourly(0.0)))
     # 13:00 dziś … 06:00 jutro = 18 kroków godzinnych
+    expected, _ = floor_model.FloorModel.from_dict(dbm.get_setting(conn, "floor_model_state")).simulate(
+        21.0, 0.0, [0.0] * 18, [30.0] * 18, 1.0)
+    assert res["tomorrow"]["room_c"] == pytest.approx(expected[-1], abs=0.06)
+
+
+def test_room_c_ignores_old_plan_setpoint(conn):
+    fill(conn)
+    _model(conn)
+    _cycle(conn, NOW - timedelta(minutes=10), indoor_temp_c=21.0, plan_setpoint_c=20.0, water_setpoint_c=30.0)
+    res = forecast_view.build(conn, SETTINGS, NOW, get_forecast=getter(daily((1, 5.0, None)), _hourly(0.0)))
     expected, _ = floor_model.FloorModel.from_dict(dbm.get_setting(conn, "floor_model_state")).simulate(
         21.0, 0.0, [0.0] * 18, [30.0] * 18, 1.0)
     assert res["tomorrow"]["room_c"] == pytest.approx(expected[-1], abs=0.06)
@@ -169,7 +179,7 @@ def test_room_c_from_model(conn):
 def test_room_c_none_without_hourly_forecast(conn):
     fill(conn)
     _model(conn)
-    _cycle(conn, NOW - timedelta(minutes=10), indoor_temp_c=21.0, plan_setpoint_c=30.0)
+    _cycle(conn, NOW - timedelta(minutes=10), indoor_temp_c=21.0, water_setpoint_c=30.0)
     res = forecast_view.build(conn, SETTINGS, NOW, get_forecast=getter(daily((1, 5.0, None)), None))
     assert res["status"] == "ok" and res["tomorrow"]["room_c"] is None
 
@@ -177,7 +187,7 @@ def test_room_c_none_without_hourly_forecast(conn):
 def test_room_c_none_with_stale_indoor_reading(conn):
     fill(conn)
     _model(conn)
-    _cycle(conn, NOW - timedelta(hours=2), indoor_temp_c=21.0, plan_setpoint_c=30.0)
+    _cycle(conn, NOW - timedelta(hours=2), indoor_temp_c=21.0, water_setpoint_c=30.0)
     res = forecast_view.build(conn, SETTINGS, NOW, get_forecast=getter(daily((1, 5.0, None)), _hourly(0.0)))
     assert res["tomorrow"]["room_c"] is None
 

@@ -6,6 +6,7 @@ import pytest
 
 from heiko_predictive_control import cycle, ha_client
 from heiko_predictive_control import db as dbm
+from heiko_predictive_control import floor_learn
 from heiko_predictive_control import floor_model as fm
 
 
@@ -44,11 +45,7 @@ CURVE_W = {f"number.heiko_heat_pump_curve_water_temp_{i}": v for i, v in enumera
 SETTINGS = {
     "day_zone_temp_entities": "sensor.z1,sensor.z2,sensor.z3", "outdoor_temp_entity": "sensor.out",
     "pump_energy_entity": "sensor.energy", "weather_entity": "weather.home",
-    "heiko_active_profile": "ekonomia", "heiko_enabled": False,
-    "heiko_comfort_band_day_c": 1.0, "heiko_comfort_band_night_c": 1.5,
-    "heiko_economy_band_day_c": 1.5, "heiko_economy_band_night_c": 2.0,
-    "heiko_day_start_hour": 6, "heiko_day_end_hour": 22,
-    "heiko_room_target_c": 20.6, "heiko_room_min_c": 18.5,
+    "heiko_enabled": False, "heiko_room_min_c": 18.5,
     "heiko_water_min_c": 20.0, "heiko_water_max_c": 32.0,
 }
 
@@ -119,23 +116,32 @@ def no_writes(monkeypatch):
     monkeypatch.setattr(ha_client, "notify", boom)
 
 
-def test_first_cycle_stores_plan_for_both_profiles_and_row(conn):
+def test_first_cycle_stores_small_plan_document_and_row(conn):
     row = _run(conn, World(), NOW)
     assert row["indoor_temp_c"] == pytest.approx(20.5667, abs=1e-3)
     assert row["base_curve_c"] == pytest.approx(24.714, abs=0.01)    # krzywa przy +2°C
-    assert row["setpoint_komfort"] is not None and row["setpoint_ekonomia"] is not None
-    assert row["plan_setpoint_c"] == row["setpoint_ekonomia"]        # aktywny profil
-    assert 20.0 <= row["plan_setpoint_c"] <= 32.0
+    assert row["active_profile"] == cycle.HEIKO_NO_PROFILE
+    assert not {"setpoint_komfort", "setpoint_ekonomia", "plan_setpoint_c"} & set(row)
     assert row["min_room_c"] == 20.4 and row["min_room_name"] == "Pokój 1"
     assert row["energy_kwh"] is None                                 # pierwszy cykl: nie ma różnicy
     plan = dbm.get_setting(conn, "heiko_plan")
-    assert plan["horizon_h"] == 36 and len(plan["hours"]) == 36
-    assert set(plan["summary"]) == {"komfort", "ekonomia"}
-    assert plan["blocks"][0]["peak"] is True                          # środa 10:00 = szczyt
-    assert plan["summary"]["ekonomia"]["saving_shift_pln"] <= plan["summary"]["ekonomia"]["saving_pln"] + 1e-6
-    assert plan["fuse_active"] is False
+    assert set(plan) == {"generated", "horizon_h", "fuse_active", "min_room_c", "min_room_name", "uniform_shift"}
+    assert plan["generated"] == NOW.isoformat(timespec="seconds") and plan["horizon_h"] == 36
+    assert plan["fuse_active"] is False and plan["min_room_c"] == 20.4 and plan["min_room_name"] == "Pokój 1"
     stored = dbm.latest_cycle(conn, "heiko")
-    assert stored["write_enabled"] == 0 and stored["setpoint_ekonomia"] == row["setpoint_ekonomia"]
+    assert stored["write_enabled"] == 0 and stored["active_profile"] == cycle.HEIKO_NO_PROFILE
+    assert stored["setpoint_komfort"] is None and stored["setpoint_ekonomia"] is None and stored["plan_setpoint_c"] is None
+
+
+def test_cycle_uniform_shift_numbers_are_unchanged(conn):
+    """Wartości zebrane z cyklu 0.39 (plan blokowy) przed usunięciem optymalizatora."""
+    _run(conn, World(), NOW)
+    assert dbm.get_setting(conn, "heiko_plan")["uniform_shift"] == {
+        "horizon_h": 36.0, "base": {"mean_temp_c": 19.92, "min_temp_c": 19.84},
+        "-1": {"cost_day_delta_pln": -1.063, "energy_day_delta_kwh": -0.634, "energy_horizon_delta_kwh": -1.685,
+               "end_temp_delta_c": -0.68, "mean_temp_delta_c": -0.39, "min_temp_c": 19.18},
+        "+1": {"cost_day_delta_pln": 1.177, "energy_day_delta_kwh": 0.745, "energy_horizon_delta_kwh": 1.795,
+               "end_temp_delta_c": 0.68, "mean_temp_delta_c": 0.39, "min_temp_c": 20.05}}
 
 
 def test_second_cycle_measures_heat_and_model_error(conn):
@@ -165,7 +171,6 @@ def test_cold_room_activates_fuse(conn):
     _run(conn, World(rooms=(20.6, 18.0, 20.6)), NOW)
     plan = dbm.get_setting(conn, "heiko_plan")
     assert plan["fuse_active"] is True and plan["min_room_c"] == 18.0
-    assert plan["blocks"][0]["ekonomia_delta"] >= 0                   # blok bieżący nie schodzi w dół
 
 
 def test_unavailable_sensor_is_left_out_of_average(conn):
@@ -179,7 +184,6 @@ def test_missing_outdoor_skips_cycle_but_records_row(conn):
     world = World()
     world.numeric.pop("sensor.out")
     row = _run(conn, world, NOW)
-    assert "setpoint_komfort" not in row and "plan_setpoint_c" not in row
     assert dbm.get_setting(conn, "heiko_plan") is None
     assert dbm.latest_cycle(conn, "heiko") is not None
 
@@ -196,8 +200,8 @@ def test_old_ewma_state_is_ignored_and_default_model_is_used(conn):
     """Stary k_loss z EWMA jest obalony przez dane zimowe — nie zasila nowego modelu."""
     dbm.set_setting(conn, "heiko_model_state", {"k_loss": 0.0553, "k_gain": 0.15, "samples_seen": 40})
     _run(conn, World(), NOW)
-    model = dbm.get_setting(conn, "heiko_plan")["model"]
-    assert model["c"] == fm.DEFAULT_C and model["source"] == fm.SOURCE_DEFAULT
+    model = floor_learn.load_model(conn)
+    assert model.c == fm.DEFAULT_C and model.source == fm.SOURCE_DEFAULT
 
 
 class ObservingWorld(World):
@@ -374,7 +378,7 @@ def test_no_tariff_row_for_now_skips_cycle_but_records_row(conn, caplog):
     with caplog.at_level(logging.WARNING):
         row = _run(conn, World(), NOW)
     assert row["tariff_peak"] is None and row["price_pln_kwh"] is None
-    assert "plan_setpoint_c" not in row and dbm.get_setting(conn, "heiko_plan") is None
+    assert dbm.get_setting(conn, "heiko_plan") is None
     assert dbm.latest_cycle(conn, "heiko") is not None
     assert "brak danych taryfy" in caplog.text
 
@@ -385,7 +389,7 @@ def test_tariff_not_covering_horizon_skips_plan_with_warning(conn, caplog):
     with caplog.at_level(logging.WARNING):
         row = _run(conn, World(), NOW)
     assert row["tariff_peak"] == 1 and row["price_pln_kwh"] == 1.2304            # bieżąca godzina jest
-    assert dbm.get_setting(conn, "heiko_plan") is None and "plan_setpoint_c" not in row
+    assert dbm.get_setting(conn, "heiko_plan") is None
     assert "taryfa nie obejmuje horyzontu" in caplog.text
     assert dbm.latest_cycle(conn, "heiko") is not None
 
@@ -395,7 +399,7 @@ def test_stale_feed_still_drives_the_cycle(conn):
     conn.execute("UPDATE tariff_hours SET fetched_at = ?", ((NOW - timedelta(hours=10)).isoformat(timespec="seconds"),))
     conn.commit()
     row = _run(conn, World(), NOW)
-    assert row["tariff_peak"] == 1 and "plan_setpoint_c" in row
+    assert row["tariff_peak"] == 1 and dbm.get_setting(conn, "heiko_plan") is not None
 
 
 def test_cycle_has_no_clock_tariff_guess_or_removed_options():

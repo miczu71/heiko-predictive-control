@@ -20,6 +20,7 @@ from . import ha_client
 from . import energy_source as es
 from . import pv_roi_client, tariff_feed
 from .floor_learn import HEATING_MAX_OUTDOOR_C, HEATING_MONTHS, season_window
+from .workday import default_is_workday
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +36,7 @@ PRE_G13_ZONES = frozenset({"peak", "offpeak"})   # taryfa sprzed G13: nie ma w n
 def is_evening_peak(zone: str, local: datetime) -> bool:
     """Szczyt popołudniowy godziny: od G13 strefa `evening_peak`; przed G13 okno pn–pt 16–21 (święta jak dni robocze)."""
     if zone in PRE_G13_ZONES:
-        return local.weekday() < 5 and 16 <= local.hour < 21
+        return default_is_workday(local) and 16 <= local.hour < 21
     return zone == EVENING_ZONE
 
 

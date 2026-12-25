@@ -10,7 +10,6 @@ from pathlib import Path
 from heiko_predictive_control import db as dbm
 from heiko_predictive_control import experiments as ex
 import legacy_oracle as lo
-from heiko_predictive_control import floor_plan as fp
 from heiko_predictive_control import tariff_feed as tf
 
 NOW = datetime(2026, 1, 14, 10, 7)          # środa
@@ -178,12 +177,6 @@ def test_tariff_hours_table_is_added_to_existing_database():
     cols = {r["name"] for r in raw.execute("PRAGMA table_info(tariff_hours)")}
     assert {"hour", "tariff", "zone", "is_peak", "level", "gross", "confidence", "fetched_at"} <= cols
     dbm.migrate(raw)                                                # idempotentnie
-
-
-def test_build_blocks_split_by_feed_price():
-    t0 = datetime(2026, 1, 14, 6)
-    blocks = fp.build_blocks(t0, 24, 6, 22, lambda t: (False, 0.4 if t.hour < 10 else 0.9))
-    assert [b.price_pln_kwh for b in blocks][0] == 0.4 and 0.9 in [b.price_pln_kwh for b in blocks]
 
 
 def test_inertia_windows_follow_feed_and_default_without_it():

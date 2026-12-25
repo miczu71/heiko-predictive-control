@@ -7,26 +7,15 @@
     <fieldset>
       <legend>🔥 Heiko — podłogówka</legend>
       <p class="hint">Wyłącznik gasi wszystkie zapisy do pompy: testy z zakładki „Testy”, tryby Szczyt G13, urlopowy
-        i odcinanie ogona grzania oraz zatwierdzenie slotu 52 w Doradcy. Obserwacja i plan działają zawsze.</p>
+        i odcinanie ogona grzania oraz zatwierdzenie slotu 52 w Doradcy. Obserwacja i model działają zawsze.</p>
       <label><input type="checkbox" name="heiko_enabled" {{ 'checked' if settings.heiko_enabled }}>
         Sterowanie aktywne (Heiko)</label>
 
-      <label>Aktywny profil
-        <select name="heiko_active_profile">
-          <option value="komfort" {{ 'selected' if settings.heiko_active_profile == 'komfort' }}>Komfort</option>
-          <option value="ekonomia" {{ 'selected' if settings.heiko_active_profile == 'ekonomia' }}>Ekonomia</option>
-        </select>
-      </label>
-
       <div class="grid2">
-        <label>Pasmo Komfort — dzień (°C)
+        <label>Pasmo komfortu — dzień (°C)
           <input type="number" step="0.1" name="heiko_comfort_band_day_c" value="{{ settings.heiko_comfort_band_day_c }}"></label>
-        <label>Pasmo Komfort — noc (°C)
+        <label>Pasmo komfortu — noc (°C)
           <input type="number" step="0.1" name="heiko_comfort_band_night_c" value="{{ settings.heiko_comfort_band_night_c }}"></label>
-        <label>Pasmo Ekonomia — dzień (°C)
-          <input type="number" step="0.1" name="heiko_economy_band_day_c" value="{{ settings.heiko_economy_band_day_c }}"></label>
-        <label>Pasmo Ekonomia — noc (°C)
-          <input type="number" step="0.1" name="heiko_economy_band_night_c" value="{{ settings.heiko_economy_band_night_c }}"></label>
         <label>Dzień od (godz.)
           <input type="number" min="0" max="23" name="heiko_day_start_hour" value="{{ settings.heiko_day_start_hour }}"></label>
         <label>Dzień do (godz.)
