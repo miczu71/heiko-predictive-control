@@ -63,8 +63,9 @@
       <p class="hint">Szczyt „evening_peak” z taryfy pv_roi (święta, pora roku i zmiany taryfy uwzględnia harmonogram): 3 h przed nim
         przesunięcie krzywej bazowe + wartość „dogrzanie”, w szczycie bazowe + wartość „szczyt”, po nim powrót do bazowego. Gdy najzimniejszy pokój stref dziennych spadnie poniżej
         progu na 15 min, przesunięcie wraca do bazowego do końca szczytu i przychodzi powiadomienie. Ręczna zmiana przesunięcia wstrzymuje
-        tryb do jutra. Tryb nie działa w trakcie testu, a test nie wystartuje przy włączonym trybie. Wyłączenie
-        przywraca bazowe przesunięcie.</p>
+        tryb do jutra. Test zapisujący do pompy wstrzymuje tryb do swojego końca, chyba że jego definicja pozwala na pracę
+        równoległą. Taki test nie wystartuje, gdy tryb trzyma właśnie zmienione przesunięcie, a test krzywej także wtedy, gdy zachodzi
+        na okno trybu. Test bez zapisów do pompy może wymagać wyłączenia trybu. Wyłączenie przywraca bazowe przesunięcie.</p>
       <label><input type="checkbox" name="g13_peak_enabled" {{ 'checked' if settings.g13_peak_enabled }}>
         Tryb „Szczyt G13” aktywny</label>
       <div class="grid2">

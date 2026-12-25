@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.1] - 2026-12-25 — Poprawki panelu
+
+- Naprawione (Fixed): przycisk „Usuń” przy definicjach testów był nieczytelny (czerwony tekst na czerwonym tle); także po pierwszym kliknięciu („Na pewno usunąć?”).
+- Naprawione (Fixed): opis trybu Szczyt G13 w Opcjach mówi, kiedy test wstrzymuje tryb, a kiedy tryb blokuje start testu (dotąd: że test nigdy nie wystartuje przy włączonym trybie).
+
+Encje i usługi bez zmian.
+
 ## [0.40.0] - 2026-12-25 — Uczciwe liczby przy testach, porządki
 
 ### Liczby i rozliczenia
