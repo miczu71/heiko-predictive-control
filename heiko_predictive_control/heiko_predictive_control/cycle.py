@@ -235,7 +235,7 @@ def run_heiko_cycle(conn, settings: dict, now: datetime,
                         water_min_c=float(settings.get("heiko_water_min_c", 20.0)),
                         water_max_c=float(settings.get("heiko_water_max_c", 32.0)),
                         offpeak_price=offpeak_price)
-    uniform = curve_analyzer.uniform_effects(inp, fp.baseline(inp))
+    uniform = curve_analyzer.uniform_effects(inp)
     dbm.set_setting(conn, "heiko_plan", summarize_plan(now, fuse, min_room, uniform))
     dbm.insert_cycle(conn, result)
     return result

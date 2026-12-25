@@ -149,10 +149,10 @@ def recent_kpi(conn, now: datetime, baseline: dict | None, days: int = 7) -> dic
     rows = conn.execute(
         "SELECT ts, energy_kwh, tariff_peak, outdoor_temp_c, grid_kwh, grid_import_kwh FROM cycles "
         "WHERE loop = 'heiko' AND ts >= ? AND energy_kwh IS NOT NULL", (cutoff,)).fetchall()
-    return peak_share_kpi(hourly_rows(_evening_rows(conn, rows)), baseline)
+    return peak_share_kpi(hourly_rows(evening_rows(conn, rows)), baseline)
 
 
-def _evening_rows(conn, rows, keep_unzoned: bool = False) -> list[dict]:
+def evening_rows(conn, rows, keep_unzoned: bool = False) -> list[dict]:
     """Cykle z `tariff_peak` = 1 tylko w strefie popołudniowej (zapisane `tariff_peak` obejmowało też poranny szczyt).
     Godzina bez wiersza w `tariff_hours`: `tariff_peak = None` (KPI pomija godzinę), a z `keep_unzoned` zostaje
     zapisane (statystyki i potencjał PV nie gubią energii)."""

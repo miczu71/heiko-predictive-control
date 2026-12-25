@@ -21,7 +21,7 @@ from . import energy_source as es
 from . import tariff_feed
 from .csv_list import split_csv
 from .dhw_model import _solve
-from .kpi import _evening_rows, baseline_from_stats, outdoor_class, zones_from_db
+from .kpi import baseline_from_stats, evening_rows, outdoor_class, zones_from_db
 
 logger = logging.getLogger(__name__)
 
@@ -381,7 +381,7 @@ def _pv_days(conn, grid: list[tuple[int, float]], tz: ZoneInfo) -> dict[date, li
     days: dict[date, list[tuple]] = {}
     cycles = conn.execute("SELECT ts, heating_active, heat_kw, energy_kwh, grid_kwh, tariff_peak, price_pln_kwh, rce_pln_kwh "
                           "FROM cycles WHERE loop = 'heiko' ORDER BY id").fetchall()
-    for r in _evening_rows(conn, cycles, keep_unzoned=True):       # szczyt = popołudniowy, jak w KPI
+    for r in evening_rows(conn, cycles, keep_unzoned=True):       # szczyt = popołudniowy, jak w KPI
         local = datetime.fromisoformat(r["ts"])
         if local.month not in HEATING_MONTHS or any(
                 r[k] is None for k in ("energy_kwh", "grid_kwh", "price_pln_kwh", "rce_pln_kwh")):

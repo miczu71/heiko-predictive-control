@@ -349,6 +349,13 @@ def g13_yield_test(conn):
     return test if _holds_g13(engine.frozen_def(test)) else None
 
 
+def def_title(test) -> str:
+    """Tytuł testu z zamrożonej definicji; bez niego tytuł wbudowanego albo klucz (powiadomienia: `_title`)."""
+    from .testkit import engine
+    kind = KINDS.get(test["kind"])
+    return engine.frozen_def(test).get("title") or (kind.title if kind else test["kind"])
+
+
 def _holds_g13(defn: dict) -> bool:
     """Czy test z zapisem o tej definicji wstrzymuje Szczyt G13 (opis w `g13_yield_test`)."""
     from .testkit import engine

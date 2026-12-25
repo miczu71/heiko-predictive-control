@@ -123,7 +123,7 @@ def build(conn, loop: str, hours: int, now: datetime, meta: dict | None = None) 
         d["t"] = datetime.fromisoformat(d["ts"]).timestamp()
         rows.append(d)
     if loop == "heiko":
-        rows = kpi._evening_rows(conn, rows, keep_unzoned=True)    # szczyt = popołudniowy, jak w KPI
+        rows = kpi.evening_rows(conn, rows, keep_unzoned=True)    # szczyt = popołudniowy, jak w KPI
     if loop == "attic":
         last_s = float(dbm.get_setting(conn, "attic_cycle_interval_min") or 5) * 60
         for d, dur in zip(rows, _attic_durations(rows, last_s)):

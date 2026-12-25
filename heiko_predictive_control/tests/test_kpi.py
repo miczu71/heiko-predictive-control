@@ -178,7 +178,7 @@ def test_evening_rows_without_feed_row_gives_none_tariff_peak():
     conn = dbm.get_conn(":memory:")
     dbm.migrate(conn)
     row = {"ts": "2026-01-14T17:00:00", "tariff_peak": 1, "energy_kwh": 4.0}
-    assert kpi._evening_rows(conn, [row])[0]["tariff_peak"] is None
+    assert kpi.evening_rows(conn, [row])[0]["tariff_peak"] is None
     _cycle(conn, datetime(2026, 1, 14, 17), energy_kwh=4.0, tariff_peak=1)     # bez wierszy taryfy: KPI pomija godzinę
     assert kpi.recent_kpi(conn, datetime(2026, 1, 15, 8, 0), None) is None
 
@@ -399,7 +399,7 @@ def test_evening_rows_warn_on_unknown_zone(caplog):
     _put_hours(conn, datetime(2026, 1, 14, 10), 1, lambda t: "mystery_zone", fetched_at="x")
     row = {"ts": "2026-01-14T10:00:00", "tariff_peak": 1, "energy_kwh": 1.0}
     with caplog.at_level(logging.WARNING):
-        kpi._evening_rows(conn, [row])
+        kpi.evening_rows(conn, [row])
     assert any("mystery_zone" in r.getMessage() for r in caplog.records)
 
 

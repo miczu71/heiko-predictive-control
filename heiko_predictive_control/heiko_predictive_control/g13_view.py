@@ -148,13 +148,12 @@ def _yield_test(conn) -> dict:
     from .testkit import engine                     # późny import, jak w _test_overlay
     test = experiments.g13_yield_test(conn)
     defn = engine.frozen_def(test)
-    kind = experiments.KINDS.get(test["kind"])
     until = None
     try:
         until = experiments.plan_end(defn, json.loads(test["schedule"]), json.loads(test["arms_json"] or "{}"))
     except (ValueError, KeyError, TypeError):
         logger.warning("Szczyt G13: nieczytelny plan testu #%s", test["id"], exc_info=True)
-    return {"title": defn.get("title") or (kind.title if kind else test["kind"]), "until": until}
+    return {"title": experiments.def_title(test), "until": until}
 
 
 def build(conn, settings: dict, now: datetime) -> dict:

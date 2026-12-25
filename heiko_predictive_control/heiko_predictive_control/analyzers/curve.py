@@ -57,10 +57,6 @@ def uniform_effects(inp: fp.PlanInputs, base: fp.PlanResult | None = None,
     return out
 
 
-def _effects(snap: Snapshot, delta_key: str) -> dict:
-    return dict((snap.uniform or {}).get(delta_key) or {})
-
-
 def analyze(snap: Snapshot) -> list[Draft]:
     if snap.curve_on is not True or snap.test_running:
         return []
@@ -86,7 +82,7 @@ def analyze(snap: Snapshot) -> list[Draft]:
                     analyzer="curve", dedupe_key=f"curve:{KEY}", lens=LENS_ECONOMY, kind=KIND_CHANGE,
                     param_key=KEY, from_value=cur, to_value=to, ttl_h=TTL_H, confidence=CONF_MEDIUM,
                     reason=f"{slack} Obniżenie przesunięcia krzywej z {cur:g} na {to:g}.",
-                    evidence=evidence, effects=_effects(snap, "-1")))
+                    evidence=evidence, effects=dict((snap.uniform or {}).get("-1") or {})))
             elif not snap.inertia_test_done:                # test już był (wymuszenie wystarczyło) — nie proponuj drugiego
                 drafts.append(Draft(
                     analyzer="curve", dedupe_key=f"curve:{KEY}", lens=LENS_ECONOMY, kind=KIND_TEST, ttl_h=TTL_H,
@@ -105,5 +101,5 @@ def analyze(snap: Snapshot) -> list[Draft]:
                 analyzer="curve", dedupe_key=f"curve:{KEY}", lens=LENS_COMFORT, kind=KIND_CHANGE,
                 param_key=KEY, from_value=cur, to_value=to, ttl_h=TTL_H, confidence=CONF_MEDIUM,
                 reason=f"Za zimno: {why}. Podniesienie przesunięcia krzywej z {cur:g} na {to:g}.",
-                evidence=evidence, effects=_effects(snap, "+1")))
+                evidence=evidence, effects=dict((snap.uniform or {}).get("+1") or {})))
     return drafts

@@ -1,7 +1,7 @@
 """Rejestr nastaw pompy i opcji, które definicja testu może nadpisać (czysty moduł, bez I/O).
 
 Reguły zapisu są importowane z `experiments._WRITE_RULES` (ta sama funkcja, nie kopia). Zakresy opcji są importowane
-z `web.SETTING_RANGES`; wyjątek: `g13_peak_min_room_c` nie ma tam wpisu, więc zakres jest tutaj.
+z `web.SETTING_RANGES`.
 """
 from __future__ import annotations
 
@@ -28,12 +28,11 @@ PUMP_PARAMS: dict[str, Param] = {
     "slot12": Param(ex.SLOT12_SUFFIX, "number", ex._WRITE_RULES[ex.SLOT12_SUFFIX]),
 }
 
-_OVERRIDE_KEYS = ("g13_peak_preheat_shift", "g13_peak_peak_shift", "tail_margin_k", "tail_delay_min",
-                  "tail_min_pause_min", "tail_min_room_c", "tail_dhw_hold_min")
+_OVERRIDE_KEYS = ("g13_peak_preheat_shift", "g13_peak_peak_shift", "g13_peak_min_room_c", "tail_margin_k",
+                  "tail_delay_min", "tail_min_pause_min", "tail_min_room_c", "tail_dhw_hold_min")
 
 # Opcje, które definicja może nadpisać w dobie testu, z zakresem (włącznie).
 OVERRIDABLE: dict[str, tuple[float, float] | None] = {k: SETTING_RANGES[k] for k in _OVERRIDE_KEYS}
-OVERRIDABLE["g13_peak_min_room_c"] = (10, 25)
 OVERRIDABLE["tail_cut_enabled"] = None                # bool (E1): zakres None = wymagany bool, bez zakresu
 
 # Nazwy mierzalnych wielkości (implementacja w E3).

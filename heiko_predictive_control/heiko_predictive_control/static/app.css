@@ -322,12 +322,7 @@ body {
 .fold { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
 .fold summary { cursor: pointer; font-size: 14px; font-weight: 600; padding: 4px 0; }
 .fold-body { padding: 6px 0 2px; font-size: 13px; }
-.fold-body table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.fold-body th, .fold-body td { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
-.fold-body th:first-child, .fold-body td:first-child { text-align: left; }
-.fold-body th { color: var(--muted); font-weight: 500; }
 .fold-body small { color: var(--muted); }
-.fold-body h3 { font-size: 14px; margin: 12px 0 4px; }
 .empty { color: var(--muted); }
 
 /* ── Statystyki / Opcje (współdzielona paleta) ───────────────── */

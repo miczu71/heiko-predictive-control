@@ -49,10 +49,8 @@ def _running_test_view(conn) -> Optional[dict]:
     if test is None:
         return None
     from .testkit import engine                       # leniwie: testkit importuje SETTING_RANGES z web
-    kind = experiments.KINDS.get(test["kind"])
     defn = engine.frozen_def(test)
-    title = defn.get("title") or (kind.title if kind else test["kind"])
-    view = {"title": title, "next_at": None, "next_value": None, "next_iso": None}
+    view = {"title": experiments.def_title(test), "next_at": None, "next_value": None, "next_iso": None}
     try:
         schedule = json.loads(test["schedule"])
         step = test["step"]
