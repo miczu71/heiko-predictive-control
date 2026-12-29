@@ -34,6 +34,8 @@ const byTemp = obj => Object.entries(obj).sort((a, b) => Number(a[0]) - Number(b
 const put = HPC.put;
 
 function renderReport(payload) {
+  // Ten sam raport zasila sekcje analizy.js — jedno pobranie i jeden przycisk „Przelicz raport”.
+  document.dispatchEvent(new CustomEvent("hpc:report", { detail: payload }));
   const r = payload.report;
   const meta = document.getElementById("report-meta");
   if (!r) {
@@ -88,9 +90,14 @@ function renderReport(payload) {
       o.p0_days.map(d => [d.day, d.run_min ?? "?", d.stop_min ?? "?", d.spread_c, d.zones_avg_c, d.samples]), { show: 14 }));
 }
 
+let reportTimer = null;
 async function loadReport(refresh) {
-  try { renderReport(await HPC.getJSON(`/api/report${refresh ? "?refresh=1" : ""}`)); }
-  catch (e) { put("report-meta", "Błąd wczytywania raportu."); }
+  try {
+    const p = await HPC.getJSON(`/api/report${refresh ? "?refresh=1" : ""}`);
+    renderReport(p);
+    if (p.running && !reportTimer) reportTimer = setInterval(() => loadReport(false), 10000);
+    else if (!p.running && reportTimer) { clearInterval(reportTimer); reportTimer = null; }
+  } catch (e) { put("report-meta", "Błąd wczytywania raportu."); HPC.text("an-meta", "Nie udało się pobrać raportu."); }
 }
 
 async function loadChanges() {
@@ -147,17 +154,6 @@ async function loadReplay(refresh) {
   catch (e) { put("replay-meta", "Błąd wczytywania odtworzenia."); }
 }
 
-// Ciepła woda ma własną stronę /cwu; stare linki #cwu przekierowują tam.
-if (location.hash === "#cwu") location.replace(`${window.APP_BASE}/cwu`);
-const tabs = [...document.querySelectorAll(".subtabs button")];
-function showTab(name) {
-  const tab = tabs.find(b => b.dataset.tab === name) || tabs[0];
-  tabs.forEach(b => b.setAttribute("aria-selected", String(b === tab)));
-  document.querySelectorAll(".subpane").forEach(p => { p.hidden = p.dataset.pane !== tab.dataset.tab; });
-}
-tabs.forEach(b => b.addEventListener("click", () => { history.replaceState(null, "", `#${b.dataset.tab}`); showTab(b.dataset.tab); }));
-window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
-showTab(location.hash.slice(1));
 const termInto = (id, key) => { const el = document.getElementById(id); if (el) el.innerHTML = HPC.term(key); };
 termInto("t-cop", "cop");
 
@@ -170,12 +166,5 @@ document.getElementById("replay-refresh")?.addEventListener("click", async () =>
   }, 10000);
 });
 
-document.getElementById("report-refresh")?.addEventListener("click", async () => {
-  await loadReport(true);
-  const timer = setInterval(async () => {
-    const p = await HPC.getJSON("/api/report");
-    renderReport(p);
-    if (!p.running) clearInterval(timer);
-  }, 10000);
-});
+document.getElementById("report-refresh")?.addEventListener("click", () => loadReport(true));
 loadReport(false); loadChanges(); loadCatalog(); loadReplay(false);

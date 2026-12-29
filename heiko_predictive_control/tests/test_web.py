@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from heiko_predictive_control import cop_trend, forecast_view
+from heiko_predictive_control import cop_trend, findings, forecast_view
 from heiko_predictive_control.main import _options_from_env
 from heiko_predictive_control import db as dbm
 from heiko_predictive_control import web
@@ -334,12 +334,13 @@ def test_dashboard_survives_unreadable_test_schedule(tmp_path):
 
 def test_dashboard_heiko_card_has_model_and_kpi_without_plan(tmp_path):
     html = _app_with_db(tmp_path, SETTINGS).test_client().get("/").get_data(as_text=True)
-    for element_id in ("heiko-kpi", "heiko-model", "hp-fuse", "hp-nodata"):
+    for element_id in ("heiko-kpi", "hp-fuse", "hp-nodata"):
         assert f'id="{element_id}"' in html
+    assert 'id="heiko-model"' not in html and "Model podłogówki" not in html    # przeniesione do Szczegółów
     for element_id in ("heiko-chart", "heiko-savings", "heiko-blocks"):
         assert f'id="{element_id}"' not in html
     assert "data-heiko-profile" not in html and "Plan poniżej" not in html
-    assert "Add-on zmienia nastawy pompy" in html and "poglądow" in html
+    assert "Add-on zmienia nastawy pompy" in html
     assert "steruje" not in html.split('data-card="loop_heiko"')[1].split("</section>")[0].replace("Grzaniem steruje pompa", "")
 
 
@@ -410,12 +411,79 @@ def _advisor_client(tmp_path, settings=None, states=None, compute=None):
     return app.test_client(), db_path
 
 
-def test_report_page_and_nav(tmp_path):
+SECTION_IDS = {                                   # sekcja /szczegoly → id, które muszą przetrwać przenosiny
+    "dom": "take-comfort chart-comfort take-energy chart-energy report-comfort report-peak-note chart-peak report-peak-class "
+           "report-energy an-balance an-rooms",
+    "pompa": "chart-hours report-hours t-cop chart-cop report-cop an-cop an-cond an-freq an-trend an-cycling an-pv report-p0",
+    "poddasze": "take-attic chart-attic attic-runs-tiles attic-runs",
+    "model": "an-floor take-model chart-model term-model chart-plan term-curve replay-refresh replay-meta replay-summary "
+             "replay-class replay-samples heiko-model",
+    "dane": "report-meta report-refresh report-ideas an-gaps report-own changes-summary changes-list catalog heiko-history "
+            "attic-history",
+}
+MAIN_TABS = [("", "Pulpit"), ("wnioski", "Wnioski"), ("advisor", "Doradca i testy"), ("koszty", "Koszty"),
+             ("szczegoly", "Szczegóły"), ("options", "Opcje")]
+
+
+def test_nav_has_six_tabs(tmp_path):
     client, _ = _advisor_client(tmp_path)
-    html = client.get("/report").get_data(as_text=True)
-    assert 'href="/report"' in html
-    assert all(f'data-tab="{t}"' in html for t in ("ogrzewanie", "energia", "pompa"))
-    assert 'data-tab="cwu"' not in html
+    html = client.get("/koszty").get_data(as_text=True)
+    nav = html.split('<div class="nav-links">')[1].split("</div>")[0]
+    assert re.findall(r'<a href="/([^"]*)"[^>]*>([^<]+)</a>', nav) == MAIN_TABS
+
+
+@pytest.mark.parametrize("path,tab,current", [("/advisor", "advisor", "/advisor"), ("/tests", "advisor", "/tests"),
+                                              ("/szczegoly", "szczegoly", "#dom"), ("/cwu", "szczegoly", "/cwu"),
+                                              ("/ogrzewanie", "szczegoly", "/ogrzewanie")])
+def test_subpages_mark_main_tab_and_submenu(tmp_path, path, tab, current):
+    client, _ = _advisor_client(tmp_path)
+    html = client.get(path, headers={"X-Ingress-Path": "/ingress/x"}).get_data(as_text=True)
+    assert f'href="/ingress/x/{tab}" class="active"' in html
+    sub = html.split('<nav class="subnav"')[1].split("</nav>")[0]
+    href = current if current.startswith("#") else f"/ingress/x{current}"
+    assert re.findall(r'<a href="([^"]*)"[^>]*aria-current="page"', sub) == [href]
+
+
+def test_submenu_entries(tmp_path):
+    client, _ = _advisor_client(tmp_path)
+    labels = lambda path: re.findall(r">([^<>]+)</a>", client.get(path).get_data(as_text=True)
+                                     .split('<nav class="subnav"')[1].split("</nav>")[0])
+    assert labels("/advisor") == ["Doradca", "Testy"]
+    assert labels("/cwu") == ["Dom", "Pompa", "Ciepła woda", "Przebiegi grzania", "Poddasze", "Model", "Dane i dziennik"]
+    assert 'href="/szczegoly#pompa"' in client.get("/cwu").get_data(as_text=True)
+    assert 'class="subnav"' not in client.get("/koszty").get_data(as_text=True)
+
+
+def test_szczegoly_has_every_moved_id_once_in_its_section(tmp_path):
+    client, _ = _advisor_client(tmp_path)
+    html = client.get("/szczegoly").get_data(as_text=True)
+    parts = re.split(r'<div class="subpane" id="(\w+)" data-pane="\1"', html)
+    panes = dict(zip(parts[1::2], parts[2::2]))
+    assert list(panes) == list(SECTION_IDS)
+    for section, ids in SECTION_IDS.items():
+        for element_id in ids.split():
+            assert html.count(f'id="{element_id}"') == 1, element_id
+            assert f'id="{element_id}"' in panes[section], element_id
+    for script in ("szczegoly.js", "statistics.js", "analizy.js", "report.js"):
+        assert f"static/{script}?v=" in html
+
+
+@pytest.mark.parametrize("path,section", [("/statistics", "dom"), ("/report", "dom"), ("/analizy", "pompa")])
+def test_old_addresses_redirect_under_ingress(tmp_path, path, section):
+    client, _ = _advisor_client(tmp_path)
+    resp = client.get(path, headers={"X-Ingress-Path": "/ingress/x"})
+    assert resp.status_code == 302 and resp.headers["Location"] == f"/ingress/x/szczegoly#{section}"
+
+
+def test_every_findings_link_hits_a_page_and_section(tmp_path):
+    client, _ = _advisor_client(tmp_path)
+    links = [link for _, link in [*findings.QUESTIONS.values(), *findings.ROWS.values()]]
+    for link in links:
+        path, _, section = link.partition("#")
+        resp = client.get(path)
+        assert resp.status_code == 200, link
+        if section:
+            assert f'id="{section}"' in resp.get_data(as_text=True), link
 
 
 def test_koszty_page_and_nav(tmp_path):
@@ -425,16 +493,6 @@ def test_koszty_page_and_nav(tmp_path):
     assert resp.status_code == 200
     assert 'href="/koszty" class="active"' in html
     assert all(i in html for i in ("k-presets", "k-from", "k-to", "k-group", "k-kpi", "k-chart", "k-zones", "static/koszty.js"))
-
-
-def test_analizy_page_and_nav(tmp_path):
-    client, _ = _advisor_client(tmp_path)
-    html = client.get("/analizy").get_data(as_text=True)
-    assert client.get("/analizy").status_code == 200
-    assert 'href="/analizy" class="active"' in html
-    assert all(f'id="{i}"' in html for i in ("an-cop", "an-cycling", "an-rooms", "an-dhw", "an-gaps", "an-refresh"))
-    assert "static/analizy.js" in html
-    assert 'href="/analizy"' in client.get("/report").get_data(as_text=True)
 
 
 def test_wnioski_page_and_nav(tmp_path):
@@ -453,9 +511,10 @@ def test_cwu_page_and_nav(tmp_path):
     assert resp.status_code == 200
     assert 'href="/cwu"' in html
     ids = ["cwu-tiles", "chart-runs-hour", "chart-duration", "chart-ah-value", "ah-verdict", "cwu-suggestions",
-           "dhw-cycles", "dhw-pick", "dhw-trace", "dhw-trace-note", "dhw-model", "dhw-model-chart", "dhw-ah-effect", "dhw-groups"]
+           "dhw-cycles", "dhw-pick", "dhw-trace", "dhw-trace-note", "dhw-model", "dhw-model-chart", "dhw-ah-effect", "dhw-groups",
+           "an-dhw"]
     assert all(f'id="{i}"' in html for i in ids)
-    assert "cwu.js" in html
+    assert "cwu.js" in html and "static/analizy.js?v=" in html
 
 
 def test_dhw_cycles_api_returns_24_hour_levels(tmp_path):
@@ -751,7 +810,8 @@ def _tests_client(tmp_path, monkeypatch, settings=None):
 def test_tests_page_and_nav(tmp_path, monkeypatch):
     client, _ = _tests_client(tmp_path, monkeypatch)
     html = client.get("/tests").get_data(as_text=True)
-    assert "Dziennik zapisów do pompy" in html and "static/tests.js?v=" in html and 'href="/tests" class="active"' in html
+    assert "Dziennik zapisów do pompy" in html and "static/tests.js?v=" in html and 'href="/advisor" class="active"' in html
+    assert 'href="/tests" aria-current="page"' in html
 
 
 def test_tests_api_blocked_without_master_switch(tmp_path, monkeypatch):
@@ -793,7 +853,7 @@ def test_dhw_cycles_api_returns_model_and_ah_effect_with_reasons(tmp_path):
 
 
 def test_shared_ui_assets_are_loaded_and_served_immutable(client):
-    html = client.get("/statistics").get_data(as_text=True)
+    html = client.get("/szczegoly").get_data(as_text=True)
     for asset in ("uplot.min.css", "uplot.min.js", "glossary.js", "ui.js"):
         assert f"/static/{asset}?v=" in html
         resp = client.get(f"/static/{asset}")

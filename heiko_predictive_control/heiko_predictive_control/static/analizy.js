@@ -1,4 +1,5 @@
-// Zakładka „Analizy”: GET /api/report → sekcje raportu (COP, taktowanie, pokoje, podłoga, budynek, PV, CWU) i luki danych. Tylko odczyt.
+// Sekcje raportu (COP, taktowanie, pokoje, podłoga, budynek, PV, CWU) i luki danych na „Szczegółach” i /cwu. Tylko odczyt.
+// Na „Szczegółach” raport pobiera report.js (zdarzenie hpc:report); na /cwu skrypt pobiera go sam.
 (() => {
 const esc = HPC.esc;
 // Wartość zaokrąglająca się do zera nie dostaje minusa („0,0”, nie „-0,0”).
@@ -212,10 +213,9 @@ window.HPC_ANALIZY = { renderCop, renderCond, renderFreq, renderTrend, renderCyc
 const $ = id => document.getElementById(id);
 function render(payload) {
   const r = payload.report;
-  $("an-meta").textContent = r
+  HPC.text("an-meta", r
     ? `Raport z ${r.created}${payload.running ? " · Liczenie w toku…" : ""}${payload.error ? ` · błąd: ${payload.error}` : ""}`
-    : (payload.running ? "Liczenie w toku…" : "Brak raportu — kliknij „Przelicz raport”.");
-  $("an-refresh").disabled = !!payload.running;
+    : (payload.running ? "Liczenie w toku…" : "Brak raportu — przeliczysz go w Szczegóły → Dane i dziennik."));
   const rep = r || {};
   HPC.put("an-cop", renderCop(rep.cop_curve));
   HPC.put("an-cond", renderCond(rep.cop_curve_cond));
@@ -229,15 +229,13 @@ function render(payload) {
   HPC.put("an-dhw", renderDhw(rep.dhw_loss));
   HPC.put("an-gaps", renderGaps(rep.data_gaps));
 }
-let timer = null;
-const poll = () => { if (timer) return; timer = setInterval(async () => { await load(false); }, 5000); };
-async function load(refresh) {
+async function load() {
   try {
-    const p = await HPC.getJSON(`/api/report${refresh ? "?refresh=1" : ""}`);
+    const p = await HPC.getJSON("/api/report");
     render(p);
-    if (p.running) poll(); else if (timer) { clearInterval(timer); timer = null; }
-  } catch (e) { $("an-meta").textContent = "Nie udało się pobrać raportu."; }
+    if (p.running) setTimeout(load, 5000);
+  } catch (e) { HPC.text("an-meta", "Nie udało się pobrać raportu."); }
 }
-$("an-refresh")?.addEventListener("click", () => load(true));
-load(false);
+if ($("report-meta")) document.addEventListener("hpc:report", ev => render(ev.detail));
+else load();
 })();

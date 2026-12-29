@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% from "_subnav.html" import subnav %}<!DOCTYPE html>
 <html lang="pl">
 <head>
 <meta charset="utf-8">
@@ -14,20 +14,16 @@
   <div class="nav-links">
     <a href="{{ base }}/" {% if active == 'dashboard' %}class="active"{% endif %}>Pulpit</a>
     <a href="{{ base }}/wnioski" {% if active == 'wnioski' %}class="active"{% endif %}>Wnioski</a>
-    <a href="{{ base }}/advisor" {% if active == 'advisor' %}class="active"{% endif %}>Doradca</a>
-    <a href="{{ base }}/tests" {% if active == 'tests' %}class="active"{% endif %}>Testy</a>
-    <a href="{{ base }}/statistics" {% if active == 'statistics' %}class="active"{% endif %}>Statystyki</a>
-    <a href="{{ base }}/cwu" {% if active == 'cwu' %}class="active"{% endif %}>Ciepła woda</a>
-    <a href="{{ base }}/ogrzewanie" {% if active == 'ogrzewanie' %}class="active"{% endif %}>Ogrzewanie</a>
+    <a href="{{ base }}/advisor" {% if active in ('advisor', 'tests') %}class="active"{% endif %}>Doradca i testy</a>
     <a href="{{ base }}/koszty" {% if active == 'koszty' %}class="active"{% endif %}>Koszty</a>
-    <a href="{{ base }}/report" {% if active == 'report' %}class="active"{% endif %}>Raport</a>
-    <a href="{{ base }}/analizy" {% if active == 'analizy' %}class="active"{% endif %}>Analizy</a>
+    <a href="{{ base }}/szczegoly" {% if active in ('szczegoly', 'cwu', 'ogrzewanie') %}class="active"{% endif %}>Szczegóły</a>
     <a href="{{ base }}/options" {% if active == 'options' %}class="active"{% endif %}>Opcje</a>
   </div>
   {% if tariff_source == 'stale' %}<span class="badge kind-eksperyment" id="tariff-fallback" title="Harmonogram taryfy z pv_roi jest starszy niż 3 h — obowiązuje ostatni znany">taryfa: dane nieaktualne od {{ tariff_stale_since }}</span>{% elif tariff_source == 'none' %}<span class="badge kind-eksperyment" id="tariff-fallback" title="Brak harmonogramu taryfy z pv_roi — koszty godzin bez danych nie są wyceniane">taryfa: brak danych z pv_roi</span>{% endif %}
   <span class="nav-version">v{{ version }}</span>
 </nav>
 <main class="main">
+{{ subnav(base, active) }}
 {% block content %}{% endblock %}
 </main>
 <script>window.APP_BASE = {{ base|tojson }};</script>

@@ -1,0 +1,20 @@
+{# Podmenu zakładek „Doradca i testy” oraz „Szczegóły”. Na /szczegoly sekcje to same kotwice (bez przeładowania). #}
+{% macro subnav(base, active) %}
+{% if active in ('advisor', 'tests') %}
+<nav class="subnav" aria-label="Doradca i testy">
+  <a href="{{ base }}/advisor"{% if active == 'advisor' %} aria-current="page"{% endif %}>Doradca</a>
+  <a href="{{ base }}/tests"{% if active == 'tests' %} aria-current="page"{% endif %}>Testy</a>
+</nav>
+{% elif active in ('szczegoly', 'cwu', 'ogrzewanie') %}
+{% set here = '' if active == 'szczegoly' else base ~ '/szczegoly' %}
+<nav class="subnav" aria-label="Szczegóły">
+  <a href="{{ here }}#dom" data-section="dom"{% if active == 'szczegoly' %} aria-current="page"{% endif %}>Dom</a>
+  <a href="{{ here }}#pompa" data-section="pompa">Pompa</a>
+  <a href="{{ base }}/cwu"{% if active == 'cwu' %} aria-current="page"{% endif %}>Ciepła woda</a>
+  <a href="{{ base }}/ogrzewanie"{% if active == 'ogrzewanie' %} aria-current="page"{% endif %}>Przebiegi grzania</a>
+  <a href="{{ here }}#poddasze" data-section="poddasze">Poddasze</a>
+  <a href="{{ here }}#model" data-section="model">Model</a>
+  <a href="{{ here }}#dane" data-section="dane">Dane i dziennik</a>
+</nav>
+{% endif %}
+{% endmacro %}

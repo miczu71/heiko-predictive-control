@@ -1,5 +1,5 @@
 """Flask web UI (ingress-safe: linki przez X-Ingress-Path, fetch-e w JS
-wyłącznie względne) — Pulpit / Statystyki / Opcje."""
+wyłącznie względne) — Pulpit / Szczegóły / Opcje."""
 from __future__ import annotations
 
 import json
@@ -11,7 +11,7 @@ from typing import Callable, Optional
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, redirect, render_template, request
 
 from . import (__version__, advisor, analysis, attic, attic_runs, catalog, comfort, costs, day_summary, dhw_cycles, dhw_eta, dhw_model, experiments, floor_learn,
                forecast_view, ha_client, heating_runs, layout, live, pump_errors, rooms, season, stats, tariff_feed, telemetry)
@@ -334,13 +334,19 @@ def create_app(db_path: str,
     def api_live():
         return jsonify(live_data(get_settings()))
 
-    @app.get("/statistics")
-    def page_statistics():
-        return render_template("statistics.html", base=base(), active="statistics")
+    @app.get("/szczegoly")
+    def page_szczegoly():
+        return render_template("szczegoly.html", base=base(), active="szczegoly")
 
+    # Stare adresy zakładek (linki, historia przeglądarki) → sekcje „Szczegółów”.
+    @app.get("/statistics")
     @app.get("/report")
-    def page_report():
-        return render_template("report.html", base=base(), active="report")
+    def page_old_dom():
+        return redirect(f"{base()}/szczegoly#dom")
+
+    @app.get("/analizy")
+    def page_old_analizy():
+        return redirect(f"{base()}/szczegoly#pompa")
 
     @app.get("/cwu")
     def page_cwu():
@@ -357,10 +363,6 @@ def create_app(db_path: str,
     @app.get("/wnioski")
     def page_wnioski():
         return render_template("wnioski.html", base=base(), active="wnioski")
-
-    @app.get("/analizy")
-    def page_analizy():
-        return render_template("analizy.html", base=base(), active="analizy")
 
     @app.get("/advisor")
     def page_advisor():

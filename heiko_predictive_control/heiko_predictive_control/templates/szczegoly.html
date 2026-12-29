@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}Szczegóły{% endblock %}
+{% block content %}
+<section class="stats report analizy stats-page">
+  <div class="page-head">
+    <h2>Szczegóły</h2>
+    <div class="range-switch" role="group" aria-label="Zakres czasu">
+      <button type="button" data-hours="24" aria-pressed="false">24 godz.</button>
+      <button type="button" data-hours="168" aria-pressed="true">7 dni</button>
+      <button type="button" data-hours="720" aria-pressed="false">30 dni</button>
+    </div>
+  </div>
+
+  <p class="sub" id="an-meta" aria-live="polite"></p>
+
+  <div class="subpane" id="dom" data-pane="dom">
+    <div class="chart-grid">
+      <div class="chart-block wide">
+        <h3>Czy w domu było ciepło?</h3>
+        <div id="take-comfort"></div>
+        <div class="chart" id="chart-comfort">ładowanie…</div>
+        <p class="how">Linia ciągła to średnia temperatura w pokojach dziennych, kropkowana — najzimniejszy pokój. Mają leżeć między przerywanymi liniami <em>cel</em> i <em>minimum</em>. Pogoda na zewnątrz ma własną skalę po prawej.</p>
+      </div>
+      <div class="chart-block wide">
+        <h3>Ile prądu bierze pompa i kiedy?</h3>
+        <div id="take-energy"></div>
+        <div class="chart" id="chart-energy">ładowanie…</div>
+        <p class="how">Słupek to prąd zużyty w danym czasie. Ceglana część to prąd z sieci w szczycie popołudniowym — im jej mniej, tym taniej. Górna, morska część to prąd z paneli i baterii; kroki sprzed wersji 0.15.0 nie mają tego podziału i liczą się jak z sieci.</p>
+      </div>
+    </div>
+
+    <h3>Komfort w strefie dziennej (sezon grzewczy)</h3>
+    <div id="report-comfort" class="history-table">—</div>
+
+    <h3>Zużycie energii i udział szczytu</h3>
+    <div id="report-peak-note"></div>
+    <figure class="plan-chart" id="chart-peak"></figure>
+    <div id="report-peak-class" class="history-table"></div>
+    <div id="report-energy" class="history-table">—</div>
+
+    <h3>Punkt równowagi budynku</h3>
+    <div id="an-balance"></div>
+
+    <h3>Pokoje</h3>
+    <div id="an-rooms"></div>
+  </div>
+
+  <div class="subpane" id="pompa" data-pane="pompa" hidden>
+    <h3>Praca pompy wg temperatury zewnętrznej</h3>
+    <figure class="plan-chart" id="chart-hours"></figure>
+    <div id="report-hours" class="history-table">—</div>
+
+    <h3>Sprawność (<span id="t-cop"></span>) wg temperatury zewnętrznej</h3>
+    <figure class="plan-chart" id="chart-cop"></figure>
+    <div id="report-cop" class="history-table">—</div>
+
+    <h3>COP</h3>
+    <div id="an-cop"></div>
+    <h3>COP a temperatura obiegu</h3>
+    <div id="an-cond"></div>
+    <h3>COP a częstotliwość sprężarki</h3>
+    <div id="an-freq"></div>
+    <h3>Degradacja COP i odszranianie</h3>
+    <div id="an-trend"></div>
+    <h3>Taktowanie podłogówki</h3>
+    <div id="an-cycling"></div>
+    <h3>PV i tania taryfa</h3>
+    <div id="an-pv"></div>
+
+    <h3>Pompa obiegowa P0: rozrzut temperatur pokoi w standby</h3>
+    <p class="sub">Miara testu P0: średnia różnica między najcieplejszą a najzimniejszą strefą dnia, tylko gdy pompa stoi w standby.</p>
+    <div id="report-p0" class="history-table">—</div>
+  </div>
+
+  <div class="subpane" id="poddasze" data-pane="poddasze" hidden>
+    <h3>Jak pracowała klimatyzacja na poddaszu?</h3>
+    <div id="take-attic"></div>
+    <div class="chart" id="chart-attic">ładowanie…</div>
+    <p class="chart-note">Linie to temperatura na poddaszu i nastawa klimatyzacji. Wypełnienie pokazuje moc, jaką klimatyzacja pobierała (skala po prawej).</p>
+
+    <h3>Runy klimatyzacji</h3>
+    <p class="sub">Run to ciągła praca klimatyzacji (przerwy do 10 min liczą się jako jeden run). Kafle: ostatnie 30 dni.</p>
+    <div id="attic-runs-tiles" class="cwu-tiles">ładowanie…</div>
+    <div id="attic-runs" class="history-table">ładowanie…</div>
+  </div>
+
+  <div class="subpane" id="model" data-pane="model" hidden>
+    <h3>Model podłogówki (poglądowo)</h3>
+    <div id="heiko-model">ładowanie…</div>
+
+    <h3>Trafność modelu podłogi</h3>
+    <div id="an-floor"></div>
+
+    <div class="chart-block">
+      <h3>Czy add-on dobrze przewiduje temperaturę?</h3>
+      <div id="take-model"></div>
+      <div class="chart" id="chart-model">ładowanie…</div>
+      <p class="how">Różnica między temperaturą zmierzoną a przewidzianą przez <span id="term-model"></span>. Blisko zera to dobrze; przerywane linie to ±0,5 °C.</p>
+    </div>
+    <details class="fold">
+      <summary>Temperatura wody a krzywa grzewcza (dla dociekliwych)</summary>
+      <div class="chart-block">
+        <div class="chart" id="chart-plan">ładowanie…</div>
+        <p class="how">Faktyczna temperatura wody w porównaniu z naturalną <span id="term-curve"></span> pompy.</p>
+      </div>
+    </details>
+
+    <h3>Odtworzenie zimy — co zaproponowałby Doradca</h3>
+    <p><button type="button" id="replay-refresh">Przelicz odtworzenie (kilka minut)</button></p>
+    <div id="replay-meta" class="sub">ładowanie…</div>
+    <div id="replay-summary" class="history-table"></div>
+    <div id="replay-class" class="history-table"></div>
+    <div id="replay-samples" class="history-table"></div>
+  </div>
+
+  <div class="subpane" id="dane" data-pane="dane" hidden>
+    <h3>Raport z danych</h3>
+    <p class="sub" id="report-meta" aria-live="polite">ładowanie…</p>
+    <p><button type="button" id="report-refresh">Przelicz raport (kilka minut)</button></p>
+
+    <h3>Wnioski i luki w danych</h3>
+    <div id="report-ideas">—</div>
+    <h3>Czego jeszcze brakuje</h3>
+    <div id="an-gaps"></div>
+
+    <h3>Własne dane add-onu (średnie na dobę)</h3>
+    <div id="report-own" class="history-table">—</div>
+
+    <h3>Zmiany parametrów pompy</h3>
+    <div id="changes-summary" class="history-table">ładowanie…</div>
+    <div id="changes-list" class="history-table"></div>
+
+    <h3>Katalog parametrów pompy</h3>
+    <div id="catalog" class="history-table">ładowanie…</div>
+
+    <details class="fold">
+      <summary>Dane szczegółowe — ostatnie cykle</summary>
+      <h4>Dom i ogrzewanie</h4>
+      <div id="heiko-history" class="history-table">ładowanie…</div>
+      <h4>Poddasze</h4>
+      <div id="attic-history" class="history-table">ładowanie…</div>
+    </details>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ base }}/static/szczegoly.js?v={{ version }}"></script>
+<script src="{{ base }}/static/statistics.js?v={{ version }}"></script>
+<script src="{{ base }}/static/analizy.js?v={{ version }}"></script>
+<script src="{{ base }}/static/report.js?v={{ version }}"></script>
+{% endblock %}

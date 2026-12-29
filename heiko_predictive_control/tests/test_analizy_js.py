@@ -1,4 +1,4 @@
-"""Zakładka Analizy (static/analizy.js): funkcje renderujące A–D i luki danych. Dane syntetyczne."""
+"""Sekcje raportu (static/analizy.js): funkcje renderujące A–D i luki danych. Dane syntetyczne."""
 import json
 import shutil
 import subprocess

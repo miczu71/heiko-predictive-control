@@ -344,11 +344,10 @@ body {
 .options input[type=checkbox] { display: inline-block; width: auto; margin-right: 8px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 @media (max-width: 480px) { .grid2 { grid-template-columns: 1fr; } }
-button[type=submit], #an-refresh {
+button[type=submit] {
   background: var(--accent); color: #fff; border: none; padding: 10px 20px;
   border-radius: 10px; font-size: 14px; cursor: pointer;
 }
-#an-refresh:disabled { opacity: .55; cursor: not-allowed; }
 #save-status { margin-left: 10px; color: var(--muted); font-size: 13px; }
 
 img { max-width: 100%; }
@@ -439,11 +438,13 @@ img { max-width: 100%; }
 .stats-page details.fold { margin-top: 20px; }
 .chart-block.wide { grid-column: 1 / -1; }
 
-/* ── Raport: podzakładki i wykresy słupkowe (0.14.0) ─────────────── */
-.subtabs { display: flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 8px 0 16px; width: fit-content; max-width: 100%; }
-.subtabs button { background: transparent; color: var(--muted); border: 0; padding: 8px 16px; font: inherit; font-size: 14px; cursor: pointer; }
-.subtabs button[aria-selected=true] { background: var(--accent); color: #fff; }
-.subtabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* ── Szczegóły: podmenu, sekcje i wykresy słupkowe ───────────────── */
+.subnav { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
+.subnav a { color: var(--muted); text-decoration: none; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+.subnav a[aria-current] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.subnav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.subpane { scroll-margin-top: 100vh; }                             /* zmiana #sekcji nie przewija poniżej podmenu */
+.range-switch[hidden] { display: none; }
 .subpane[hidden] { display: none; }
 .bar-fill { fill: var(--accent); }
 .bar-fill-2 { fill: var(--accent-light); stroke: var(--accent); stroke-width: 1; }

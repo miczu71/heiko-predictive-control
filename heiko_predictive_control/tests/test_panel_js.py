@@ -94,14 +94,40 @@ def test_costs_note_shows_sources_from_for_every_component():
 
 DASHBOARD = """
 ctx.fetch = async () => ({ ok: arg.ok, status: arg.ok ? 200 : 500, json: async () => arg.body });
-vm.runInContext("HPC.term = (k, t) => t;", ctx);
 el("hp-fuse").hidden = true; el("hp-nodata").hidden = true;
 run("dashboard.js");
 (async () => {
   for (let i = 0; i < 5; i++) await tick();
-  console.log(JSON.stringify({ model: el("heiko-model").innerHTML, kpi: el("heiko-kpi").innerHTML,
+  console.log(JSON.stringify({ kpi: el("heiko-kpi").innerHTML,
     fuseHidden: el("hp-fuse").hidden, fuse: el("hp-fuse").textContent, nodataHidden: el("hp-nodata").hidden,
     touched: Object.keys(els) }));
+})();
+"""
+
+# Strona Szczegóły: sekcje przełączane hashem i opis modelu podłogówki (przeniesiony z pulpitu).
+SECTIONS = """
+const panes = ["dom", "pompa", "poddasze", "model", "dane"].map(n => ({ dataset: { pane: n }, hidden: n !== "dom" }));
+const links = panes.map(p => ({ dataset: { section: p.dataset.pane }, current: null,
+  setAttribute(_, v) { this.current = v; }, removeAttribute() { this.current = null; } }));
+const range = { hidden: false }, shown = [];
+let onHash, replaced = null;
+ctx.document.querySelectorAll = sel => sel === ".subpane" ? panes : links;
+ctx.document.querySelector = () => range;
+ctx.document.dispatchEvent = e => shown.push(e.detail);
+ctx.CustomEvent = class { constructor(type, o) { this.detail = o.detail; } };
+ctx.location = { hash: arg.hash || "", replace: u => { replaced = u; } };
+ctx.window.APP_BASE = "/ingress/x";
+ctx.window.addEventListener = (type, fn) => { onHash = fn; };
+ctx.fetch = async () => ({ ok: arg.ok !== false, status: arg.ok === false ? 500 : 200, json: async () => arg.body });
+vm.runInContext("HPC.term = (k, t) => t; HPC.put = (id, m) => { document.getElementById(id).innerHTML = m; };", ctx);
+run("szczegoly.js");
+const state = () => ({ open: panes.filter(p => !p.hidden).map(p => p.dataset.pane), range: !range.hidden,
+  current: links.filter(a => a.current).map(a => a.dataset.section) });
+(async () => {
+  for (let i = 0; i < 5; i++) await tick();
+  const steps = [state()];
+  for (const h of arg.then || []) { ctx.location.hash = h; onHash(); steps.push(state()); }
+  console.log(JSON.stringify({ steps, shown, replaced, model: el("heiko-model").innerHTML }));
 })();
 """
 MODEL = {"source": "domyślny", "identified": False, "tau_h": 4, "c": 0.05, "g": 0.2, "e": 0.7}
@@ -111,12 +137,30 @@ PLAN_API = {"model": MODEL, "plan": None, "kpi": None, "kpi_baseline": None, "bo
 
 def test_dashboard_shows_load_error():
     out = node(DASHBOARD, {"ok": False, "body": {}})
-    assert "Błąd wczytywania" in out["model"] and "Błąd wczytywania" in out["kpi"]
+    assert "Błąd wczytywania" in out["kpi"]
 
 
-def test_dashboard_shows_missing_data_note_and_model():
+def test_dashboard_shows_missing_data_note():
     out = node(DASHBOARD, {"ok": True, "body": PLAN_API})
-    assert out["nodataHidden"] is False and out["fuseHidden"] is True and "domyślny" in out["model"]
+    assert out["nodataHidden"] is False and out["fuseHidden"] is True
+    assert "heiko-model" not in out["touched"]
+
+
+def test_szczegoly_model_description_and_load_error():
+    assert "domyślny" in node(SECTIONS, {"body": PLAN_API})["model"]
+    assert "Błąd wczytywania" in node(SECTIONS, {"ok": False, "body": {}})["model"]
+
+
+def test_szczegoly_sections_follow_hash_and_range_switch():
+    out = node(SECTIONS, {"body": PLAN_API, "then": ["#pompa", "#model", "#nieznana", "#dane", "#poddasze"]})
+    assert [(s["open"], s["current"], s["range"]) for s in out["steps"]] == [
+        ([n], [n], r) for n, r in (("dom", True), ("pompa", False), ("model", True), ("dom", True), ("dane", False),
+                                   ("poddasze", True))]
+    assert out["shown"] == ["dom", "pompa", "model", "dom", "dane", "poddasze"] and out["replaced"] is None
+
+
+def test_szczegoly_old_cwu_hash_goes_to_cwu_page():
+    assert node(SECTIONS, {"body": PLAN_API, "hash": "#cwu"})["replaced"] == "/ingress/x/cwu"
 
 
 def test_dashboard_fuse_warning_has_no_plan_wording():

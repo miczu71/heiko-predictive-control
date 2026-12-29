@@ -1,4 +1,4 @@
-// Statystyki: wykresy z /api/stats (agregacja po stronie serwera), wnioski liczone z danych, tabele zwinięte.
+// Szczegóły (Dom, Model, Poddasze, dziennik cykli): wykresy z /api/stats (agregacja po stronie serwera), wnioski liczone z danych, tabele zwinięte.
 (() => {
 const RANGE_KEY = "hpc_stats_hours";
 const LABEL = { 24: "ostatnich 24 godzin", 168: "ostatnich 7 dni", 720: "ostatnich 30 dni" };
@@ -27,8 +27,7 @@ function heikoNotes(d) {
       (s.model_within_half_deg_pct >= 80 ? "To dobry wynik." : "Poniżej 80% — przewidywania warto traktować ostrożnie."));
 }
 
-function renderHeiko(d) {
-  heikoNotes(d);
+function drawComfort(d) {
   const t = d.t, n = t.length, s = d.series, m = d.meta;
   // Tła komfortu: poniżej minimum zimno, między minimum a celem ostrzeżenie, powyżej celu w porządku.
   const minC = m.room_min_c, celC = m.target_c;
@@ -38,6 +37,11 @@ function renderHeiko(d) {
     series: [{ label: "Średnia w pokojach", color: "--chart-avg" }, { label: "Najzimniejszy pokój", color: "--chart-cold", dash: [2, 3] },
       { label: "Cel", color: "--chart-target", dash: [6, 4], width: 1 }, { label: "Minimum", color: "--chart-min", dash: [6, 4], width: 1 },
       { label: "Na zewnątrz", color: "--chart-out", y2: true, width: 1.5, fill: true, gradient: true }] });
+  drawEnergy(d);
+}
+
+function drawEnergy(d) {
+  const t = d.t, s = d.series;
   // Słupki nakładane: najwyższy (całość) pod spodem, na nim sieć, na wierzchu tania taryfa — trzy pasy.
   const sum = (...cols) => cols[0].map((_, i) => cols.every(c => c[i] === null) ? null : cols.reduce((a, c) => a + (c[i] || 0), 0));
   const grid = sum(s.energy_offpeak_kwh, s.energy_peak_kwh), total = sum(grid, s.energy_own_kwh);
@@ -45,6 +49,10 @@ function renderHeiko(d) {
     series: [{ label: "Z paneli i baterii", color: "--chart-out", kind: "bars", shown: s.energy_own_kwh },
       { label: "Z sieci, szczyt popołudniowy", color: "--peak", kind: "bars", shown: s.energy_peak_kwh },
       { label: "Z sieci, poza szczytem popołudniowym", color: "--accent", kind: "bars", shown: s.energy_offpeak_kwh }] });
+}
+
+function drawModel(d) {
+  const t = d.t, n = t.length, s = d.series;
   HPC.chart($("chart-model"), { unit: "°C (zmierzone − przewidziane)", data: [t, s.model_err_c, flat(n, 0.5), flat(n, -0.5)],
     yRange: (u, lo, hi) => [Math.min(lo, -1), Math.max(hi, 1)],
     series: [{ label: "Błąd modelu", color: "--accent" }, { label: "+0,5", color: "--muted", dash: [6, 4], width: 1 }, { label: "−0,5", color: "--muted", dash: [6, 4], width: 1 }] });
@@ -52,11 +60,14 @@ function renderHeiko(d) {
     series: [{ label: "Krzywa pompy", color: "--muted", dash: [6, 4] }, { label: "Woda faktycznie", color: "--chart-out", width: 1.5 }] });
 }
 
-function renderAttic(d) {
+function atticNote(d) {
   const s = d.summary, span = LABEL[d.hours];
   note("take-attic", !s ? `Brak danych z ${span}.` :
     `Z ${span}: średnio ${num(s.avg_indoor_c)} °C, klimatyzacja pracowała ${num(s.ac_on_h)} godz. i zużyła ${kwh(s.energy_kwh)} kWh (ok. ${zl(s.cost_pln)} zł).` +
     (s.window_open_h > 0 ? ` Okno było otwarte ${num(s.window_open_h)} godz.` : ""));
+}
+
+function drawAttic(d) {
   HPC.chart($("chart-attic"), { unit: "°C", unit2: "moc, W", data: [d.t, d.series.indoor_c, d.series.setpoint_c, d.series.power_w],
     series: [{ label: "Temperatura na poddaszu", color: "--accent" }, { label: "Nastawa klimatyzacji", color: "--muted", dash: [6, 4] },
       { label: "Pobór mocy", color: "--chart-out", y2: true, kind: "step", fill: true, width: 1 }] });
@@ -105,6 +116,16 @@ async function renderRuns() {
   } catch (e) { $("attic-runs").textContent = "Błąd wczytywania runów klimatyzacji."; }
 }
 
+// Rysujemy tylko otwartą sekcję: uPlot w ukrytym panelu dostałby zerową szerokość.
+let latest = null;
+function draw() {
+  if (!latest) return;
+  const [h, a] = latest;
+  if (!$("dom").hidden) drawComfort(h);
+  if (!$("model").hidden) drawModel(h);
+  if (!$("poddasze").hidden) drawAttic(a);
+}
+
 let loadSeq = 0;
 async function load() {
   const seq = ++loadSeq;                                        // szybkie przełączanie zakresu: liczy się tylko ostatnie żądanie
@@ -112,8 +133,10 @@ async function load() {
   try {
     const [h, a] = await Promise.all([HPC.getJSON(`/api/stats/heiko?hours=${hours}`), HPC.getJSON(`/api/stats/attic?hours=${hours}`)]);
     if (seq !== loadSeq) return;
-    renderHeiko(h);
-    renderAttic(a);
+    latest = [h, a];
+    heikoNotes(h);
+    atticNote(a);
+    draw();
   } catch (e) { $("chart-comfort").textContent = "Błąd wczytywania statystyk."; }
 }
 
@@ -126,6 +149,7 @@ document.querySelector(".range-switch").addEventListener("click", ev => {
   try { localStorage.setItem(RANGE_KEY, String(hours)); } catch (e) { /* brak pamięci przeglądarki — zakres po prostu nie zostanie zapamiętany */ }
   load();
 });
+document.addEventListener("hpc:section", draw);
 load();
 renderTables();
 renderRuns();

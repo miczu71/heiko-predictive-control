@@ -18,6 +18,10 @@
 
   <section id="cwu-suggestions" hidden></section>
 
+  <h3>Straty zasobnika</h3>
+  <p class="sub" id="an-meta" aria-live="polite"></p>
+  <div id="an-dhw"></div>
+
   <h3>Cykle CWU</h3>
   <p class="sub">„Konfiguracja” to ustawienia slotów 49, 50 i 52 w chwili startu cyklu; „?” = sprzed dziennika zmian (od 26.09).</p>
   <div id="dhw-cycles" class="history-table"></div>
@@ -46,4 +50,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ base }}/static/cwu.js?v={{ version }}"></script>
+<script src="{{ base }}/static/analizy.js?v={{ version }}"></script>
 {% endblock %}
