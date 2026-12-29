@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.41.0] - 2026-12-29 — Strona „Wnioski” i 6 zakładek
+
+### Panel
+- Dodane (Added): strona „Wnioski” — odpowiedzi na pytania domownika (czy coś zrobić, czy jest ciepło, ile kosztuje sezon, jak dom traci ciepło, jak pracuje pompa, co się opłaca, czy wierzyć prognozom). Każda ma pewność słowem („zmierzone”, „dość pewne”, „nie wiadomo”), dowód pod „Dlaczego?” i link do pełnej analizy.
+- Zmienione (Changed): 6 zakładek zamiast 10: Pulpit, Wnioski, Doradca i testy, Koszty, Szczegóły, Opcje. „Raport”, „Analizy” i „Statystyki” to teraz sekcje „Szczegółów” (Dom, Pompa, Poddasze, Model, Dane i dziennik). Stare adresy przekierowują; żadna tabela ani wykres nie zniknęły.
+- Dodane (Added): porównanie rok do roku z modelem pogody (kWh przy tegorocznych temperaturach wg prostej z zeszłej zimy), obok porównania na stopniodzień i bez korekty.
+
+### Liczby
+- Naprawione (Fixed): koszt i dług cieplny w skutkach przesunięcia krzywej liczone po tej samej cenie.
+- Zmienione (Changed): zużycie w teście pompy obiegowej (P0) jest korygowane o pogodę; pewność „wysoka” wymaga co najmniej 6 dób na wariant. Wbudowany test daje 3 doby na wariant, więc jego pewność to „niska”.
+- Zmienione (Changed): słownik i pulpit nie nazywają modelu wiarygodnym na podstawie błędu 15-minutowego.
+
+### Raport
+- Dodane (Added): raport przelicza się co noc o 04:50 (dotąd tylko przyciskiem). Gdy statystyki długoterminowe z HA są niedostępne, zostaje poprzedni pełny raport, a „Wnioski” mówią o nieudanym liczeniu.
+
+Encje MQTT, usługi i opcje bez zmian. Nowy odczyt API: `GET /api/findings`. Do pompy zapisuje tylko to, co dotąd.
+
 ## [0.40.1] - 2026-12-25 — Poprawki panelu
 
 - Naprawione (Fixed): przycisk „Usuń” przy definicjach testów był nieczytelny (czerwony tekst na czerwonym tle); także po pierwszym kliknięciu („Na pewno usunąć?”).

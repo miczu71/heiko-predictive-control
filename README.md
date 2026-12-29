@@ -31,6 +31,11 @@ Pętla B ma dwa profile — **Komfort** i **Ekonomia**. Każda pętla ma niezale
 sezonowy — wyłączony gasi zapis do encji, add-on dalej zbiera dane (pętla B pokazuje dry-run,
 czyli co by ustawiła).
 
+## Panel (0.41.0)
+
+Zakładki: **Pulpit**, **Wnioski** (odpowiedzi prostym językiem z pewnością, `GET /api/findings`), **Doradca i testy**,
+**Koszty**, **Szczegóły** (Dom, Pompa, Ciepła woda, Przebiegi grzania, Poddasze, Model, Dane i dziennik), **Opcje**.
+
 ## Doradca — dane i katalog (0.8.0), propozycje bez zapisu (0.9.0)
 
 Kierunek pętli A: **doradca z zatwierdzaniem** — add-on analizuje dane i parametry pompy, a zmiany
@@ -45,13 +50,13 @@ fundament, **bez żadnego zapisu do pompy**:
   bez zmiany wartości) nie jest zmianą; szybkie przełączenie tam i z powrotem w jednym cyklu daje dwa wpisy
   (wg historii recordera HA).
 - **Dobowe streszczenia** pracy: sprężarka, cykle CWU, grzałki, pompa obiegowa, energia szczyt/poza szczytem.
-- **Raport** (zakładka „Raport”): komfort, energia i udział szczytu, praca pompy wg temperatury,
+- **Raport** (sekcje „Szczegółów”; przelicza się co noc): komfort, energia i udział szczytu, praca pompy wg temperatury,
   COP, hipotezy i luki w danych.
 - **Propozycje (0.9.0, D2)** — zakładka „Doradca”: analizatory krzywej (eksperyment ±1 przy zapasie komfortu),
   CWU (histereza, wskazówka o porze względem taryfy) i anomalii (alerty). Obie soczewki, Komfort i Oszczędność,
   liczone obok siebie; wyróżniona soczewka decyduje o powiadomieniach. **„Zatwierdź” zapisuje decyzję; do pompy
   trafia tylko zatwierdzony slot 52.** Ta sama propozycja się odświeża, nie dubluje;
-  przy zatwierdzeniu analiza jest liczona ponownie. Odtworzenie zimy w „Raporcie” pokazuje, co analizator krzywej
+  przy zatwierdzeniu analiza jest liczona ponownie. Odtworzenie zimy w „Szczegółach → Model” pokazuje, co analizator krzywej
   zaproponowałby w zeszłym sezonie.
 - **Minimum komfortu z wybranych pokoi (0.9.0)** — w Opcjach wybierasz, które strefy dzienne liczą się do minimum
   (bezpiecznik, alarm, ocena propozycji); średnia stref zawsze ze wszystkich.
@@ -68,7 +73,7 @@ fundament, **bez żadnego zapisu do pompy**:
 
 ### Cykle CWU i grzałka AH (0.10.0, A2) — dziennik, zero propozycji
 
-Zakładka „Raport” ma dziennik każdego cyklu CWU (`working_mode` w trybie CWU): cel, woda na starcie i w minucie 19,
+Strona „Ciepła woda” ma dziennik każdego cyklu CWU (`working_mode` w trybie CWU): cel, woda na starcie i w minucie 19,
 deficyt, minuta i minuty pracy grzałki AH, kWh i koszt PLN z fazy C licznika pompy oraz konfiguracja slotów **49/50/52**
 w chwili startu cyklu (z dziennika zmian, `docs/PLAN…` w prywatnym repo `/config`). Recorder HA trzyma tylko ~7 dni —
 dziennik cykli jest zapisywany trwale w bazie add-onu (`GET /api/dhw_cycles`), z automatycznym uzupełnieniem brakujących
