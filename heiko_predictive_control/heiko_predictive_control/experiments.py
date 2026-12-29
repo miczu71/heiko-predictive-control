@@ -479,13 +479,20 @@ def _balance(conn) -> dict | None:
     return (analysis.load_report(conn) or {}).get("balance")
 
 
-def _history_row(conn, settings: dict, row) -> dict:
+def last_done(conn, kind: str) -> dict | None:
+    """Ostatni zakończony test danego rodzaju — wspólny dla Doradcy i Wniosków."""
+    row = conn.execute("SELECT ended, result FROM tests WHERE kind = ? AND status = ? ORDER BY id DESC LIMIT 1",
+                       (kind, DONE)).fetchone()
+    return None if row is None else {"ended": row["ended"], "result": json.loads(row["result"] or "{}")}
+
+
+def _history_row(conn, settings: dict, row, balance: dict | None) -> dict:
     """Wiersz historii z opisem słownym wyniku (liczonym przy odczycie, więc także dla starych testów)."""
     from .testkit import engine
     from .testkit.p0_weather import p0_weather_adjust
     out = _as_dict(conn, row)
     if (out.get("result") or {}).get("variants"):      # test P0: korekta pogodowa obok zapisanego wyniku
-        out["weather_adjust"] = p0_weather_adjust(out["result"], _balance(conn))
+        out["weather_adjust"] = p0_weather_adjust(out["result"], balance)
     try:
         out["explanation"] = engine.explain(engine.frozen_def(row), out.get("result") or {}, settings)
     except Exception:                                  # nietypowy stary wynik nie może wyłożyć zakładki
@@ -521,11 +528,12 @@ def overview(conn, settings: dict, now: datetime, get_state, get_numeric, is_wor
     kinds.sort(key=lambda k: k["passed"] is not None)          # wykonane na koniec (sortowanie stabilne)
     history = conn.execute("SELECT * FROM tests ORDER BY id DESC LIMIT 20").fetchall()
     writes = conn.execute("SELECT * FROM pump_writes ORDER BY id DESC LIMIT 30").fetchall()
+    balance = _balance(conn)
     return {"enabled": bool(settings.get("heiko_enabled")), "shift": shift, "curve_on": curve_on,
             "p0": list(p0) if p0 else None,
             "entity": curve_shift_entity(settings), "kinds": kinds, "abort_conditions": ABORT_CONDITIONS,
             "confirm_min": CONFIRM_MIN, "active": _as_dict(conn, running) if running else None,
-            "history": [_history_row(conn, settings, r) for r in history], "writes": [dict(r) for r in writes]}
+            "history": [_history_row(conn, settings, r, balance) for r in history], "writes": [dict(r) for r in writes]}
 
 
 def start(conn, settings: dict, kind_key: str, now: datetime, get_state, get_numeric, is_workday) -> dict:

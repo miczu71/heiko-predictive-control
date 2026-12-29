@@ -45,8 +45,7 @@ function renderReport(payload) {
   meta.textContent = `Policzony ${r.created} · sezon ${r.window.start} – ${r.window.end}` +
     (payload.running ? " · trwa przeliczanie…" : "") + (payload.error ? ` · błąd: ${payload.error}` : "");
   put("report-ideas",
-    `<h4>Hipotezy do sprawdzenia (to nie są propozycje zmian)</h4><ul>${(r.ideas || []).map(i => `<li>${esc(i)}</li>`).join("") || "<li>brak</li>"}</ul>` +
-    `<h4>Czego brakuje w danych</h4><ul>${(r.data_gaps || []).map(i => `<li>${esc(i)}</li>`).join("")}</ul>`);
+    `<h4>Hipotezy do sprawdzenia (to nie są propozycje zmian)</h4><ul>${(r.ideas || []).map(i => `<li>${esc(i)}</li>`).join("") || "<li>brak</li>"}</ul>`);
   const c = r.comfort;
   put("report-comfort", !c ? "Brak danych." :
     `<p class="sub">Cel ${c.target}°C, pasmo dzień ±${c.band_day} / noc ±${c.band_night}, minimum pokoju ${c.room_min}°C · ${c.hours} godz. · ` +

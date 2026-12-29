@@ -134,8 +134,7 @@ def dhw_peak_share(conn, now: datetime, days: int = DHW_PEAK_DAYS,
 def p0_inputs(conn, now: datetime) -> tuple[dict | None, float | None, bool, bool]:
     """(ostatni werdykt testu p0_ab, średnia temp. zewn. z 3 dób, czy test p0_ab można proponować,
     czy propozycje zmiany P0 są wyciszone po odrzuceniu)."""
-    row = conn.execute("SELECT result FROM tests WHERE kind = 'p0_ab' AND status = 'zakończony' ORDER BY id DESC LIMIT 1").fetchone()
-    result = json.loads(row["result"]) if row and row["result"] else {}
+    result = (experiments.last_done(conn, "p0_ab") or {}).get("result") or {}
     verdict = None
     if result.get("verdict"):
         from .testkit.p0_weather import p0_weather_adjust

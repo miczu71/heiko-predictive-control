@@ -19,7 +19,7 @@ function showSection(hash) {
 
 function renderModel(data) {
   const m = data.model, boot = data.bootstrap, refit = data.refit;
-  const num = (v, d = 2) => (v == null ? "—" : Number(v).toFixed(d).replace(".", ","));
+  const num = HPC.nf;
   const bootTxt = boot ? `${boot.ok ? "udany" : "nieudany"} — ${esc(boot.reason)}` : "jeszcze nie próbowany";
   const refitTxt = refit ? `${esc(refit.at.slice(0, 16).replace("T", " "))}: ${esc(refit.reason)}` : "jeszcze nie było";
   return `<dl class="kv">
@@ -47,5 +47,5 @@ if (location.hash === "#cwu") location.replace(`${window.APP_BASE}/cwu`);
 window.addEventListener("hashchange", () => showSection(location.hash.slice(1)));
 showSection(location.hash.slice(1));
 loadModel();
-setInterval(loadModel, 60_000);
+setInterval(() => { if (!document.hidden) loadModel(); }, 60_000);
 })();

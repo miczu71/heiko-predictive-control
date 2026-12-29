@@ -433,7 +433,6 @@ img { max-width: 100%; }
 .page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
 .stats-page h3 { font-size: 15px; margin: 28px 0 2px; }
 .chart-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 0 28px; }
-.chart-block h4 { font-size: 14px; margin: 18px 0 2px; }
 .chart-block .how { color: var(--muted); font-size: 12px; margin: 2px 0 0; max-width: 70ch; }
 .stats-page details.fold { margin-top: 20px; }
 .chart-block.wide { grid-column: 1 / -1; }

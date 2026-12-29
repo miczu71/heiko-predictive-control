@@ -132,6 +132,12 @@ def _primary_paragraphs(defn: dict, info: dict, arms: dict, verdict: dict) -> li
     return out
 
 
+def differs(va: float, vb: float, tolerance: tuple[float, float]) -> bool:
+    """Czy różnica miary wychodzi poza próg z `INFO` (bezwzględny albo względny)."""
+    abs_tol, rel_tol = tolerance
+    return abs(va - vb) > max(abs_tol, rel_tol * max(abs(va), abs(vb))) + 1e-9
+
+
 def _other_measures(defn: dict, info: dict, arms: dict, winner: str | None) -> tuple[str, list[str]]:
     """(akapit o pozostałych miarach, zastrzeżenia: miary przeczące zwycięzcy)."""
     a, b = sorted(arms)
@@ -143,11 +149,10 @@ def _other_measures(defn: dict, info: dict, arms: dict, winner: str | None) -> t
         va, vb = _value(arms, a, name), _value(arms, b, name)
         if va is None or vb is None:
             continue
-        label, unit, better, (abs_tol, rel_tol) = info[name]
+        label, unit, better, tolerance = info[name]
         fact = f"{label}: {a} {_with_unit(va, unit)}, {b} {_with_unit(vb, unit)}"
-        diff = abs(va - vb)
         if better is not None:
-            if diff <= max(abs_tol, rel_tol * max(abs(va), abs(vb))) + 1e-9:
+            if not differs(va, vb, tolerance):
                 fact += " (bez istotnej różnicy)"
             else:
                 best = a if (va < vb) == (better == "lower") else b

@@ -5,12 +5,11 @@ i planu. `level`: "measured" (z licznika / czujnika) | "likely" (szacunek) | "un
 | None (wniosek bez oceny pewności). Awaria jednego źródła psuje tylko wnioski, które go potrzebują."""
 from __future__ import annotations
 
-import json
 import logging
 from datetime import datetime
 
 from . import advisor, analysis, cwu_peak_view, experiments, floor_model, kpi, season
-from .testkit.explain import INFO
+from .testkit.explain import INFO, differs
 from .testkit.p0_weather import HIGH_CONF_MIN_DAYS, p0_weather_adjust
 
 logger = logging.getLogger(__name__)
@@ -71,8 +70,8 @@ def _signed(v, digits: int = 1) -> str:
     return ("+" if round(v, digits) > 0 else "") + _num(v, digits)
 
 
-def _temp(v) -> str:
-    return f"{_num(v)}°C"
+def _temp(v, digits: int = 1) -> str:
+    return f"{_num(v, digits)}°C"
 
 
 def _day(iso: str) -> str:
@@ -269,8 +268,8 @@ def _model(report, plan) -> dict:
     if not h6:
         return _finding("model", "Brakuje prognoz spoza okresu dopasowania, żeby ocenić model.", "unknown", as_of,
                         caveat=caveat)
-    facts = [("Błąd prognozy na 6 godz.", _temp_fine(h6["rmse"])),
-             ("Błąd przy założeniu „bez zmian”", _temp_fine(h6["persist"])),
+    facts = [("Błąd prognozy na 6 godz.", _temp(h6["rmse"], 2)),
+             ("Błąd przy założeniu „bez zmian”", _temp(h6["persist"], 2)),
              ("Dób sprawdzonych", str(oos.get("days")))]
     if h6["rmse"] >= h6["persist"]:
         answer, level = ("Jeszcze nie — prognoza na 6 godz. nie jest lepsza niż założenie, że temperatura się nie zmieni.",
@@ -279,12 +278,8 @@ def _model(report, plan) -> dict:
         answer, level = (f"Jeszcze nie wiadomo — brakuje dób do sprawdzenia (jest {oos.get('days')}, potrzeba "
                          f"{analysis.COND_MIN_DAYS}).", "unknown")
     else:
-        answer, level = f"W miarę tak — prognoza na 6 godz. myli się typowo o {_temp_fine(h6['rmse'])}.", "likely"
+        answer, level = f"W miarę tak — prognoza na 6 godz. myli się typowo o {_temp(h6['rmse'], 2)}.", "likely"
     return _finding("model", answer, level, as_of, facts, caveat)
-
-
-def _temp_fine(v) -> str:
-    return f"{_num(v, 2)}°C"
 
 
 # ── co się opłaca ────────────────────────────────────────────────────────
@@ -349,8 +344,7 @@ def _conflict(result: dict) -> bool:
         va, vb = (((arms[x].get("measures") or {}).get(name) or {}).get("value") for x in (a, b))
         if va is None or vb is None:
             continue
-        abs_tol, rel_tol = INFO[name][3]
-        if abs(va - vb) > max(abs_tol, rel_tol * max(abs(va), abs(vb))):
+        if differs(va, vb, INFO[name][3]):
             sides.add(va < vb)
     return len(sides) == 2
 
@@ -419,12 +413,6 @@ def _worth(now: datetime, rows: list[dict]) -> dict:
 
 # ── źródła domyślne ──────────────────────────────────────────────────────
 
-def _last_test(conn, kind: str) -> dict | None:
-    row = conn.execute("SELECT ended, result FROM tests WHERE kind = ? AND status = ? ORDER BY id DESC LIMIT 1",
-                       (kind, experiments.DONE)).fetchone()
-    return None if row is None else {"ended": row["ended"], "result": json.loads(row["result"] or "{}")}
-
-
 def _pending(conn, now: datetime) -> list[dict]:
     return advisor.list_proposals(conn, now)["pending"]
 
@@ -436,7 +424,7 @@ def _plan(conn, settings: dict) -> dict:
 
 
 def build(conn, settings: dict, now: datetime, *, season_build=season.build, load_report=analysis.load_report,
-          recent_kpi=kpi.recent_kpi, cwu_build=cwu_peak_view.build, last_test=_last_test, pending=_pending,
+          recent_kpi=kpi.recent_kpi, cwu_build=cwu_peak_view.build, last_test=experiments.last_done, pending=_pending,
           running_test=experiments.running_test, plan=_plan) -> dict:
     """`{findings, generated}`. `now` ze strefą; widoki liczące na czasie lokalnym dostają go bez niej."""
     local = now.replace(tzinfo=None)
@@ -453,10 +441,9 @@ def build(conn, settings: dict, now: datetime, *, season_build=season.build, loa
     def safe(name: str, fn, fallback):
         try:
             return fn()
-        except _Unreadable:                                  # źródło zalogowane już w `_read`
-            return fallback()
-        except Exception:
-            logger.warning("Wnioski: „%s” nie dał się złożyć", name, exc_info=True)
+        except Exception as exc:
+            if not isinstance(exc, _Unreadable):             # źródło zalogowane już w `_read`
+                logger.warning("Wnioski: „%s” nie dał się złożyć", name, exc_info=True)
             return fallback()
 
     def finding(key: str, fn):
