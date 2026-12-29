@@ -18,6 +18,7 @@ from datetime import datetime, time, timedelta
 
 from . import catalog, comfort, db as dbm, floor_learn, g13_peak, ha_client, live, summaries, tariff_feed, vacation
 from .cycle import curve_shift_entity
+from .testkit.p0_weather import HIGH_CONF_MIN_DAYS
 
 logger = logging.getLogger(__name__)
 
@@ -131,7 +132,8 @@ KINDS = {k.key: k for k in (
          "wyjściowej). Mierzy, czy 5/5 wyrównuje temperatury pokoi i ile kosztuje. Zapisuje tylko te dwie pary; "
          "start dopiero po teście „Bezwładność −1”.",
          f"werdykt: 5/5 wygrywa, gdy średni rozrzut stref w standby jest niższy o ≥ {P0_MIN_GAIN_C:g}°C, a średnia stref nie "
-         f"spada; wynik z kWh/dobę i pewnością (niska, gdy średnia temp. zewn. wariantów różni się > {P0_WEATHER_BAND_C:g}°C)",
+         f"spada; wynik z kWh/dobę i pewnością (niska, gdy średnia temp. zewn. wariantów różni się > {P0_WEATHER_BAND_C:g}°C albo dób na wariant jest "
+         f"mniej niż {HIGH_CONF_MIN_DAYS} — ten test daje {P0_DAYS // 2})",
          target="p0"),
 )}
 

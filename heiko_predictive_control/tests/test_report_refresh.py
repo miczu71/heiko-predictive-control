@@ -34,6 +34,13 @@ def test_refresh_saves_report(connect):
     assert analysis.report_state == {"running": False, "error": None}
 
 
+def test_refresh_without_statistics_keeps_full_report(connect):
+    full = {**REPORT, "comfort": None}
+    analysis.refresh_report(connect, lambda: {}, compute=lambda c, s, now: full)
+    analysis.refresh_report(connect, lambda: {}, compute=lambda c, s, now: REPORT)
+    assert _stored(connect) == full and "niedostępne" in analysis.report_state["error"]
+
+
 def test_second_parallel_refresh_does_not_start(connect):
     entered, release, calls = threading.Event(), threading.Event(), []
 

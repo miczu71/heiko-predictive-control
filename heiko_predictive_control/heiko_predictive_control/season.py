@@ -168,14 +168,17 @@ def build(conn, settings: dict, now: datetime, today_fn: Callable[[], dict] | No
     energy = settings.get("pump_energy_entity", "")
     if not energy:
         out["forecast_reason"] = "Brak licznika energii pompy (pump_energy_entity) w konfiguracji."
+        out["source_error"] = True
         return out
     if not outdoor:
         out["forecast_reason"] = "Brak czujnika temperatury zewnętrznej w konfiguracji."
+        out["source_error"] = True
         return out
     lts_start = datetime.combine(_year_back(start), datetime.min.time(), tz)
     stats = get_statistics([outdoor, energy], lts_start.isoformat(), now.isoformat(), period="day")
     if stats is None:
         out["forecast_reason"] = "Statystyki długoterminowe z HA są niedostępne."
+        out["source_error"] = True
         return out
     temps = _by_day(stats.get(outdoor, []), "mean", tz)
     out["forecast"], out["forecast_reason"] = _forecast(report["buckets"], temps, today, end, data_from)

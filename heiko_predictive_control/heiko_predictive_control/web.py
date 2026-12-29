@@ -342,7 +342,7 @@ def create_app(db_path: str,
     @app.get("/statistics")
     @app.get("/report")
     def page_old_dom():
-        return redirect(f"{base()}/szczegoly#dom")
+        return redirect(f"{base()}/szczegoly")        # bez fragmentu: zostaje ten ze starego adresu
 
     @app.get("/analizy")
     def page_old_analizy():

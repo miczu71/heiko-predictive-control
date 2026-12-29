@@ -468,11 +468,11 @@ def test_szczegoly_has_every_moved_id_once_in_its_section(tmp_path):
         assert f"static/{script}?v=" in html
 
 
-@pytest.mark.parametrize("path,section", [("/statistics", "dom"), ("/report", "dom"), ("/analizy", "pompa")])
+@pytest.mark.parametrize("path,section", [("/statistics", ""), ("/report", ""), ("/analizy", "#pompa")])
 def test_old_addresses_redirect_under_ingress(tmp_path, path, section):
     client, _ = _advisor_client(tmp_path)
     resp = client.get(path, headers={"X-Ingress-Path": "/ingress/x"})
-    assert resp.status_code == 302 and resp.headers["Location"] == f"/ingress/x/szczegoly#{section}"
+    assert resp.status_code == 302 and resp.headers["Location"] == f"/ingress/x/szczegoly{section}"
 
 
 def test_every_findings_link_hits_a_page_and_section(tmp_path):

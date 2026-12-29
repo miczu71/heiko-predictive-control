@@ -64,7 +64,8 @@ def build(**over):
 
     out = findings.build(None, {}, NOW, season_build=source("season"), load_report=source("report"),
                          recent_kpi=source("kpi"), cwu_build=source("cwu"), last_test=last_test,
-                         pending=source("pending"), running_test=source("running"), plan=source("plan"))
+                         pending=source("pending"), running_test=source("running"), plan=source("plan"),
+                         report_error=data.get("report_error", lambda: None))
     by_id = {f["id"]: f for f in out["findings"]}
     by_id.update({r["id"]: r for r in by_id["worth"].get("rows", [])})
     return out, by_id
@@ -278,6 +279,33 @@ def test_tail_agreeing_measures_leave_savings_verdict(values):
     assert (r["verdict"], r["level"]) == ("nie", "likely")
 
 
+def test_failed_report_refresh_is_said_on_top():
+    d = build(report_error=lambda: "boom")[1]["decision"]
+    assert "nie udało" in d["answer"] and d["link"] == "/szczegoly#dane"
+    assert fact(d, "Ostatnie liczenie raportu") == "nie udało się"
+
+
+def test_unreadable_report_keeps_pending_proposals():
+    d = build(report=RuntimeError("zepsuty"), pending=[{"id": 1}])[1]["decision"]
+    assert d["answer"].startswith("Tak") and fact(d, "Raport") == "nie udało się odczytać"
+
+
+def test_cost_warns_about_late_journals_and_source_failure():
+    late = build(season={**SEASON, "data_from": "2025-12-01"})[1]["cost"]
+    assert "od 01.12" in late["caveat"] and "zaniżone" in late["caveat"]
+    down = build(season={**SEASON, "compare": None, "forecast": None, "forecast_reason": "Statystyki są niedostępne.",
+                         "source_error": True})[1]["cost"]
+    assert "Statystyki są niedostępne." in down["caveat"] and "potrzeba co najmniej" not in down["caveat"]
+
+
+def test_p0_uses_weather_corrected_energy():
+    report = {**REPORT, "balance": {**REPORT["balance"], "slope_kwh_k": 1.0}}
+    test = _p0("5/5", 0.5)
+    test["result"]["variants"] = {"1/6": {"days": 7, "outdoor_c": 4.0}, "5/5": {"days": 7, "outdoor_c": 3.0}}
+    r = build(report=report, p0=test)[1]["p0"]
+    assert r["verdict"] == "tak" and "0,50 kWh na dobę mniej" in r["answer"]
+
+
 def test_pv_states():
     big = copy.deepcopy(REPORT)
     big["pv_shift"]["surplus"]["kwh"] = 200.0
@@ -329,7 +357,7 @@ def test_p0_missing_test():
 # ── awarie źródeł ────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("source, broken", [
-    ("report", {"decision", "comfort", "house", "pump", "model", "pv"}), ("season", {"cost", "g13", "tail"}),
+    ("report", {"comfort", "house", "pump", "model", "pv"}), ("season", {"cost", "g13", "tail"}),
     ("kpi", set()), ("cwu", {"cwu"}), ("tail", {"tail"}), ("p0", {"p0"}), ("pending", {"decision"}),
     ("running", {"decision"}), ("plan", {"model"})])
 def test_one_broken_source_breaks_only_its_findings(source, broken, caplog):

@@ -101,30 +101,38 @@ def _room_name(report: dict, entity: str) -> str:
 
 # ── wnioski ──────────────────────────────────────────────────────────────
 
-def _decision(now: datetime, report, pending, running) -> dict:
-    pending, running, report = _need(pending), _need(running), _need(report)
+def _decision(now: datetime, report, pending, running, report_error: str | None) -> dict:
+    pending, running = _need(pending), _need(running)
     facts = [("Propozycje czekające na decyzję", str(len(pending)))]
     test = None
     if running is not None:
         test = experiments.def_title(running)
         facts.append(("Trwający test", test))
     age = None
-    if report:
+    if report is _FAILED:
+        facts.append(("Raport", "nie udało się odczytać"))
+    elif report:
         created = datetime.fromisoformat(report["created"]).replace(tzinfo=None)
         age = (now.replace(tzinfo=None) - created).days
         facts.append(("Raport z", _day(report["created"])))
     else:
         facts.append(("Raport", NO_REPORT))
     stale = age is not None and age >= REPORT_STALE_DAYS
+    if report_error:
+        facts.append(("Ostatnie liczenie raportu", "nie udało się"))
+    check = "Otwórz Szczegóły → Dane i dziennik i sprawdź, czy raport się liczy."
     link = action = None
     if pending:
         answer = f"Tak — czekają propozycje do decyzji: {len(pending)}."
         action = "Otwórz Doradcę i zatwierdź albo odrzuć."
     elif test:
         answer, link = f"Nie — trwa test „{test}”. Nie zmieniaj ręcznie ustawień pompy.", "/tests"
+    elif report_error:
+        answer = "Ostatnie liczenie raportu się nie udało, więc wnioski mogą być nieaktualne."
+        link, action = "/szczegoly#dane", check
     elif stale:
         answer = f"Raport jest sprzed {age} dni, więc część wniosków może być nieaktualna."
-        action = "Otwórz Doradcę i sprawdź, czy liczenie raportu działa."
+        link, action = "/szczegoly#dane", check
     else:
         answer = "Nie, nic nie czeka."
     caveat = f"Raport jest sprzed {age} dni." if stale and (pending or test) else None
@@ -170,6 +178,9 @@ def _cost(now: datetime, season_data, recent) -> dict:
     answer = f"Od {_day(data['from'])}: {_num(total['kwh'], 0)} kWh, ok. {_num(total['pln'], 0)} zł."
     facts = [("Od początku sezonu", f"{_num(total['kwh'], 0)} kWh, {_num(total['pln'], 0)} zł")]
     caveats = []
+    if data.get("data_from"):
+        caveats.append(f"Komplet dzienników jest dopiero od {_day(data['data_from'])} — suma i szacunek są zaniżone "
+                       "o wcześniejsze doby.")
     if forecast:
         facts.append(("Cały sezon (szacunek)", f"{_num(forecast['kwh_total'], 0)} kWh, {_num(forecast['pln_total'], 0)} zł"))
         caveats.append("Kwota na cały sezon to szacunek z pogody poprzedniej zimy.")
@@ -185,6 +196,8 @@ def _cost(now: datetime, season_data, recent) -> dict:
                        ("tyle samo prądu co rok wcześniej." if change == "0" else
                         f"o {change}% {'więcej' if main > 0 else 'mniej'} prądu niż rok wcześniej."))
             facts.append(("Rok do roku po uwzględnieniu pogody", f"{_signed(main)}%"))
+        if compare.get("pct_model") is not None and compare.get("pct_hdd") is not None:
+            facts.append(("Rok do roku na stopniodzień (jak w kaflu „Sezon”)", f"{_signed(compare['pct_hdd'])}%"))
         if raw is not None:
             facts.append(("Rok do roku bez korekty", f"{_signed(raw)}%"))
         facts += [("Średnio na dworze teraz", _temp(compare["temp_c"])),
@@ -198,6 +211,8 @@ def _cost(now: datetime, season_data, recent) -> dict:
                               f"(bez korekty {_signed(raw)}%, z korektą {_signed(main)}%).")
         else:
             caveats.insert(0, "Przyczyna różnicy nie jest znana; korekty o pogodę nie dało się policzyć.")
+    elif data.get("source_error"):
+        caveats.append("Porównania z zeszłym rokiem też nie ma z tego samego powodu.")
     else:
         caveats.append(f"Brakuje porównania z zeszłym rokiem: potrzeba co najmniej {season.MIN_DAYS} dób z danymi w obu latach.")
     if recent is _FAILED:
@@ -395,8 +410,8 @@ def _p0(report, test) -> dict:
     answer = f"{temps} {power}"
     if adj["confidence"] != "wysoka":
         return _row("p0", DUNNO, "unknown",
-                    f"{answer} Pewność testu jest niska: brakuje dób (co najmniej {HIGH_CONF_MIN_DAYS} na wariant) "
-                    "albo podobnej pogody.")
+                    f"{answer} Pewność testu jest niska: potrzeba co najmniej {HIGH_CONF_MIN_DAYS} dób na wariant "
+                    f"(wbudowany test daje {experiments.P0_DAYS // 2}) i podobnej pogody.")
     if extra is None or (not even and extra < 0):
         return _row("p0", DUNNO, "unknown", answer)
     return _row("p0", YES if even and extra <= 0 else NO, "likely", answer)
@@ -425,7 +440,8 @@ def _plan(conn, settings: dict) -> dict:
 
 def build(conn, settings: dict, now: datetime, *, season_build=season.build, load_report=analysis.load_report,
           recent_kpi=kpi.recent_kpi, cwu_build=cwu_peak_view.build, last_test=experiments.last_done, pending=_pending,
-          running_test=experiments.running_test, plan=_plan) -> dict:
+          running_test=experiments.running_test, plan=_plan,
+          report_error=lambda: analysis.report_state["error"]) -> dict:
     """`{findings, generated}`. `now` ze strefą; widoki liczące na czasie lokalnym dostają go bez niej."""
     local = now.replace(tzinfo=None)
     report = _read("raport", lambda: load_report(conn))
@@ -457,7 +473,7 @@ def build(conn, settings: dict, now: datetime, *, season_build=season.build, loa
             row("tail", lambda: _tail(season_data, tail_test)),
             row("pv", lambda: _pv(report)),
             row("p0", lambda: _p0(report, p0_test))]
-    findings = [finding("decision", lambda: _decision(now, report, proposals, running)),
+    findings = [finding("decision", lambda: _decision(now, report, proposals, running, report_error())),
                 finding("comfort", lambda: _comfort(report)),
                 finding("cost", lambda: _cost(now, season_data, recent)),
                 finding("house", lambda: _house(report)),

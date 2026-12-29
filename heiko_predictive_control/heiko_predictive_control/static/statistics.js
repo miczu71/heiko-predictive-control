@@ -137,7 +137,12 @@ async function load() {
     heikoNotes(h);
     atticNote(a);
     draw();
-  } catch (e) { $("chart-comfort").textContent = "Błąd wczytywania statystyk."; }
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    latest = null;                                              // stare wykresy nie mogą udawać nowego zakresu
+    for (const id of ["chart-comfort", "chart-energy", "chart-model", "chart-plan", "chart-attic"]) $(id).textContent = "Błąd wczytywania statystyk.";
+    for (const id of ["take-comfort", "take-energy", "take-model", "take-attic"]) note(id, "Błąd wczytywania statystyk.");
+  }
 }
 
 $("term-model").innerHTML = HPC.term("model", "modelu");

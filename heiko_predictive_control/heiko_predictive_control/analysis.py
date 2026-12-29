@@ -960,7 +960,11 @@ def refresh_report(connect, get_settings, compute=None, background: bool = False
         try:
             conn = connect()
             try:
-                save_report(conn, (compute or compute_report)(conn, get_settings(), datetime.now()))
+                report = (compute or compute_report)(conn, get_settings(), datetime.now())
+                # sekcja „comfort” jest tylko, gdy statystyki długoterminowe z HA się pobrały
+                if "comfort" not in report and "comfort" in (load_report(conn) or {}):
+                    raise RuntimeError("Statystyki długoterminowe z HA są niedostępne — zostaje poprzedni raport.")
+                save_report(conn, report)
             finally:
                 conn.close()
             report_state["error"] = None
