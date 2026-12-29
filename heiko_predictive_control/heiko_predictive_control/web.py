@@ -15,7 +15,7 @@ from flask import Flask, jsonify, render_template, request
 
 from . import (__version__, advisor, analysis, attic, attic_runs, catalog, comfort, costs, day_summary, dhw_cycles, dhw_eta, dhw_model, experiments, floor_learn,
                forecast_view, ha_client, heating_runs, layout, live, pump_errors, rooms, season, stats, tariff_feed, telemetry)
-from . import day_extras, timeline
+from . import day_extras, findings, timeline
 from . import cwu_peak_view, floor_model, g13_view, kpi, tail_cut, tail_cut_view, vacation_exec, vacation_view
 from . import db as dbm
 from .csv_list import split_csv
@@ -573,15 +573,12 @@ def create_app(db_path: str,
 
     season_cache: dict = {}                # data lokalna -> (czas, wynik); Pulpit nie otwiera WebSocketu przy każdym wejściu
 
-    @app.get("/api/season")
-    def api_season():
-        """Kafel „Sezon” (H4b): kWh / zł od 15.10, szacunek do 15.04 i porównanie z rokiem wcześniej. Tylko odczyt."""
-        settings = get_settings()
-        now = _aware_now(settings)
+    def season_data(settings: dict, now: datetime) -> dict:
+        """Dane sezonu z pamięci podręcznej (wspólne dla /api/season i /api/findings)."""
         key = now.date().isoformat()
         hit = season_cache.get(key)
         if hit and time.monotonic() - hit[0] < SEASON_TTL_S:
-            return jsonify(hit[1])
+            return hit[1]
         lts_failed = []
 
         def statistics(*args, **kwargs):
@@ -606,7 +603,24 @@ def create_app(db_path: str,
         if not lts_failed:
             season_cache.clear()
             season_cache[key] = (time.monotonic(), data)
-        return jsonify(data)
+        return data
+
+    @app.get("/api/season")
+    def api_season():
+        """Kafel „Sezon” (H4b): kWh / zł od 15.10, szacunek do 15.04 i porównanie z rokiem wcześniej. Tylko odczyt."""
+        settings = get_settings()
+        return jsonify(season_data(settings, _aware_now(settings)))
+
+    @app.get("/api/findings")
+    def api_findings():
+        """Wnioski dla domownika z danych policzonych przez pozostałe widoki. Tylko odczyt."""
+        settings = get_settings()
+        now = _aware_now(settings)
+        conn = db_conn()
+        try:
+            return jsonify(findings.build(conn, settings, now, season_build=lambda c, s, n: season_data(s, n)))
+        finally:
+            conn.close()
 
     forecast_cache: dict = {}              # data lokalna -> (czas, wynik)
 

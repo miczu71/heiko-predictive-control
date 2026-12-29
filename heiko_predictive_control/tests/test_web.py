@@ -1394,3 +1394,16 @@ def test_settings_api_accepts_default_values_of_the_addon(tmp_path):
 def test_config_schema_limits_cycle_interval():
     text = (Path(__file__).resolve().parent.parent / "config.yaml").read_text()
     assert "cycle_interval_min: int(10,20)\n" in text.split("\nschema:\n")[1]
+
+
+# ── /api/findings ──
+
+def test_api_findings_shares_season_cache(tmp_path, monkeypatch):
+    client, calls = _season_client(tmp_path, monkeypatch, [{}])
+    resp = client.get("/api/findings")
+    assert resp.status_code == 200 and resp.headers["Cache-Control"] == "no-store"
+    data = resp.get_json()
+    assert data["generated"] == "2026-11-05T12:00+01:00"
+    assert [f["id"] for f in data["findings"]] == ["decision", "comfort", "cost", "house", "pump", "worth", "model"]
+    assert not any(f["answer"] == "Nie udało się odczytać danych." for f in data["findings"])
+    assert client.get("/api/season").status_code == 200 and len(calls) == 1

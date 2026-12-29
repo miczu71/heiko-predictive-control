@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from typing import Callable
 
 from . import costs, floor_learn, ha_client
+from .analysis import _balance_fit
 from .day_summary import _tz
 
 logger = logging.getLogger(__name__)
@@ -87,6 +88,16 @@ def _forecast(buckets: list[dict], temps: dict[date, float], today: date, end: d
             "kwh_hdd": round(rate, 3), "days_used": used}, None
 
 
+def _predict(energy: dict[date, float], temps: dict[date, float], pairs: list[tuple[date, date]]) -> float | None:
+    """kWh, jakie przy tegorocznych temperaturach wzięłaby pompa zachowująca się jak rok temu: prosta dobowa kWh ~ T (MNK)
+    z zeszłorocznych dób par. None, gdy T stałe, zużycie nie rośnie z chłodem albo suma nie jest dodatnia."""
+    fit = _balance_fit([temps[p] for _, p in pairs], [energy[p] for _, p in pairs])
+    if fit is None or fit[1] >= 0:
+        return None
+    total = sum(max(0.0, fit[0] + fit[1] * temps[d]) for d, _ in pairs)
+    return total if total > 0 else None
+
+
 def _compare(energy: dict[date, float], temps: dict[date, float], start: date, today: date,
              price: float | None = None) -> dict | None:
     """Pompa z licznika: doby start … wczoraj obok tych samych dat rok wcześniej; tylko kompletne pary.
@@ -106,6 +117,11 @@ def _compare(energy: dict[date, float], temps: dict[date, float], start: date, t
         raw[prefix] = (kwh, hdd)
         out[f"{prefix}kwh"] = round(kwh, 3)
         out[f"{prefix}kwh_hdd"] = round(kwh / hdd, 3) if hdd > 0 else None
+    predicted = _predict(energy, temps, pairs)
+    out.update(temp_c=round(sum(temps[d] for d, _ in pairs) / len(pairs), 1),
+               prev_temp_c=round(sum(temps[p] for _, p in pairs) / len(pairs), 1),
+               pred_kwh=None if predicted is None else round(predicted, 3),
+               pct_model=_pct(raw[""][0], predicted))
     out.update(pct=_pct(out["kwh"], out["prev_kwh"]), pct_hdd=_pct(out["kwh_hdd"], out["prev_kwh_hdd"]),
                price=None, pln=None, prev_pln=None, pln_hdd=None)
     if price:

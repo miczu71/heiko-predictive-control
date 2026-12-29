@@ -136,7 +136,12 @@ def p0_inputs(conn, now: datetime) -> tuple[dict | None, float | None, bool, boo
     czy propozycje zmiany P0 są wyciszone po odrzuceniu)."""
     row = conn.execute("SELECT result FROM tests WHERE kind = 'p0_ab' AND status = 'zakończony' ORDER BY id DESC LIMIT 1").fetchone()
     result = json.loads(row["result"]) if row and row["result"] else {}
-    verdict = {k: result.get(k) for k in ("verdict", "confidence", "outdoor_c")} if result.get("verdict") else None
+    verdict = None
+    if result.get("verdict"):
+        from .testkit.p0_weather import p0_weather_adjust
+        verdict = {k: result.get(k) for k in ("verdict", "outdoor_c")}
+        # ta sama pewność co w zakładce Testy (krótki test = „niska”)
+        verdict["confidence"] = p0_weather_adjust(result, experiments._balance(conn))["confidence"]
     outdoor = conn.execute("SELECT AVG(outdoor_temp_c) FROM cycles WHERE loop = 'heiko' AND ts >= ?",
                            (_iso(now - timedelta(days=P0_OUTDOOR_DAYS)),)).fetchone()[0]
     snoozed = {r["kind"] for r in conn.execute(

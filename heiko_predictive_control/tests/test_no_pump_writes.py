@@ -7,7 +7,7 @@ import inspect
 
 import pytest
 
-from heiko_predictive_control import (advisor, analysis, catalog, comfort, cop_trend, curve_shift, cycle, forecast_view, dhw_cycles, experiments, floor_learn,
+from heiko_predictive_control import (advisor, analysis, catalog, comfort, cop_trend, curve_shift, cycle, findings, forecast_view, dhw_cycles, experiments, floor_learn,
                                        g13_exec, pump_errors, floor_model, floor_plan, kpi, live, publisher, savings, summaries, tail_cut, telemetry, web, season,
                                        weekly_report, day_extras, day_summary, timeline)
 from heiko_predictive_control.analyzers import anomalies, curve, dhw, dhw_slot
@@ -17,7 +17,7 @@ from heiko_predictive_control.testkit import compat, defs, engine, measures, ove
 OBSERVING_MODULES = [advisor, analysis, catalog, comfort, cop_trend, forecast_view, savings, pump_errors, dhw_cycles, floor_learn, floor_model, floor_plan, kpi, live,
                      publisher, summaries, telemetry, web, analyzers_pkg, anomalies, curve, dhw, dhw_slot,
                      engine, schedule, measures, compat, verdict, schema, params, overlay, defs, season, weekly_report,
-                     day_extras, day_summary, timeline]
+                     day_extras, day_summary, timeline, findings]
 WRITE_NAMES = {"call_service"}
 
 

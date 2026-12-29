@@ -179,6 +179,7 @@ def test_compare_counts_only_complete_pairs(conn):
     stats.energy[NOW.date()] = 99.0                         # dziś nie wchodzi
     assert build(conn, stats)["compare"] == {"days": 18, "kwh": 108.0, "prev_kwh": 144.0,
                                              "kwh_hdd": 0.6, "prev_kwh_hdd": 1.6, "pct": -25.0, "pct_hdd": -62.5,
+                                             "temp_c": 4.0, "prev_temp_c": 9.0, "pred_kwh": None, "pct_model": None,
                                              "price": None, "pln": None, "prev_pln": None, "pln_hdd": None}
 
 
@@ -188,6 +189,37 @@ def test_compare_prices_both_winters_at_current_pump_price(conn):
     assert (c["price"], c["pln"], c["prev_pln"], c["pct"]) == (0.5, 63.0, 84.0, -25.0)
     # po pogodzie: (0,6 − 1,6) kWh/HDD × 210 HDD × 0,5 zł
     assert (c["pct_hdd"], c["pln_hdd"]) == (-62.5, -105.0)
+
+
+def test_compare_model_from_last_winter_applied_to_this_winter_temperatures(conn):
+    temps, energy = {}, {}
+    for i, d in enumerate(PAST):
+        prev = year_back(d)
+        temps[prev] = 2.0 + i % 3 * 2.0                     # 2, 4, 6 °C
+        energy[prev] = 20.0 - 2.0 * temps[prev]             # rok temu: kWh = 20 − 2·T
+        temps[d], energy[d] = 0.0, 25.0                     # teraz model przewiduje 20 kWh na dobę
+    c = build(conn, Lts(temps, energy))["compare"]
+    assert (c["pred_kwh"], c["pct_model"], c["temp_c"], c["prev_temp_c"]) == (420.0, 25.0, 0.0, 4.0)
+
+
+def test_compare_model_clips_predicted_day_at_zero(conn):
+    temps, energy = {}, {}
+    for i, d in enumerate(PAST):
+        prev = year_back(d)
+        temps[prev] = 2.0 + i % 3 * 2.0
+        energy[prev] = 20.0 - 2.0 * temps[prev]
+        temps[d], energy[d] = (30.0 if i else 0.0), 1.0     # poza pierwszą dobą prosta schodzi poniżej zera
+    assert build(conn, Lts(temps, energy))["compare"]["pred_kwh"] == 20.0
+
+
+def test_compare_model_is_none_when_usage_does_not_grow_with_cold(conn):
+    temps, energy = {}, {}
+    for i, d in enumerate(PAST):
+        temps[year_back(d)] = 2.0 + i % 3 * 2.0
+        energy[year_back(d)] = 5.0 + temps[year_back(d)]
+        temps[d], energy[d] = 3.0, 6.0
+    c = build(conn, Lts(temps, energy))["compare"]
+    assert c["pred_kwh"] is None and c["pct_model"] is None and c["pct"] is not None
 
 
 def test_compare_needs_14_pairs(conn):

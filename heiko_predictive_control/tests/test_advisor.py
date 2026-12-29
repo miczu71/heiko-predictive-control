@@ -378,6 +378,18 @@ def test_p0_inputs_reads_last_verdict_outdoor_average_and_readiness(conn):
     assert verdict == {"verdict": "1/6", "confidence": "wysoka", "outdoor_c": 2.0} and outdoor == 4.0 and ready
 
 
+def test_p0_proposal_uses_weather_adjusted_confidence(conn):
+    """Cztery doby na wariant: surowe „wysoka” z testu, a doradca widzi „niską” jak zakładka Testy."""
+    result = {"verdict": "1/6", "confidence": "wysoka", "outdoor_c": None,
+              "variants": {"1/6": {"days": 4}, "5/5": {"days": 4}}}
+    conn.execute("INSERT INTO tests (kind, status, started, schedule, baseline, result) VALUES ('p0_ab', 'zakończony', ?, '[]', 1, ?)",
+                 (NOW.isoformat(), json.dumps(result)))
+    conn.commit()
+    assert advisor.p0_inputs(conn, NOW)[0]["confidence"] == "niska"
+    d = p0_analyzer_draft(conn, [*_states(), *P0_STATES])
+    assert d.confidence == "niska" and d.evidence["test_confidence"] == "niska" and "pewność niska" in d.reason
+
+
 def test_p0_test_proposal_rejected_snoozes_it_for_two_weeks(conn):
     _add_p0_test(conn, kind="bezwladnosc", verdict=None)
     (pid,) = advisor.sync(conn, [draft(kind="test", analyzer="p0", key="p0:test", param=None, to=None, frm=None)], NOW)
