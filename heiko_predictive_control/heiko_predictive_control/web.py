@@ -442,33 +442,17 @@ def create_app(db_path: str,
 
     # ── Doradca D1: raport, katalog parametrów, dziennik zmian (tylko odczyt) ──
 
-    report_job = {"running": False, "error": None}
-
-    def _run_report() -> None:
-        conn = db_conn()
-        try:
-            report = compute_report(conn, get_settings(), datetime.now())
-            analysis.save_report(conn, report)
-            report_job["error"] = None
-        except Exception as exc:                                    # raport w tle nie może wywrócić serwera
-            logger.exception("Raport D1 nieudany")
-            report_job["error"] = str(exc)
-        finally:
-            conn.close()
-            report_job["running"] = False
-
     @app.get("/api/report")
     def api_report():
         """Ostatni policzony raport (cache w bazie). `?refresh=1` startuje przeliczenie w tle (LTS: kilka minut)."""
-        if request.args.get("refresh") and not report_job["running"]:
-            report_job["running"] = True
-            threading.Thread(target=_run_report, daemon=True, name="report-d1").start()
+        if request.args.get("refresh"):
+            analysis.refresh_report(db_conn, get_settings, compute=compute_report, background=True)
         conn = db_conn()
         try:
             report = analysis.load_report(conn)
         finally:
             conn.close()
-        return jsonify({"report": report, "running": report_job["running"], "error": report_job["error"]})
+        return jsonify({"report": report, "running": analysis.report_state["running"], "error": analysis.report_state["error"]})
 
     @app.get("/api/catalog")
     def api_catalog():

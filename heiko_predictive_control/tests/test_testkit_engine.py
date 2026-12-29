@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 import legacy_oracle as lo
+from heiko_predictive_control import analysis
 from heiko_predictive_control import db as dbm
 from heiko_predictive_control import experiments as ex
 from heiko_predictive_control import tariff_feed as tf
@@ -260,7 +261,9 @@ def test_p0_full_run_writes_and_result_equal_legacy(conn):
     legacy = lo._result(conn, row, datetime.fromisoformat(row["ended"]), SETTINGS)
     assert json.loads(row["result"]) == json.loads(json.dumps(legacy))
     assert json.loads(row["result"])["verdict"] == "5/5"
-    assert "werdykt 5/5" in pump.notes[-1] and pump.notes[-1] == lo._done_message(row, legacy)
+    # od 0.41: 3 doby na wariant to za mało na pewność „wysoka” (celowa różnica wobec legacy)
+    assert "werdykt 5/5" in pump.notes[-1]
+    assert pump.notes[-1] == lo._done_message(row, legacy).replace("pewność wysoka", "pewność niska")
 
 
 def test_inertia_full_run_writes_and_result_equal_legacy(conn):
@@ -1274,3 +1277,22 @@ def test_broken_definition_does_not_break_g13_tail_or_panel(conn, raw):
     assert engine.active_overlay(conn, T0) is None
     data = ex.overview(conn, SETTINGS, T0, pump.get_state, pump.get_numeric, workday)
     assert data["active"]["target"] is not None and data["history"]
+
+
+P0_WEATHER_RESULT = {"verdict": "5/5", "gain_c": 0.4, "confidence": "wysoka", "extra_kwh_day": 2.14,
+                     "variants": {"1/6": {"days": 3, "outdoor_c": 6.0}, "5/5": {"days": 3, "outdoor_c": 5.2}}}
+BALANCE = {"reliable": True, "tb_c": 14.0, "slope_kwh_k": 1.75}
+
+
+def test_p0_done_message_carries_weather_correction():
+    message = engine.done_message(BUILTIN["p0_ab"], {"kind": "p0_ab"}, P0_WEATHER_RESULT, balance=BALANCE)
+    assert "koszt +2.14 kWh/dobę, po korekcie o pogodę +0.74 kWh/dobę" in message and "pewność niska" in message
+
+
+def test_p0_history_carries_weather_adjust_from_report(conn):
+    analysis.save_report(conn, {"created": "2026-10-04T04:50", "balance": BALANCE})
+    _row(conn, "p0_ab", P0_WEATHER_RESULT)
+    data = ex.overview(conn, SETTINGS, T0, Pump().get_state, Pump().get_numeric, lambda d: True)
+    assert data["history"][0]["weather_adjust"] == \
+        {"adjusted": True, "weather_kwh_day": 1.4, "extra_adj_kwh_day": 0.74, "confidence": "niska"}
+    assert data["history"][0]["result"] == P0_WEATHER_RESULT

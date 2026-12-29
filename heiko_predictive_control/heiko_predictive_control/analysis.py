@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import statistics
+import threading
 from bisect import bisect_left
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -942,3 +943,36 @@ def save_report(conn, report: dict) -> None:
 def load_report(conn) -> dict | None:
     row = conn.execute("SELECT data FROM report_cache WHERE name = 'd1'").fetchone()
     return json.loads(row["data"]) if row else None
+
+
+_report_lock = threading.Lock()
+report_state: dict = {"running": False, "error": None}      # wspólny dla UI (`/api/report`) i nocnego zadania
+
+
+def refresh_report(connect, get_settings, compute=None, background: bool = False) -> bool:
+    """Przelicza i zapisuje raport. Jeden przebieg naraz: False, gdy inny już trwa. `connect()` daje nowe połączenie
+    (otwierane w wątku liczącym), `background` = licz w osobnym wątku. Błąd trafia do logu i `report_state["error"]`."""
+    if not _report_lock.acquire(blocking=False):
+        return False
+    report_state["running"] = True
+
+    def run() -> None:
+        try:
+            conn = connect()
+            try:
+                save_report(conn, (compute or compute_report)(conn, get_settings(), datetime.now()))
+            finally:
+                conn.close()
+            report_state["error"] = None
+        except Exception as exc:                                    # raport w tle nie może wywrócić serwera
+            logger.exception("Raport D1 nieudany")
+            report_state["error"] = str(exc)
+        finally:
+            report_state["running"] = False
+            _report_lock.release()
+
+    if background:
+        threading.Thread(target=run, daemon=True, name="report-d1").start()
+    else:
+        run()
+    return True

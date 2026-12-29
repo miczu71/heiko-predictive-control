@@ -65,17 +65,17 @@ def test_water_setpoint_respects_absolute_limits():
     assert min(fp.evaluate(inp, -30.0).setpoints_c) == 20.0
 
 
-# Wartości zebrane z planera 0.39 (bloki taryfy) przed usunięciem optymalizatora — `uniform_effects` ma liczyć to samo.
+# Energia i temperatury: wartości z planera 0.39 (bloki taryfy); koszt od 0.41 liczony po jednej cenie (celowa zmiana).
 REFERENCE = {
     32.0: {"horizon_h": 36.0, "base": {"mean_temp_c": 18.32, "min_temp_c": 17.55},
-           "-1": {"cost_day_delta_pln": -1.109, "energy_day_delta_kwh": -1.031, "energy_horizon_delta_kwh": -1.349,
+           "-1": {"cost_day_delta_pln": -1.001, "energy_day_delta_kwh": -1.031, "energy_horizon_delta_kwh": -1.349,
                   "end_temp_delta_c": -0.72, "mean_temp_delta_c": -0.6, "min_temp_c": 16.84},
-           "+1": {"cost_day_delta_pln": 1.222, "energy_day_delta_kwh": 1.139, "energy_horizon_delta_kwh": 1.457,
+           "+1": {"cost_day_delta_pln": 1.112, "energy_day_delta_kwh": 1.139, "energy_horizon_delta_kwh": 1.457,
                   "end_temp_delta_c": 0.72, "mean_temp_delta_c": 0.6, "min_temp_c": 18.25}},
     25.0: {"horizon_h": 36.0, "base": {"mean_temp_c": 18.22, "min_temp_c": 17.3},
-           "-1": {"cost_day_delta_pln": -0.934, "energy_day_delta_kwh": -0.839, "energy_horizon_delta_kwh": -1.162,
+           "-1": {"cost_day_delta_pln": -0.821, "energy_day_delta_kwh": -0.839, "energy_horizon_delta_kwh": -1.162,
                   "end_temp_delta_c": -0.73, "mean_temp_delta_c": -0.49, "min_temp_c": 16.84},
-           "+1": {"cost_day_delta_pln": 0.143, "energy_day_delta_kwh": 0.118, "energy_horizon_delta_kwh": 0.232,
+           "+1": {"cost_day_delta_pln": 0.109, "energy_day_delta_kwh": 0.118, "energy_horizon_delta_kwh": 0.232,
                   "end_temp_delta_c": 0.26, "mean_temp_delta_c": 0.04, "min_temp_c": 17.3}},
 }
 

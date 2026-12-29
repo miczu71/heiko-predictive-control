@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from . import (__version__, advisor, battery_replay, comfort, cop_trend, day_anomaly, forecast_view, pump_errors, weekly_report, attic_runs, cycle, dhw_cycles, dhw_eta, experiments, floor_learn, g13_exec, ha_client, heating_runs, kpi, layout,
+from . import (__version__, advisor, analysis, battery_replay, comfort, cop_trend, day_anomaly, forecast_view, pump_errors, weekly_report, attic_runs, cycle, dhw_cycles, dhw_eta, experiments, floor_learn, g13_exec, ha_client, heating_runs, kpi, layout,
                summaries, tail_cut, tariff_feed, telemetry, vacation, vacation_exec)
 from . import attic as attic_mod
 from . import db as dbm
@@ -242,6 +242,11 @@ def main() -> None:
         now = datetime.now()
         floor_learn.refit_from_cycles(c, dbm.get_all_settings(c), now,
                                       excitation_since=experiments.last_inertia_start(c, now))
+
+    def run_report() -> None:
+        """Nocne przeliczenie raportu (po dopasowaniu modelu); błędy loguje i pamięta `refresh_report`."""
+        if not analysis.refresh_report(lambda: dbm.get_conn(db_path), get_settings):
+            logger.info("Raport D1 już się przelicza, pomijam nocny przebieg")
 
     @db_job("Ponowne przeliczenie testu Bezwładność nieudane")
     def recheck_inertia(c) -> None:
@@ -492,6 +497,7 @@ def main() -> None:
     scheduler.add_job(refit_dhw_eta, "cron", hour=0, minute=40, max_instances=1, coalesce=True)
     scheduler.add_job(refit_dhw_eta, "date", run_date=datetime.now() + timedelta(seconds=25))
     scheduler.add_job(refit_model, "cron", hour=4, minute=30, max_instances=1, coalesce=True)
+    scheduler.add_job(run_report, "cron", hour=4, minute=50, max_instances=1, coalesce=True)
     scheduler.add_job(bootstrap_model, "date", run_date=datetime.now() + timedelta(seconds=20))
     scheduler.add_job(recheck_inertia, "date", run_date=datetime.now() + timedelta(seconds=40))
     scheduler.add_job(peak_baseline, "interval", hours=1, next_run_time=datetime.now() + timedelta(seconds=45),

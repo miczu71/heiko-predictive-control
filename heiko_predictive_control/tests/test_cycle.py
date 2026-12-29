@@ -134,13 +134,13 @@ def test_first_cycle_stores_small_plan_document_and_row(conn):
 
 
 def test_cycle_uniform_shift_numbers_are_unchanged(conn):
-    """Wartości zebrane z cyklu 0.39 (plan blokowy) przed usunięciem optymalizatora."""
+    """Energia i temperatury z cyklu 0.39 (plan blokowy); koszt od 0.41 liczony po jednej cenie (celowa zmiana)."""
     _run(conn, World(), NOW)
     assert dbm.get_setting(conn, "heiko_plan")["uniform_shift"] == {
         "horizon_h": 36.0, "base": {"mean_temp_c": 19.92, "min_temp_c": 19.84},
-        "-1": {"cost_day_delta_pln": -1.063, "energy_day_delta_kwh": -0.634, "energy_horizon_delta_kwh": -1.685,
+        "-1": {"cost_day_delta_pln": -0.65, "energy_day_delta_kwh": -0.634, "energy_horizon_delta_kwh": -1.685,
                "end_temp_delta_c": -0.68, "mean_temp_delta_c": -0.39, "min_temp_c": 19.18},
-        "+1": {"cost_day_delta_pln": 1.177, "energy_day_delta_kwh": 0.745, "energy_horizon_delta_kwh": 1.795,
+        "+1": {"cost_day_delta_pln": 0.763, "energy_day_delta_kwh": 0.745, "energy_horizon_delta_kwh": 1.795,
                "end_temp_delta_c": 0.68, "mean_temp_delta_c": 0.39, "min_temp_c": 20.05}}
 
 

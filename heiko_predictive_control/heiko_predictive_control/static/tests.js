@@ -13,10 +13,11 @@ const plain = unit => v => (v === null || v === undefined) ? "—" : `${Number(v
 const unitOf = id => /backup_source_start_delay|slot52|max_compressor_run_time|slot12/.test(id || "") ? plain("min") : /dhw/.test(id || "") ? plain("°C") : shift;
 const val = (v, stop, eid) => (stop === null || stop === undefined) ? unitOf(eid)(v) : `${v}/${stop}`;     // para P0 „5/5”, slot 52 w min, CWU w °C albo przesunięcie
 const isP0 = w => (w.entity_id || "").includes("circulation_pump_p0");
-const VERDICT_NOTE = r => r.verdict
+const VERDICT_NOTE = (r, w) => r.verdict
   ? `werdykt ${r.verdict}${r.gain_c !== undefined ? ` (rozrzut pokoi przy 5/5 ${r.gain_c >= 0 ? "niższy" : "wyższy"} o ${Math.abs(r.gain_c)}°C` : ""}` +
     `${r.extra_kwh_day !== undefined ? `, ${r.extra_kwh_day > 0 ? "+" : ""}${r.extra_kwh_day} kWh/dobę` : ""}` +
-    `${r.gain_c !== undefined ? ")" : ""}, pewność ${r.confidence}`
+    `${w && w.adjusted ? `, po korekcie o pogodę ${w.extra_adj_kwh_day > 0 ? "+" : ""}${w.extra_adj_kwh_day} kWh/dobę` : ""}` +
+    `${r.gain_c !== undefined ? ")" : ""}, pewność ${w ? w.confidence : r.confidence}`
   : "bez werdyktu (za mało próbek w standby)";
 const nf = v => (v === null || v === undefined) ? "—" : Number(v).toLocaleString("pl-PL", { maximumFractionDigits: 2 });
 const mval = m => (m && typeof m === "object") ? nf(m.value) + (m.min !== undefined && m.min !== null ? ` <span class="sub">min ${nf(m.min)}</span>` : "") + (m.n ? ` <span class="sub">(n=${m.n})</span>` : "") : nf(m);
@@ -119,7 +120,7 @@ function renderHistory() {
       const r = t.result;
       const generic = r && r.arms && !r.variants && !r.excitation;
       const outcome = t.abort_reason || (generic ? { html: armsTable(r, t.explanation, t.id) } : r ? `zapisy ${r.confirmed}/${r.writes} potwierdzone` +
-        (r.variants ? `; ${VERDICT_NOTE(r)}` : "") +
+        (r.variants ? `; ${VERDICT_NOTE(r, t.weather_adjust)}` : "") +
         (r.max_confirm_min !== null ? `, maks. ${r.max_confirm_min} min` : "") +
         (r.excitation ? `; przejścia ${r.excitation.transitions}, spadek ${r.excitation.mean_drop_c}°C` : "") +
         (r.refit ? `; model: ${r.refit.reason}` : "") + (r.warnings || []).map(w => `; Uwaga: ${w}`).join("") : "—");

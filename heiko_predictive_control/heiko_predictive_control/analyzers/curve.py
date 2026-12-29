@@ -33,8 +33,9 @@ def uniform_effects(inp: fp.PlanInputs, base: fp.PlanResult | None = None,
 
     Koszt i energia są skorygowane o „dług cieplny”: obniżenie nastawy oszczędza w horyzoncie głównie ciepło
     wyjęte z zasobnika domu, które trzeba oddać, żeby wrócić do temperatury bazowej na końcu. Bez tej korekty
-    oszczędność wychodziła 3–8× za duża i nie zależała od pogody. Korekta: ΔT_końcowa / g / COP × cena taniej taryfy. Surowa energia horyzontu zostaje
-    w `energy_horizon_delta_kwh` dla przejrzystości."""
+    oszczędność wychodziła 3–8× za duża i nie zależała od pogody. Korekta: ΔT_końcowa / g / COP. Koszt liczony od tej
+    samej skorygowanej energii po jednej cenie: średniej cenie różnicy energii w horyzoncie (bez różnicy — taniej
+    taryfy). Surowa energia horyzontu zostaje w `energy_horizon_delta_kwh` dla przejrzystości."""
     base = base or fp.baseline(inp)
     n = len(inp.t_out_c)
     day = 24.0 / (n * inp.step_h)
@@ -46,8 +47,9 @@ def uniform_effects(inp: fp.PlanInputs, base: fp.PlanResult | None = None,
         res = fp.evaluate(inp, float(d))
         end_gap = res.temps_c[-1] - base.temps_c[-1]
         energy_h = sum(res.energy_kwh) - sum(base.energy_kwh)
+        eff_price = inp.offpeak_price if abs(energy_h) < 1e-6 else (res.cost_pln - base.cost_pln) / energy_h
         out[f"{d:+d}"] = {
-            "cost_day_delta_pln": round((res.cost_pln - base.cost_pln - end_gap * debt_kwh_per_k * inp.offpeak_price) * day, 3),
+            "cost_day_delta_pln": round((energy_h - end_gap * debt_kwh_per_k) * eff_price * day, 3),
             "energy_day_delta_kwh": round((energy_h - end_gap * debt_kwh_per_k) * day, 3),
             "energy_horizon_delta_kwh": round(energy_h * day, 3),
             "end_temp_delta_c": round(end_gap, 2),

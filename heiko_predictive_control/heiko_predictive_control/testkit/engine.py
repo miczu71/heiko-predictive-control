@@ -16,6 +16,7 @@ from . import compat, measures, overlay, schedule
 from .builtin import BUILTIN
 from .explain import explain
 from .measures import Ctx, arm_days_from_plan
+from .p0_weather import p0_weather_adjust
 from .params import PUMP_PARAMS
 
 logger = logging.getLogger(__name__)
@@ -362,16 +363,19 @@ def passed(conn, defn: dict, rows=None) -> dict | None:
     return None
 
 
-def done_message(defn: dict, test, result: dict, settings: dict | None = None) -> str:
+def done_message(defn: dict, test, result: dict, settings: dict | None = None, balance: dict | None = None) -> str:
     primary = _primary(defn)
     warning = "".join(f" Uwaga: {w}." for w in result.get("warnings") or [])
     if primary == "zone_spread":
         if result["verdict"] is None:
             return f"Test P0 zakończony bez werdyktu (za mało próbek w standby). Szczegóły w zakładce Testy.{warning}"
         kwh = f", koszt {result['extra_kwh_day']:+g} kWh/dobę" if "extra_kwh_day" in result else ""
+        adj = p0_weather_adjust(result, balance)
+        if adj["adjusted"]:
+            kwh += f", po korekcie o pogodę {adj['extra_adj_kwh_day']:+g} kWh/dobę"
         return (f"Test P0 zakończony: werdykt {result['verdict']} (rozrzut pokoi przy 5/5 "
                 f"{'niższy' if result['gain_c'] >= 0 else 'wyższy'} o {abs(result['gain_c']):g}°C{kwh}, "
-                f"pewność {result['confidence']}). Wynik w zakładce Testy.{warning}")
+                f"pewność {adj['confidence']}). Wynik w zakładce Testy.{warning}")
     title = defn.get("title") or defn.get("key") or test["kind"]
     if primary in ("excitation", "writes_confirmed"):
         return f"Test „{title}” zakończony. Wynik w zakładce Testy.{warning}"

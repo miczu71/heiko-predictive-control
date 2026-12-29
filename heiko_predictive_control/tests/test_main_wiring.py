@@ -198,3 +198,14 @@ def test_advisor_has_single_job_hourly_at_half_past_with_first_run_after_start(m
     assert trigger == "cron" and kwargs.get("minute") == 30 and "hour" not in kwargs
     assert kwargs.get("coalesce") is True and kwargs.get("max_instances") == 1
     assert timedelta(seconds=120) <= kwargs["next_run_time"] - before <= timedelta(seconds=150)
+
+
+def test_report_job_is_nightly_cron_after_refit_and_calls_refresh(monkeypatch, tmp_path):
+    s = _start_main(monkeypatch, tmp_path)
+    _, trigger, kwargs = _job(s, "run_report")
+    assert trigger == "cron" and kwargs.get("hour") == 4 and kwargs.get("minute") == 50
+    assert kwargs.get("coalesce") is True and kwargs.get("max_instances") == 1
+    calls = []
+    monkeypatch.setattr(main.analysis, "refresh_report", lambda *a, **k: calls.append(a) or True)
+    _job(s, "run_report")[0]()
+    assert len(calls) == 1

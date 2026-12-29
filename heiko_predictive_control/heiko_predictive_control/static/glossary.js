@@ -13,7 +13,7 @@ const GLOSSARY = {
   slot49: ["grzałka przy CWU (slot 49)", "Włącznik: czy grzałka AH w ogóle może pomagać przy grzaniu ciepłej wody."],
   r2: ["R²", "Jak dobrze model pasuje do pomiarów, od 0 do 1. Powyżej 0,8 = dobrze, poniżej 0,5 = słabo, wynik tylko orientacyjny."],
   model: ["model", "Uproszczony opis domu i pompy, którego add-on uczy się z pomiarów. Służy do przewidywania temperatury i kosztu."],
-  blad_modelu: ["błąd modelu", "O ile stopni model pomylił się w przewidywaniu temperatury w domu. Mniej niż 0,5 °C = model wiarygodny."],
+  blad_modelu: ["błąd modelu", "O ile stopni model pomylił się w przewidywaniu temperatury w domu. Model liczy się tylko, gdy myli się mniej niż założenie „temperatura się nie zmieni”."],
   taryfa: ["taryfa", "Cena prądu zależna od godziny. Tania taryfa = noc i część dnia, szczyt = drogie godziny."],
   szczyt: ["szczyt", "Godziny z najdroższym prądem. Im mniej prądu pompa bierze w szczycie, tym taniej."],
   bezwladnosc: ["bezwładność domu", "Jak wolno dom stygnie i się nagrzewa. Im większa, tym dłużej można obniżać temperaturę bez odczuwalnej różnicy."],

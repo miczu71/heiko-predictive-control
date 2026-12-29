@@ -171,3 +171,11 @@ def test_editor_preview_tells_what_stops():
     res = {"errors": [], "preview": CARD}
     expr = f"document = {{getElementById: () => ({{}})}}; renderPreview({json.dumps(res)})"
     assert NOTE in render(expr, "def-preview")
+
+
+def test_p0_note_shows_weather_correction_and_its_confidence():
+    r = {"verdict": "5/5", "gain_c": 0.4, "extra_kwh_day": 2.14, "confidence": "wysoka"}
+    w = {"adjusted": True, "weather_kwh_day": 1.4, "extra_adj_kwh_day": 0.74, "confidence": "niska"}
+    note = js(f"VERDICT_NOTE({json.dumps(r)}, {json.dumps(w)})")
+    assert "+2.14 kWh/dobę, po korekcie o pogodę +0.74 kWh/dobę" in note and note.endswith("pewność niska")
+    assert js(f"VERDICT_NOTE({json.dumps(r)})").endswith("+2.14 kWh/dobę), pewność wysoka")

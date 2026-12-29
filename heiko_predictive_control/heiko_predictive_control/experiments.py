@@ -473,10 +473,19 @@ def _abort_conditions(target: str | None) -> tuple:
                  for c in ABORT_CONDITIONS if "automatyzacja w HA ustawia przesunięcie 0" not in c)
 
 
+def _balance(conn) -> dict | None:
+    """Punkt równowagi z ostatniego raportu (przeliczanego co noc)."""
+    from . import analysis
+    return (analysis.load_report(conn) or {}).get("balance")
+
+
 def _history_row(conn, settings: dict, row) -> dict:
     """Wiersz historii z opisem słownym wyniku (liczonym przy odczycie, więc także dla starych testów)."""
     from .testkit import engine
+    from .testkit.p0_weather import p0_weather_adjust
     out = _as_dict(conn, row)
+    if (out.get("result") or {}).get("variants"):      # test P0: korekta pogodowa obok zapisanego wyniku
+        out["weather_adjust"] = p0_weather_adjust(out["result"], _balance(conn))
     try:
         out["explanation"] = engine.explain(engine.frozen_def(row), out.get("result") or {}, settings)
     except Exception:                                  # nietypowy stary wynik nie może wyłożyć zakładki
@@ -1103,7 +1112,7 @@ def _complete(conn, settings: dict, test, defn: dict, now: datetime, notify, tit
         _finish(conn, test, ABORTED, now, reason=f"błąd obliczenia wyniku: {exc}")
         return {"status": ABORTED, "reason": f"błąd obliczenia wyniku: {exc}"}
     _finish(conn, test, DONE, now, result=result)
-    _notify(settings, engine.done_message(defn, test, result, settings), notify, title)
+    _notify(settings, engine.done_message(defn, test, result, settings, _balance(conn)), notify, title)
     return {"status": DONE, "result": result}
 
 
