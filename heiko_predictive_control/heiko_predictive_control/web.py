@@ -354,6 +354,10 @@ def create_app(db_path: str,
     def page_koszty():
         return render_template("koszty.html", base=base(), active="koszty")
 
+    @app.get("/wnioski")
+    def page_wnioski():
+        return render_template("wnioski.html", base=base(), active="wnioski")
+
     @app.get("/analizy")
     def page_analizy():
         return render_template("analizy.html", base=base(), active="analizy")

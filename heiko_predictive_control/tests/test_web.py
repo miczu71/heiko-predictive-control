@@ -437,6 +437,15 @@ def test_analizy_page_and_nav(tmp_path):
     assert 'href="/analizy"' in client.get("/report").get_data(as_text=True)
 
 
+def test_wnioski_page_and_nav(tmp_path):
+    client, _ = _advisor_client(tmp_path)
+    resp = client.get("/wnioski", headers={"X-Ingress-Path": "/ingress/x"})
+    html = resp.get_data(as_text=True)
+    assert resp.status_code == 200 and resp.headers["Cache-Control"] == "no-store"
+    assert 'href="/ingress/x/wnioski" class="active"' in html
+    assert 'id="w-list"' in html and "/ingress/x/static/wnioski.js?v=" in html
+
+
 def test_cwu_page_and_nav(tmp_path):
     client, _ = _advisor_client(tmp_path)
     resp = client.get("/cwu")

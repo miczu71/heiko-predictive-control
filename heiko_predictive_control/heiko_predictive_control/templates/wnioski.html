@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Wnioski{% endblock %}
+{% block content %}
+<section class="wnioski">
+  <h1>Wnioski</h1>
+  <p id="w-meta" class="w-meta" aria-live="polite">Zbieram dane…</p>
+  <div id="w-list"></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ base }}/static/wnioski.js?v={{ version }}"></script>
+{% endblock %}
