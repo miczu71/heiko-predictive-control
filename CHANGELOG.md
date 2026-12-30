@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.41.1] - 2026-12-30 — Komfort z bieżącego sezonu
+
+- Naprawione (Fixed): „Czy w domu jest ciepło?” liczy komfort z bieżącego sezonu (od 15.10, z datą ostatniej godziny). Gdy danych jest mniej niż 14 dób grzewczych, czujnik ich nie ma albo pobranie się nie udało, pokazuje poprzednią zimę i mówi to wprost, we „Wnioskach” i w „Szczegółach”.
+- Naprawione (Fixed): chwilowy błąd pobrania z HA nie zastępuje komfortu z bieżącego sezonu danymi z poprzedniej zimy.
+- Zmienione (Changed): zdanie o godzinach poniżej minimum mówi, że chodzi o którykolwiek pilnowany pokój, i wskazuje, który najczęściej. Hipotezy w raporcie nazywają sezon.
+- Zmienione (Changed): czytelne nazwy pokoi, nazwy parametrów zamiast id w dzienniku zmian, daty po polsku.
+
+Model, sterowanie, encje MQTT, usługi i opcje bez zmian. `GET /api/changes` ma dodatkowe pole `label`.
+
 ## [0.41.0] - 2026-12-29 — Strona „Wnioski” i 6 zakładek
 
 ### Panel

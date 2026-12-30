@@ -31,7 +31,7 @@ Pętla B ma dwa profile — **Komfort** i **Ekonomia**. Każda pętla ma niezale
 sezonowy — wyłączony gasi zapis do encji, add-on dalej zbiera dane (pętla B pokazuje dry-run,
 czyli co by ustawiła).
 
-## Panel (0.41.0)
+## Panel (0.41.1)
 
 Zakładki: **Pulpit**, **Wnioski** (odpowiedzi prostym językiem z pewnością, `GET /api/findings`), **Doradca i testy**,
 **Koszty**, **Szczegóły** (Dom, Pompa, Ciepła woda, Przebiegi grzania, Poddasze, Model, Dane i dziennik), **Opcje**.
