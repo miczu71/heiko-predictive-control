@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from heiko_predictive_control import db as dbm
+from heiko_predictive_control import analysis as an
 from heiko_predictive_control import findings
 
 NOW = datetime(2026, 1, 20, 12, 0, tzinfo=ZoneInfo("Europe/Warsaw"))
@@ -127,12 +128,41 @@ def test_comfort_with_data_and_too_cold():
     cold = copy.deepcopy(REPORT)
     cold["comfort"]["coldest"]["below_room_min_h"] = 7
     c = build(report=cold)[1]["comfort"]
-    assert c["answer"].startswith("Nie zawsze") and "7 godz." in c["answer"] and c["level"] == "measured"
+    assert c["answer"].startswith("Nie zawsze") and "7 z 100 godz." in c["answer"] and c["level"] == "measured"
 
 
 def test_comfort_without_enough_data():
     c = build(report={**REPORT, "comfort": None})[1]["comfort"]
     assert c["level"] == "unknown" and "brakuje" in c["answer"]
+
+
+def _cold_report(**comfort):
+    rep = copy.deepcopy(REPORT)
+    rep["room_names"] = {"sensor.a": "Termometr biuro Temperature"}
+    rep["comfort"].update(min_rooms=["sensor.a", "sensor.b"], rooms={"sensor.a": {"mean": 20.4, "below_h": 30},
+                          "sensor.b": {"mean": 20.0, "below_h": 2},
+                          "sensor.poza": {"mean": 10.0, "below_h": 90}}, **comfort)
+    rep["comfort"]["coldest"]["below_room_min_h"] = 31
+    return rep
+
+
+def test_comfort_names_running_season_and_worst_room():
+    c = build(report=_cold_report(season="2025/26", current=True, fallback=None))[1]["comfort"]
+    assert "W tym sezonie (od 15.10)" in c["answer"] and "Najczęściej: biuro (30 godz.)" in c["answer"]
+    assert "co najmniej w jednym z pilnowanych pokoi" in c["answer"] and "cała doba" in c["answer"]
+
+
+@pytest.mark.parametrize("why,words", [("short", "Za mało danych z bieżącego sezonu"),
+                                       ("fetch", "Nie udało się pobrać"), (None, "zimy 2025/26")])
+def test_comfort_says_it_shows_the_past_winter(why, words):
+    reason = an.fallback_reason({"comfort": {"fallback": why}})
+    c = build(report=_cold_report(season="2025/26", current=False, fallback=why, why=reason))[1]["comfort"]
+    assert "Zimą 2025/26" in c["answer"] and words in c["caveat"]
+
+
+def test_comfort_old_cached_report_without_season_name():
+    c = build()[1]["comfort"]
+    assert "W ostatnim pełnym sezonie" in c["answer"] and "None" not in c["answer"] + c["caveat"]
 
 
 # ── cost ─────────────────────────────────────────────────────────────────

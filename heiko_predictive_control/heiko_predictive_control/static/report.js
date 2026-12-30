@@ -42,17 +42,20 @@ function renderReport(payload) {
     meta.textContent = payload.running ? "Liczenie raportu w toku…" : "Brak raportu — kliknij „Przelicz raport”.";
     return;
   }
-  meta.textContent = `Policzony ${r.created} · sezon ${r.window.start} – ${r.window.end}` +
+  meta.textContent = `Policzony ${HPC.plDate(r.created)} · zużycie: sezon ${HPC.plDate(r.window.start)} – ${HPC.plDate(r.window.end)}` +
     (payload.running ? " · trwa przeliczanie…" : "") + (payload.error ? ` · błąd: ${payload.error}` : "");
   put("report-ideas",
     `<h4>Hipotezy do sprawdzenia (to nie są propozycje zmian)</h4><ul>${(r.ideas || []).map(i => `<li>${esc(i)}</li>`).join("") || "<li>brak</li>"}</ul>`);
   const c = r.comfort;
+  const names = r.room_names || {};
   put("report-comfort", !c ? "Brak danych." :
+    `<h4>${c.current ? `Komfort: bieżący sezon ${c.season} (od 15.10${c.until ? ` do ${c.until}` : ""})` : `Komfort: ${c.season ? `zima ${c.season}` : "ostatni pełny sezon"}`}</h4>` +
+    (c.why ? `<p class="sub">${esc(c.why)}</p>` : "") +
     `<p class="sub">Cel ${c.target}°C, pasmo dzień ±${c.band_day} / noc ±${c.band_night}, minimum pokoju ${c.room_min}°C · ${c.hours} godz. · ` +
-    `najzimniejszy pokój: mediana ${fmt(c.coldest.p50)}, p5 ${fmt(c.coldest.p5)}, min ${fmt(c.coldest.min)}, godz. poniżej minimum: ${c.coldest.below_room_min_h}</p>` +
+    `minimum z pokoi: mediana ${fmt(c.coldest.p50)}, p5 ${fmt(c.coldest.p5)}, min ${fmt(c.coldest.min)}, godz. poniżej minimum: ${c.coldest.below_room_min_h}</p>` +
     table(["Pokój", "Godz.", "Średnia", "Od celu", "SD", "p5", "Mediana", "p95", "Min", "W paśmie"],
       [["ŚREDNIA STREF (to reguluje add-on)", c.hours, c.average.mean, c.average.offset, c.average.sd, null, null, null, null, `${(c.average.in_band * 100).toFixed(0)}%`],
-       ...Object.entries(c.rooms).map(([k, v]) => [k, v.hours, v.mean, v.offset, v.sd, v.p5, v.p50, v.p95, v.min, v.in_band === null ? null : `${(v.in_band * 100).toFixed(0)}%`])]));
+       ...Object.entries(c.rooms).map(([k, v]) => [names[k] || k, v.hours, v.mean, v.offset, v.sd, v.p5, v.p50, v.p95, v.min, v.in_band === null ? null : `${(v.in_band * 100).toFixed(0)}%`])]));
   const e = r.energy;
   put("report-energy", !e ? "Brak danych." :
     `<h4>Zużycie wg miesięcy</h4>` + table(["Miesiąc", "kWh", "Stopniodni", "kWh/stopniodzień", "Godz."],
@@ -107,7 +110,7 @@ async function loadChanges() {
       `<p class="sub">Zmiany parametrów pompy (dowolne źródło): dziś ${s.today} · 30 dni ${s.days30} · łącznie ${s.total}. ` +
       `Telemetria: ${t.rows} próbek, ostatnia ${t.last_ts ? new Date(t.last_ts * 1000).toLocaleString("pl-PL") : "—"}, ` +
       `baza ${(t.db_bytes / 1048576).toFixed(1)} MB${t.db_warn ? " — PRZEKROCZONO 200 MB" : ""}.</p>`);
-    put("changes-list", table(["Czas", "Parametr", "Było", "Jest", "Źródło"], d.changes.map(c => [c.ts, c.key, c.old, c.new, c.source])));
+    put("changes-list", table(["Czas", "Parametr", "Było", "Jest", "Źródło"], d.changes.map(c => [new Date(c.ts).toLocaleString("pl-PL"), c.label || c.key, c.old, c.new, c.source])));
   } catch (e) { put("changes-summary", "Błąd wczytywania zmian."); }
 }
 
@@ -130,7 +133,7 @@ function renderReplay(payload) {
     put("replay-meta", payload.running ? "Liczenie odtworzenia w toku…" : "Brak odtworzenia — kliknij „Przelicz odtworzenie”.");
     return;
   }
-  put("replay-meta", `Policzone ${r.created} · sezon ${r.window.start} – ${r.window.end}` +
+  put("replay-meta", `Policzone ${HPC.plDate(r.created)} · sezon ${HPC.plDate(r.window.start)} – ${HPC.plDate(r.window.end)}` +
     (payload.running ? " · trwa przeliczanie…" : "") + (payload.error ? ` · błąd: ${payload.error}` : ""));
   if (!r.ok) { put("replay-summary", `<p class="sub">${esc(r.error || "Brak danych.")}</p>`); return; }
   const t = r.thresholds;

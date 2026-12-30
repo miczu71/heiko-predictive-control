@@ -191,3 +191,9 @@ def test_season_savings_gives_day_counts_and_skipped_test_days(verdict):
     assert "doby: 40 bez trybu, 10 z trybem, pominięte doby testów: 12" in season(verdict, 12)
     html = season(verdict)
     assert "doby: 40 bez trybu, 10 z trybem" in html and "pominięte" not in html
+
+
+def test_polish_dates():
+    got = node("console.log(JSON.stringify(arg.map(v => vm.runInContext('HPC', ctx).plDate(v))));",
+               ["2026-10-15", "2026-12-30T07:31+01:00", None])
+    assert got == ["15.10.2026", "30.12.2026 07:31", "—"]

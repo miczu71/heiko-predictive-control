@@ -27,6 +27,9 @@ HPC.ZONE_ORDER = ["cheap", "offpeak", "other", "mid", "morning_peak", "peak", "e
 HPC.ZONE_CLASS = { cheap: "zone-cheap", offpeak: "zone-cheap", other: "zone-cheap", mid: "zone-mid", morning_peak: "zone-mid", peak: "zone-expensive", expensive: "zone-expensive", evening_peak: "zone-expensive" };
 HPC.zoneLabel = z => HPC.ZONE_LABEL[z] || z;
 HPC.zoneClass = z => HPC.ZONE_CLASS[z] || "zone-other";
+// Data ISO → 30.12.2026 [07:31]; bez przeliczania stref (napis z raportu jest już lokalny).
+HPC.plDate = iso => { const m = /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d:\d\d))?/.exec(iso || "");
+  return m ? `${m[3]}.${m[2]}.${m[1]}${m[4] ? ` ${m[4]}` : ""}` : (iso || "—"); };
 HPC.nf = (v, d = 2) => (v === null || v === undefined || Number.isNaN(v)) ? "—" : Number(v).toFixed(d).replace(".", ",");
 HPC.pct = v => (v === null || v === undefined) ? "—" : `${Math.round(v * 100)}%`;
 // Pochodzenie energii: `grid:<strefa>` (sieć wg strefy taryfy z chwili ładowania/poboru), `pv`, `unknown` (zawartość baterii sprzed replayu).

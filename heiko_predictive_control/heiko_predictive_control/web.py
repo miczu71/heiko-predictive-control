@@ -684,7 +684,8 @@ def create_app(db_path: str,
             size = telemetry.db_size_bytes(conn)
         finally:
             conn.close()
-        return jsonify({"changes": [dict(r) for r in rows], "summary": summary,
+        labels = {key: p.label for key, p in catalog.BY_KEY.items()}
+        return jsonify({"changes": [{**dict(r), "label": labels.get(r["key"], r["key"])} for r in rows], "summary": summary,
                         "telemetry": {"rows": samples, "last_ts": last, "db_bytes": size,
                                       "db_warn": size > telemetry.DB_WARN_BYTES}})
 

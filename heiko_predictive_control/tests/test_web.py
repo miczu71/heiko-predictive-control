@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from heiko_predictive_control import catalog
 from heiko_predictive_control import cop_trend, findings, forecast_view
 from heiko_predictive_control.main import _options_from_env
 from heiko_predictive_control import db as dbm
@@ -574,6 +575,7 @@ def test_changes_api_shape_and_dashboard_counter(tmp_path):
     conn.close()
     data = client.get("/api/changes").get_json()
     assert data["changes"][0]["key"] == "dhw_setpoint" and data["summary"]["total"] == 1
+    assert data["changes"][0]["label"] == catalog.BY_KEY["dhw_setpoint"].label
     assert data["telemetry"]["rows"] == 0 and data["telemetry"]["db_warn"] is False
     html = client.get("/").get_data(as_text=True)
     assert "Zmiany nastaw pompy" not in html and "Szac. oszczędność" not in html and "cost-savings" not in html

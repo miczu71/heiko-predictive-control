@@ -35,7 +35,7 @@ def test_refresh_saves_report(connect):
 
 
 def test_refresh_without_statistics_keeps_full_report(connect):
-    full = {**REPORT, "comfort": None}
+    full = {**REPORT, "energy": None}
     analysis.refresh_report(connect, lambda: {}, compute=lambda c, s, now: full)
     analysis.refresh_report(connect, lambda: {}, compute=lambda c, s, now: REPORT)
     assert _stored(connect) == full and "niedostępne" in analysis.report_state["error"]

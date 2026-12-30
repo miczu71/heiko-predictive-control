@@ -75,6 +75,17 @@ def _r(v, digits=2):
     return None if v is None else round(v, digits)
 
 
+def clean_room_name(name: str) -> str:
+    """„Termometr łazienka góra Temperature” → „łazienka góra”."""
+    return name.removeprefix("Termometr ").removesuffix(" Temperature").strip() or name
+
+
+def room_name(report: dict, entity: str) -> str:
+    """Nazwa pokoju do zdań dla człowieka; `clean_room_name` także dla raportów zapisanych z pełnymi nazwami."""
+    name = (report.get("room_names") or {}).get(entity)
+    return clean_room_name(name) if name else entity.split(".")[-1].replace("_", " ")
+
+
 def comfort(stats: dict, zones: list[str], outdoor: str, s: dict, tz: ZoneInfo) -> dict | None:
     """Rozkład temperatur pokoi w sezonie grzewczym (godziny z temp. zewn. poniżej progu grzania)
     i czas w paśmie komfortu (pasmo dzień/noc jak w ustawieniach)."""
@@ -86,7 +97,8 @@ def comfort(stats: dict, zones: list[str], outdoor: str, s: dict, tz: ZoneInfo) 
     temps = _by_start(stats.get(outdoor, []), "mean")
     rooms = {z: _by_start(stats.get(z, []), "mean") for z in zones}
     per: dict[str, list[tuple[float, bool]]] = {z: [] for z in zones}     # (temp, w paśmie)
-    coldest, cold_hours, averages = [], 0, []
+    coldest, cold_hours, averages, last = [], 0, [], None
+    below = dict.fromkeys(zones, 0)          # godziny poniżej minimum osobno dla pokoju
     for start, to in temps.items():
         local = _local(start, tz)
         if local.month not in HEATING_MONTHS or to >= HEATING_MAX_OUTDOOR_C:
@@ -102,7 +114,10 @@ def comfort(stats: dict, zones: list[str], outdoor: str, s: dict, tz: ZoneInfo) 
         if len(vals) == len(zones):
             cold = min(rooms[z][start] for z in zones if z in selected)
             coldest.append(cold)
+            last = local if last is None else max(last, local)
             cold_hours += cold < room_min
+            for z in zones:
+                below[z] += rooms[z][start] < room_min
             avg = sum(vals) / len(vals)
             averages.append((avg, abs(avg - target) <= band))
     if not coldest:
@@ -113,20 +128,63 @@ def comfort(stats: dict, zones: list[str], outdoor: str, s: dict, tz: ZoneInfo) 
             continue
         t = sorted(v for v, _ in rows)
         mean = sum(t) / len(t)
-        out_rooms[z] = {"hours": len(t), "mean": _r(mean), "offset": _r(mean - target), "sd": _r((sum((x - mean) ** 2 for x in t) / len(t)) ** 0.5),
+        out_rooms[z] = {"below_h": below[z], "hours": len(t), "mean": _r(mean), "offset": _r(mean - target), "sd": _r((sum((x - mean) ** 2 for x in t) / len(t)) ** 0.5),
                         "p5": _r(percentile(t, 0.05)), "p50": _r(percentile(t, 0.5)), "p95": _r(percentile(t, 0.95)),
                         "min": _r(t[0]), "in_band": _r(sum(1 for _, ok in rows if ok) / len(rows), 3)}
     cs = sorted(coldest)
     av = [a for a, _ in averages]
     av_mean = sum(av) / len(av)
     return {"target": target, "band_day": band_day, "band_night": band_night, "room_min": room_min,
-            "hours": len(coldest), "rooms": out_rooms, "min_rooms": [z for z in zones if z in selected],
+            "hours": len(coldest), "until": _pl_date(last), "rooms": out_rooms, "min_rooms": [z for z in zones if z in selected],
             # średnia stref = wielkość, którą reguluje add-on (cel liczony na średniej, nie na pojedynczym pokoju)
             "average": {"mean": _r(av_mean), "offset": _r(av_mean - target),
                         "sd": _r((sum((x - av_mean) ** 2 for x in av) / len(av)) ** 0.5),
                         "in_band": _r(sum(1 for _, ok in averages if ok) / len(averages), 3)},
             "coldest": {"p5": _r(percentile(cs, 0.05)), "p50": _r(percentile(cs, 0.5)), "min": _r(cs[0]),
                         "below_room_min_h": int(cold_hours)}}
+
+
+MIN_COMFORT_HOURS = 14 * 24      # tyle godzin grzewczych (≈14 dób), żeby oceniać komfort z bieżącego sezonu
+
+
+def season_comfort(last_full: dict | None, zones: list[str], outdoor: str, s: dict, tz: ZoneInfo, now: datetime,
+                   get_statistics) -> dict | None:
+    """Komfort z bieżącego sezonu (od 15.10), a gdy godzin za mało albo HA ich nie oddał — z ostatniego pełnego.
+    `fallback`: „short” / „missing” (czujnik bez danych, nazwy w `missing`) / „fetch” / None;
+    `current`: czy to sezon jeszcze trwający."""
+    full_start, full_end = season_window(now)
+    start, end = (d.replace(year=d.year + 1) for d in (full_start, full_end))      # sezon po ostatnim pełnym
+    fallback, missing = None, []
+    if start <= now.astimezone(timezone.utc):            # sezon trwa
+        end = min(now.astimezone(timezone.utc), end)
+        got = get_statistics([*zones, outdoor], start.isoformat(), end.isoformat(), types=("mean",))
+        running = comfort(got, zones, outdoor, s, tz) if got else None
+        if running and running["hours"] >= MIN_COMFORT_HOURS:
+            return {**running, "season": _season_name(start.year), "current": True, "fallback": None}
+        missing = [e for e in [*zones, outdoor] if not got.get(e)] if got else []
+        if missing:
+            logger.warning("Raport: brak statystyk z bieżącego sezonu dla: %s", ", ".join(missing))
+        fallback = "fetch" if got is None else "missing" if missing else "short"
+    out = comfort(last_full, zones, outdoor, s, tz) if last_full else None
+    return out and {**out, "season": _season_name(full_start.year), "current": False, "fallback": fallback, "missing": missing}
+
+
+def fallback_reason(report: dict) -> str:
+    """Zdanie „czemu poprzednia zima” — wspólne dla Wniosków i Raportu; puste, gdy to nie zapas."""
+    c = report["comfort"]
+    if c.get("fallback") == "missing":
+        names = ", ".join(room_name(report, e) for e in c["missing"])
+        return f"Brak danych z bieżącego sezonu z czujnika: {names} — sprawdź go. To poprzednia zima."
+    return {"short": f"Za mało danych z bieżącego sezonu (potrzeba {MIN_COMFORT_HOURS // 24} dób grzewczych), więc to poprzednia zima.",
+            "fetch": "Nie udało się pobrać danych z bieżącego sezonu, więc to poprzednia zima."}.get(c.get("fallback"), "")
+
+
+def _season_name(year: int) -> str:
+    return f"{year}/{(year + 1) % 100:02d}"
+
+
+def _pl_date(day: datetime) -> str:
+    return day.strftime("%d.%m.%Y")
 
 
 def energy(stats: dict, outdoor: str, energy_entity: str, tz: ZoneInfo, zones: dict,
@@ -686,18 +744,19 @@ def ideas(report: dict, offpeak_h: int | None = None) -> list[str]:
     out: list[str] = []
     c = report.get("comfort")
     if c:
+        season = f" (sezon {c['season']})" if c.get("season") else ""
         avg = c.get("average") or {}
         if avg.get("in_band") is not None and avg["in_band"] < 0.85:
             way = "za ciepło" if avg["offset"] > 0 else "za zimno"
-            out.append(f"Komfort: średnia stref jest w paśmie {avg['in_band'] * 100:.0f}% czasu (średnio {avg['offset']:+.1f}°C od celu — {way}).")
+            out.append(f"Komfort{season}: średnia stref jest w paśmie {avg['in_band'] * 100:.0f}% czasu (średnio {avg['offset']:+.1f}°C od celu — {way}).")
         warm = sorted(((v["offset"], k) for k, v in c["rooms"].items() if v.get("offset") is not None and v["offset"] > 1.0),
                       reverse=True)
         if warm:
-            names = ", ".join(f"{k.split('.')[-1]} ({o:+.1f}°C)" for o, k in warm[:3])
-            out.append(f"Oszczędność: pokoje średnio powyżej celu: {names} — obniżenie przesunięcia krzywej może dać oszczędność bez utraty komfortu w tych pokojach (do sprawdzenia eksperymentem, ±1).")
+            names = ", ".join(f"{room_name(report, k)} ({o:+.1f}°C)" for o, k in warm[:3])
+            out.append(f"Oszczędność{season}: pokoje średnio powyżej celu: {names} — obniżenie przesunięcia krzywej może dać oszczędność bez utraty komfortu w tych pokojach (do sprawdzenia eksperymentem, ±1).")
         below = c["coldest"]["below_room_min_h"]
         if below:
-            out.append(f"Komfort: najzimniejszy pokój schodził poniżej {c['room_min']}°C przez {below} godz. z {c['hours']} — ustal, który pokój i czemu (okno? drzwi?), zanim propozycje ruszą krzywą w dół.")
+            out.append(f"Komfort{season}: w {below} godz. z {c['hours']} co najmniej w jednym z pilnowanych pokoi było poniżej {c['room_min']}°C — ustal, w którym i czemu (okno? drzwi?), zanim propozycje ruszą krzywą w dół.")
     e = report.get("energy") or {}
     ps = (e.get("peak_share") or {}).get("overall")
     if ps is not None and ps > 0.35:
@@ -792,8 +851,8 @@ def dhw_standby_loss(cycles: list[dict]) -> dict | None:
 
 
 def data_gaps(report: dict, now: datetime) -> list[str]:
-    gaps = [f"Czujniki Heiko (sprężarka, HBH, P0) mają dane dopiero od {HEIKO_SINCE.date().isoformat()} — bez pełnej zimy.",
-            f"COP liczony od {COP_SINCE.astimezone(ZoneInfo(DEFAULT_TZ)).date().isoformat()} (integracja 1.14.0, ΔT na wymienniku); "
+    gaps = [f"Czujniki Heiko (sprężarka, HBH, P0) mają dane dopiero od {_pl_date(HEIKO_SINCE)} — bez pełnej zimy.",
+            f"COP liczony od {_pl_date(COP_SINCE.astimezone(ZoneInfo(DEFAULT_TZ)))} (integracja 1.14.0, ΔT na wymienniku); "
             "starszy COP pominięty jako błędny.",
             "Model podłogi jest zidentyfikowany z danych (jedna strefa, jedna zima) — przewidywane skutki zmian nastaw to wciąż przybliżenie."
             if (report.get("floor_fit") or {}).get("identified") else
@@ -810,7 +869,7 @@ def data_gaps(report: dict, now: datetime) -> list[str]:
     if not reg:
         gaps.append("Brak krzywej COP (T zewn. × T wody) — za mało próbek grzania z pracującą sprężarką.")
     elif not reg["reliable_water"]:
-        gaps.append(f"T wody nie tłumaczy COP w danych od {COP_SINCE.astimezone(ZoneInfo(DEFAULT_TZ)).date().isoformat()} — "
+        gaps.append(f"T wody nie tłumaczy COP w danych od {_pl_date(COP_SINCE.astimezone(ZoneInfo(DEFAULT_TZ)))} — "
                     "współczynnik nieistotny statystycznie; temperatura wody to najpewniej zasobnik CWU, nie zasilanie.")
     cond = report.get("cop_curve_cond") or {}
     tc = (cond.get("tc") or {}).get("regression")
@@ -878,8 +937,10 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
 
     grid = es.entities(settings)["grid_import"]
     season = get_statistics(list({*zones, outdoor, energy_entity, grid} - {""}), start.isoformat(), end.isoformat())
+    comfort_data = season_comfort(season, zones, outdoor, settings, tz, now, get_statistics)
+    if comfort_data:
+        report["comfort"] = comfort_data
     if season:
-        report["comfort"] = comfort(season, zones, outdoor, settings, tz)
         start_local, end_local = (t.astimezone(tz).replace(tzinfo=None) for t in (start, end))
         report["energy"] = energy(season, outdoor, energy_entity, tz, zones_from_db(conn, start_local, end_local), grid)
     daily = {}
@@ -891,7 +952,9 @@ def compute_report(conn, settings: dict, now: datetime, get_statistics=ha_client
         report["pump_hours"] = pump_hours(daily, season.get(outdoor, []), tz)
     states = get_states() or []
     names = {s["entity_id"]: (s.get("attributes") or {}).get("friendly_name") for s in states if s.get("entity_id") in zones}
-    report["room_names"] = {eid: name for eid, name in names.items() if name}
+    report["room_names"] = {eid: clean_room_name(name) for eid, name in names.items() if name}
+    if comfort_data:
+        comfort_data["why"] = fallback_reason(report)
     cop_id = catalog.resolve_telemetry(states).get("cop_estimated")
     if cop_id and outdoor:
         got = get_statistics([cop_id, outdoor], COP_SINCE.isoformat(), now.astimezone(timezone.utc).isoformat())
@@ -945,6 +1008,15 @@ def load_report(conn) -> dict | None:
     return json.loads(row["data"]) if row else None
 
 
+def _keep_running_comfort(report: dict, previous: dict) -> None:
+    """Chwilowy błąd pobrania nie zastępuje komfortu z bieżącego sezonu poprzednią zimą."""
+    old, new = previous.get("comfort") or {}, report.get("comfort") or {}
+    if new.get("fallback") != "fetch" or not old.get("current"):
+        return
+    if old["season"] == _season_name(int(report["window"]["start"][:4]) + 1):
+        report["comfort"] = old
+
+
 _report_lock = threading.Lock()
 report_state: dict = {"running": False, "error": None}      # wspólny dla UI (`/api/report`) i nocnego zadania
 
@@ -961,9 +1033,11 @@ def refresh_report(connect, get_settings, compute=None, background: bool = False
             conn = connect()
             try:
                 report = (compute or compute_report)(conn, get_settings(), datetime.now())
-                # sekcja „comfort” jest tylko, gdy statystyki długoterminowe z HA się pobrały
-                if "comfort" not in report and "comfort" in (load_report(conn) or {}):
+                # klucz „energy” jest tylko, gdy statystyki pełnego sezonu z HA się pobrały
+                previous = load_report(conn) or {}
+                if "energy" not in report and "energy" in previous:
                     raise RuntimeError("Statystyki długoterminowe z HA są niedostępne — zostaje poprzedni raport.")
+                _keep_running_comfort(report, previous)
                 save_report(conn, report)
             finally:
                 conn.close()

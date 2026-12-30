@@ -214,7 +214,7 @@ const $ = id => document.getElementById(id);
 function render(payload) {
   const r = payload.report;
   HPC.text("an-meta", r
-    ? `Raport z ${r.created}${payload.running ? " · Liczenie w toku…" : ""}${payload.error ? ` · błąd: ${payload.error}` : ""}`
+    ? `Raport z ${HPC.plDate(r.created)}${payload.running ? " · Liczenie w toku…" : ""}${payload.error ? ` · błąd: ${payload.error}` : ""}`
     : (payload.running ? "Liczenie w toku…" : "Brak raportu — przeliczysz go w Szczegóły → Dane i dziennik."));
   const rep = r || {};
   HPC.put("an-cop", renderCop(rep.cop_curve));

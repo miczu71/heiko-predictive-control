@@ -145,8 +145,8 @@ def test_ideas_without_full_tariff_day_skip_offpeak_ceiling():
 
 def test_gaps_name_cop_cutoff_and_short_own_history():
     gaps = an.data_gaps({**_report(), "cop": {"9": {"mean": 3.1}}}, datetime(2026, 9, 26))
-    assert any("2026-04-12" in g for g in gaps) and any("3 dni" in g for g in gaps)
-    assert any("COP liczony od 2026-10-12" in g for g in gaps)
+    assert any("12.04.2026" in g for g in gaps) and any("3 dni" in g for g in gaps)
+    assert any("COP liczony od 12.10.2026" in g for g in gaps)
 
 
 def test_compute_report_survives_missing_statistics(tmp_path):
@@ -1270,3 +1270,76 @@ def test_pv_shift_does_not_count_morning_peak_as_peak(tmp_path):
     out = an.pv_shift(conn, PV_SETTINGS, TZ)
     conn.close()
     assert out["cheap"]["shiftable_kwh"] == 0.0
+
+
+# ── komfort: bieżący sezon, a bez danych poprzedni (0.41.1) ─────────────
+
+ZONE = "sensor.termometr_biuro_temperature"
+
+
+def _comfort_stats(first: datetime, hours: int, temp: float) -> dict:
+    ms = [int((first + timedelta(hours=i)).timestamp() * 1000) for i in range(hours)]
+    return {ZONE: [{"start": m, "mean": temp} for m in ms], "out": [{"start": m, "mean": 0.0} for m in ms]}
+
+
+def _comfort_report(tmp_path, now: datetime, current, previous=None):
+    conn = dbm.get_conn(str(tmp_path / "t.db"))
+    dbm.migrate(conn)
+    settings = {**SETTINGS, "day_zone_temp_entities": ZONE, "outdoor_temp_entity": "out", "timezone": "Europe/Warsaw"}
+    previous = previous or _comfort_stats(datetime(2026, 1, 1, tzinfo=timezone.utc), 500, 20.0)
+
+    def stats(ids, start, end, **kw):
+        if kw.get("period"):
+            return None
+        if start.startswith("2025-10-15"):
+            return previous
+        return current if start.startswith("2026-10-15") else None
+    return an.compute_report(conn, settings, now, get_statistics=stats,
+                             get_states=lambda: [{"entity_id": ZONE, "state": "20",
+                                                  "attributes": {"friendly_name": "Termometr pokój A Temperature"}}])
+
+
+def test_report_comfort_uses_running_season_when_enough_hours(tmp_path):
+    now = datetime(2026, 12, 30, 12, 0)
+    current = _comfort_stats(datetime(2026, 11, 1, tzinfo=timezone.utc), an.MIN_COMFORT_HOURS, 17.0)
+    r = _comfort_report(tmp_path, now, current)
+    c = r["comfort"]
+    assert (c["season"], c["current"], c["fallback"], c["hours"]) == ("2026/27", True, None, an.MIN_COMFORT_HOURS)
+    assert c["rooms"][ZONE]["below_h"] == an.MIN_COMFORT_HOURS
+    assert r["room_names"] == {ZONE: "pokój A"}
+    assert r["window"]["start"] == "2025-10-15"                       # reszta raportu bez zmian
+
+
+@pytest.mark.parametrize("current,why", [
+    (_comfort_stats(datetime(2026, 11, 1, tzinfo=timezone.utc), an.MIN_COMFORT_HOURS - 1, 17.0), "short"),
+    ({}, "short"), (None, "fetch")])
+def test_report_comfort_falls_back_to_last_full_season(tmp_path, current, why):
+    c = _comfort_report(tmp_path, datetime(2026, 12, 30, 12, 0), current)["comfort"]
+    assert (c["season"], c["current"], c["fallback"], c["hours"]) == ("2025/26", False, why, 500)
+
+
+def test_report_comfort_between_seasons_is_the_finished_one(tmp_path):
+    c = _comfort_report(tmp_path, datetime(2026, 9, 26, 12, 0), None)["comfort"]
+    assert (c["season"], c["current"], c["fallback"]) == ("2025/26", False, None)
+
+
+def test_report_comfort_names_a_sensor_without_data(tmp_path):
+    current = _comfort_stats(datetime(2026, 11, 1, tzinfo=timezone.utc), an.MIN_COMFORT_HOURS, 17.0)
+    del current[ZONE]
+    c = _comfort_report(tmp_path, datetime(2026, 12, 30, 12, 0), current)["comfort"]
+    assert (c["fallback"], c["missing"]) == ("missing", [ZONE])
+    assert "pokój A" in c["why"]
+
+
+@pytest.mark.parametrize("fallback,season,kept", [
+    ("fetch", "2026/27", True), ("fetch", "2025/26", False), ("short", "2026/27", False)])
+def test_failed_fetch_keeps_running_season_comfort(fallback, season, kept):
+    old = {"current": True, "season": season}
+    report = {"window": {"start": "2025-10-15"}, "comfort": {"fallback": fallback}}
+    an._keep_running_comfort(report, {"comfort": old})
+    assert (report["comfort"] is old) is kept
+
+
+def test_clean_room_name():
+    assert an.clean_room_name("Termometr łazienka góra Temperature") == "łazienka góra"
+    assert an.clean_room_name("Salon") == "Salon"

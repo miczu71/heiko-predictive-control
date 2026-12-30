@@ -95,10 +95,6 @@ def _report(report) -> dict:
     return _need(report) or {}
 
 
-def _room_name(report: dict, entity: str) -> str:
-    return (report.get("room_names") or {}).get(entity) or entity.split(".")[-1].replace("_", " ")
-
-
 # ── wnioski ──────────────────────────────────────────────────────────────
 
 def _decision(now: datetime, report, pending, running, report_error: str | None) -> dict:
@@ -153,15 +149,27 @@ def _comfort(report) -> dict:
     rooms = {z: r for z, r in c["rooms"].items() if z in c["min_rooms"]}
     if rooms:
         coldest = min(rooms, key=lambda z: rooms[z]["mean"])
-        facts.append(("Najzimniejszy pokój", f"{_room_name(rep, coldest)}, średnio {_temp(rooms[coldest]['mean'])}"))
+        facts.append(("Najzimniejszy pokój", f"{analysis.room_name(rep, coldest)}, średnio {_temp(rooms[coldest]['mean'])}"))
     facts += [("Najniższy odczyt", _temp(cold["min"])),
               (f"Godziny poniżej {_temp(c['room_min'])}", f"{below} z {c['hours']}")]
-    if below:
-        answer = (f"Nie zawsze — średnio {_temp(avg['mean'])}, ale najzimniejszy pokój był poniżej "
-                  f"{_temp(c['room_min'])} przez {below} godz.")
+    season = c.get("season")          # brak w raporcie sprzed 0.41.1, do pierwszego przeliczenia
+    if c.get("current"):
+        until = f" do {c['until']}" if c.get("until") else ""
+        period, caveat = "W tym sezonie (od 15.10)", f"Liczone z godzin grzewczych od 15.10{until}."
     else:
-        answer = f"Tak — średnio {_temp(avg['mean'])}, żaden z pilnowanych pokoi nie spadł poniżej {_temp(c['room_min'])}."
-    return _finding("comfort", answer, "measured", as_of, facts, "Liczone z godzin sezonu grzewczego.")
+        period = f"Zimą {season}" if season else "W ostatnim pełnym sezonie"
+        winter = f"zimy {season}" if season else "ostatniego pełnego sezonu"
+        caveat = f"{c.get('why', '')} Liczone z godzin grzewczych {winter}.".lstrip()
+    mean = f"średnio {_temp(avg['mean'])} (wszystkie pokoje, cała doba)"
+    if below:
+        answer = (f"Nie zawsze. {period} {mean}, ale w {below} z {c['hours']} godz. co najmniej w jednym z pilnowanych "
+                  f"pokoi było poniżej {_temp(c['room_min'])}.")
+        worst = max(rooms, key=lambda z: rooms[z].get("below_h") or 0, default=None)
+        if worst and rooms[worst].get("below_h"):
+            answer += f" Najczęściej: {analysis.room_name(rep, worst)} ({rooms[worst]['below_h']} godz.)."
+    else:
+        answer = f"Tak. {period} {mean}, żaden z pilnowanych pokoi nie spadł poniżej {_temp(c['room_min'])}."
+    return _finding("comfort", answer, "measured", as_of, facts, caveat)
 
 
 def _cost(now: datetime, season_data, recent) -> dict:
@@ -233,7 +241,7 @@ def _house(report) -> dict:
         if night:
             k = night["median_k_h"]
             text = "nie stygnie" if k >= 0 else f"1°C w ok. {_num(1 / abs(k), 0)} godz."
-            facts.append((f"Nocą stygnie: {_room_name(rep, entity)}", text))
+            facts.append((f"Nocą stygnie: {analysis.room_name(rep, entity)}", text))
     bal = rep.get("balance")
     if not bal or not bal.get("reliable"):
         answer = ("Brakuje dobowych danych o zużyciu i temperaturze." if not bal else
